@@ -1,0 +1,659 @@
+/**
+ * Aplikasi ML Plus — Pure JS Scoring Engine (Fase 4)
+ * Tanpa dependency React/Supabase agar mudah diuji lewat Node & mudah di-tuning.
+ *
+ * Rumus utama:
+ *   S(h) = w1 * C(h, E) + w2 * Y(h, A) + w3 * B(h, A) + w4 * M(h) + w5 * P(h)
+ * Seluruh komponen dinormalisasi ke rentang 0..100 sebelum dikalikan bobot.
+ */
+
+export const DRAFT_PHASE_WEIGHTS = {
+  first_pick: {
+    label: 'First Pick',
+    description: 'Fokus meta kuat & fleksibilitas aman (musuh baru 0–1 pick).',
+    weights: { counter: 0.14, synergy: 0.16, balance: 0.22, meta: 0.34, comfort: 0.14 },
+  },
+  mid_pick: {
+    label: 'Mid Pick',
+    description: 'Seimbang antara counter, synergy, dan komposisi tim.',
+    weights: { counter: 0.26, synergy: 0.18, balance: 0.24, meta: 0.20, comfort: 0.12 },
+  },
+  last_pick: {
+    label: 'Last Pick',
+    description: 'Hukuman tajam ke komposisi musuh & penutup kekurangan tim.',
+    weights: { counter: 0.36, synergy: 0.14, balance: 0.26, meta: 0.12, comfort: 0.12 },
+  },
+}
+
+const CONFIDENCE_K_PICK_RATE = 0.8
+const LOW_PICK_RATE_THRESHOLD = 0.3
+
+// Aturan pasangan tag counter (kandidat memiliki key -> efektif melawan value)
+const TAG_COUNTER_RULES = [
+  { heroTags: ['anti_dash'], enemyTags: ['dash', 'high_mobility'], bonus: 18, label: 'Anti-dash' },
+  { heroTags: ['anti_heal'], enemyTags: ['regen', 'shield', 'sustain'], bonus: 14, label: 'Anti-heal' },
+  { heroTags: ['suppression'], enemyTags: ['dash', 'high_mobility', 'burst'], bonus: 16, label: 'Suppression' },
+  { heroTags: ['cc', 'hard_cc'], enemyTags: ['dash', 'high_mobility'], bonus: 9, label: 'CC pengunci' },
+  { heroTags: ['anti_tank'], enemyTags: ['frontliner'], bonus: 14, label: 'Anti-tank' },
+]
+
+// Aturan pasangan tag synergy ringan bila data synergy otomatis masih terbatas
+const TAG_SYNERGY_RULES = [
+  { heroTags: ['burst', 'aoe_burst'], allyTags: ['initiator', 'cc', 'aoe_cc', 'hard_cc'], bonus: 9, label: 'Follow-up burst' },
+  { heroTags: ['initiator', 'aoe_cc', 'cc'], allyTags: ['burst', 'dps'], bonus: 8, label: 'Set-up combo' },
+  { heroTags: ['shield', 'regen'], allyTags: ['frontliner', 'initiator', 'late_scaler'], bonus: 8, label: 'Sustain sekutu' },
+  { heroTags: ['frontliner'], allyTags: ['late_scaler', 'poke', 'dps'], bonus: 7, label: 'Badan depan tim' },
+]
+
+function clamp(value, min = 0, max = 100) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function buildTagMap(heroTags = []) {
+  const map = new Map()
+  for (const row of heroTags) {
+    if (!row || row.hero_id == null || !row.tag) continue
+    const tag = String(row.tag).trim().toLowerCase()
+    const weight = Number.isFinite(Number(row.weight)) ? Number(row.weight) : 1
+    if (!map.has(row.hero_id)) {
+      map.set(row.hero_id, new Map())
+    }
+    const inner = map.get(row.hero_id)
+    inner.set(tag, Math.max(inner.get(tag) || 0, weight))
+  }
+  return map
+}
+
+function buildStatsMap(heroStats = [], rankTier = 'all', activeWindow = null) {
+  const map = new Map()
+  for (const row of heroStats) {
+    if (row.rank_tier !== rankTier) continue
+    if (activeWindow && row.time_window !== activeWindow && map.has(row.hero_id)) continue
+    map.set(row.hero_id, row)
+  }
+  return map
+}
+
+function buildMatchupIndex(heroMatchups = []) {
+  // key: `${heroId}:${targetHeroId}:${relationType}` -> prefer manual/hybrid over stats
+  const bestByPair = new Map()
+  const allCountersByHero = new Map()
+  const allCountersByTarget = new Map()
+  const allSynergiesByHero = new Map()
+  let synergyCount = 0
+
+  for (const m of heroMatchups) {
+    if (m.hero_id == null || m.target_hero_id == null || m.hero_id === m.target_hero_id) continue
+    const rel = String(m.relation_type || '').toLowerCase()
+    if (rel !== 'counter' && rel !== 'synergy') continue
+    if (rel === 'synergy') synergyCount += 1
+
+    const key = `${m.hero_id}:${m.target_hero_id}:${rel}`
+    const existing = bestByPair.get(key)
+    const priority = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
+    const existingPriority = existing
+      ? existing.source === 'manual' ? 3 : existing.source === 'hybrid' ? 2 : 1
+      : 0
+
+    if (!existing || priority > existingPriority) {
+      bestByPair.set(key, m)
+    }
+  }
+
+  for (const m of bestByPair.values()) {
+    if (m.relation_type === 'counter') {
+      if (!allCountersByHero.has(m.hero_id)) allCountersByHero.set(m.hero_id, [])
+      allCountersByHero.get(m.hero_id).push(m)
+      if (!allCountersByTarget.has(m.target_hero_id)) allCountersByTarget.set(m.target_hero_id, [])
+      allCountersByTarget.get(m.target_hero_id).push(m)
+    } else {
+      if (!allSynergiesByHero.has(m.hero_id)) allSynergiesByHero.set(m.hero_id, [])
+      allSynergiesByHero.get(m.hero_id).push(m)
+    }
+  }
+
+  return {
+    bestByPair,
+    allCountersByHero,
+    allCountersByTarget,
+    allSynergiesByHero,
+    synergyCount,
+  }
+}
+
+export function detectDraftPhase(enemyCount) {
+  if (enemyCount <= 1) return 'first_pick'
+  if (enemyCount === 2) return 'mid_pick'
+  return 'last_pick'
+}
+
+export function getEffectiveWeights(phase, prioritizeHeroPool = false) {
+  const base = { ...(DRAFT_PHASE_WEIGHTS[phase] || DRAFT_PHASE_WEIGHTS.mid_pick).weights }
+  if (!prioritizeHeroPool) return base
+
+  const extra = 0.14
+  base.comfort += extra
+  const others = ['counter', 'synergy', 'balance', 'meta']
+  const otherSum = others.reduce((acc, k) => acc + base[k], 0)
+  for (const k of others) {
+    base[k] = Number((base[k] * (1 - extra / otherSum)).toFixed(4))
+  }
+  return base
+}
+
+function getHeroTags(tagMap, heroId) {
+  return tagMap.get(heroId) || new Map()
+}
+
+function hasAnyTag(heroTagMap, candidates) {
+  let maxWeight = 0
+  for (const t of candidates) {
+    const w = heroTagMap.get(t) || 0
+    if (w > maxWeight) maxWeight = w
+  }
+  return maxWeight
+}
+
+function matchesLane(hero, lane) {
+  if (!lane || lane === 'ALL') return true
+  const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
+  return lanes.some((l) => l.toLowerCase() === lane.toLowerCase())
+}
+
+function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
+  if (!enemies.length) {
+    return { score: 50, reasons: [] }
+  }
+
+  let totalDelta = 0
+  const reasons = []
+  const heroTags = getHeroTags(tagMap, hero.id)
+
+  for (const enemy of enemies) {
+    // 1. Direct matchup: hero_id meng-counter target_hero_id (delta_score > 0)
+    const direct = matchupIndex.bestByPair.get(`${hero.id}:${enemy.id}:counter`)
+    if (direct) {
+      const ds = Number(direct.delta_score) || 0
+      const sourceMult = direct.source === 'manual' ? 1.15 : 1.0
+      totalDelta += ds * 6.0 * sourceMult
+      if (ds > 0) {
+        reasons.push({
+          priority: 100 + ds * sourceMult,
+          text: `Counter ${enemy.name} (${ds > 0 ? '+' : ''}${ds.toFixed(2)}%)`,
+        })
+      }
+    }
+
+    // Penalti bila musuh diketahui meng-counter kandidat
+    const reverse = matchupIndex.bestByPair.get(`${enemy.id}:${hero.id}:counter`)
+    if (reverse && Number(reverse.delta_score) > 0) {
+      const ds = Number(reverse.delta_score)
+      totalDelta -= ds * 4.5
+    }
+
+    // 2. Kecocokan tag mekanik
+    const enemyTags = getHeroTags(tagMap, enemy.id)
+    for (const rule of TAG_COUNTER_RULES) {
+      const hw = hasAnyTag(heroTags, rule.heroTags)
+      const ew = hasAnyTag(enemyTags, rule.enemyTags)
+      if (hw > 0 && ew > 0) {
+        const bonus = rule.bonus * Math.min(hw, 1.5) * Math.min(ew, 1.5) * 0.75
+        totalDelta += bonus
+        reasons.push({
+          priority: 70 + bonus,
+          text: `${rule.label} vs ${enemy.name}`,
+        })
+      }
+    }
+  }
+
+  // Normalisasi ke skala 0..100 (50 = netral)
+  const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(enemies.length)))
+  return { score, reasons }
+}
+
+function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
+  if (!allies.length) {
+    return { score: 50, reasons: [] }
+  }
+
+  let totalDelta = 0
+  const reasons = []
+  const heroTags = getHeroTags(tagMap, hero.id)
+
+  for (const ally of allies) {
+    const m1 = matchupIndex.bestByPair.get(`${hero.id}:${ally.id}:synergy`)
+    const m2 = matchupIndex.bestByPair.get(`${ally.id}:${hero.id}:synergy`)
+    const syn = m1 || m2
+    if (syn) {
+      const ds = Number(syn.delta_score) || 0
+      totalDelta += ds * 6.0
+      if (ds > 0) {
+        reasons.push({
+          priority: 85 + ds,
+          text: `Sinergi ${ally.name} (+${ds.toFixed(1)})`,
+        })
+      }
+    }
+
+    const allyTags = getHeroTags(tagMap, ally.id)
+    for (const rule of TAG_SYNERGY_RULES) {
+      const hw = hasAnyTag(heroTags, rule.heroTags)
+      const aw = hasAnyTag(allyTags, rule.allyTags)
+      if (hw > 0 && aw > 0) {
+        const bonus = rule.bonus * 0.85
+        totalDelta += bonus
+        reasons.push({
+          priority: 45 + bonus,
+          text: `${rule.label} bersama ${ally.name}`,
+        })
+      }
+    }
+  }
+
+  const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(allies.length)))
+  return { score, reasons }
+}
+
+function computeBalanceScore(hero, allies, tagMap, targetLane) {
+  let score = 50
+  const reasons = []
+  const heroTags = getHeroTags(tagMap, hero.id)
+  const roles = (hero.roles || []).map((r) => r.toLowerCase())
+
+  // Kesesuaian lane yang sedang ingin diisi
+  if (targetLane && targetLane !== 'ALL') {
+    if (matchesLane(hero, targetLane)) {
+      score += 22
+      reasons.push({ priority: 60, text: `Cocok untuk ${targetLane}` })
+    } else {
+      score -= 28
+    }
+  }
+
+  // Hitung komposisi tim saat ini
+  let magicCount = 0
+  let physicalCount = 0
+  let frontlinerCount = 0
+  let ccCount = 0
+  let waveClearCount = 0
+  const spikes = { early: 0, mid: 0, late: 0 }
+
+  for (const ally of allies) {
+    const dt = (ally.damage_type || '').toLowerCase()
+    const aRoles = (ally.roles || []).map((r) => r.toLowerCase())
+    const aTags = getHeroTags(tagMap, ally.id)
+    if (dt === 'magic' || aRoles.includes('mage')) magicCount += 1
+    if (dt === 'physical') physicalCount += 1
+    if (dt === 'mixed') {
+      magicCount += 0.5
+      physicalCount += 0.5
+    }
+    if (hasAnyTag(aTags, ['frontliner', 'initiator']) > 0 || aRoles.includes('tank')) {
+      frontlinerCount += 1
+    }
+    if (hasAnyTag(aTags, ['cc', 'hard_cc', 'aoe_cc', 'suppression']) > 0) {
+      ccCount += 1
+    }
+    if (hasAnyTag(aTags, ['wave_clear', 'split_push']) > 0) {
+      waveClearCount += 1
+    }
+    if (ally.power_spike && spikes[ally.power_spike] != null) {
+      spikes[ally.power_spike] += 1
+    }
+  }
+
+  const hDt = (hero.damage_type || '').toLowerCase()
+  const isMagicHero = hDt === 'magic' || roles.includes('mage')
+  const isPhysicalHero = hDt === 'physical'
+
+  // Keseimbangan damage type
+  if (allies.length >= 1) {
+    if (magicCount === 0 && (isMagicHero || hDt === 'mixed')) {
+      score += isMagicHero ? 24 : 12
+      reasons.push({ priority: 82, text: 'Menambah magic damage tim' })
+    } else if (physicalCount === 0 && (isPhysicalHero || hDt === 'mixed')) {
+      score += isPhysicalHero ? 20 : 10
+      reasons.push({ priority: 78, text: 'Menambah physical damage tim' })
+    } else if (magicCount >= 3 && isPhysicalHero) {
+      score += 10
+      reasons.push({ priority: 55, text: 'Menyeimbangkan damage tim' })
+    } else if (physicalCount >= 3 && isMagicHero) {
+      score += 10
+      reasons.push({ priority: 55, text: 'Menyeimbangkan damage tim' })
+    }
+  }
+
+  // Kebutuhan frontliner / initiator
+  const isFrontliner =
+    hasAnyTag(heroTags, ['frontliner', 'initiator']) > 0 || roles.includes('tank')
+  if (allies.length >= 1 && frontlinerCount === 0 && isFrontliner) {
+    score += 16
+    reasons.push({ priority: 75, text: 'Menambah frontliner tim' })
+  }
+
+  // Kebutuhan CC
+  const hasCC = hasAnyTag(heroTags, ['cc', 'hard_cc', 'aoe_cc', 'suppression']) > 0
+  if (allies.length >= 1 && ccCount < 2 && hasCC) {
+    score += 10
+    reasons.push({ priority: 64, text: 'Menambah CC tim' })
+  }
+
+  // Kebutuhan wave clear / push
+  if (allies.length >= 2 && waveClearCount === 0 && hasAnyTag(heroTags, ['wave_clear', 'split_push']) > 0) {
+    score += 8
+    reasons.push({ priority: 50, text: 'Bantu wave clear/push' })
+  }
+
+  // Keseimbangan kurva power spike
+  if (allies.length >= 2 && hero.power_spike) {
+    if (hero.power_spike === 'early' && spikes.early === 0 && spikes.late >= 2) {
+      score += 6
+      reasons.push({ priority: 44, text: 'Jaga tempo early game' })
+    } else if (hero.power_spike === 'late' && spikes.late === 0 && spikes.early >= 2) {
+      score += 6
+      reasons.push({ priority: 44, text: 'Beri asuransi late game' })
+    }
+  }
+
+  // Bonus fleksibilitas untuk First Pick
+  if (allies.length === 0 && ((hero.lanes || []).length >= 2 || hasAnyTag(heroTags, ['flex']) > 0)) {
+    score += 8
+    reasons.push({ priority: 52, text: 'Fleksibel lintas lane' })
+  }
+
+  return { score: clamp(score), reasons }
+}
+
+function computeMetaScore(stat) {
+  if (!stat) {
+    return { score: 50, alpha: 0, isLowSample: true, isTrendingUp: false, reasons: [] }
+  }
+
+  const wr = stat.win_rate != null ? Number(stat.win_rate) : 50
+  const pr = stat.pick_rate != null ? Number(stat.pick_rate) : 0
+  const br = stat.ban_rate != null ? Number(stat.ban_rate) : 0
+  const trendBan = stat.trend_delta_ban != null ? Number(stat.trend_delta_ban) : 0
+  const trendPick = stat.trend_delta_pick != null ? Number(stat.trend_delta_pick) : 0
+
+  // Bobot kepercayaan sampel / cold-start: alpha = sample_confidence atau n/(n+k)
+  const alpha =
+    stat.sample_confidence != null
+      ? Math.max(0, Math.min(1, Number(stat.sample_confidence)))
+      : pr / (pr + CONFIDENCE_K_PICK_RATE)
+
+  // Win rate berpusat di 50%, ban/pick & trend memberi tambahan kekuatan meta
+  const wrPart = (wr - 50) * 5.0
+  const banPart = Math.min(br, 60) * 0.4
+  const pickPart = Math.min(pr, 4) * 3.0
+  const trendPart = Math.max(-6, Math.min(10, trendBan * 0.8 + trendPick * 2.5))
+  const rawStatScore = clamp(50 + wrPart + banPart + pickPart + trendPart)
+
+  // Shrinkage ke netral (50) saat sampel kecil
+  const isLowSample = pr < LOW_PICK_RATE_THRESHOLD || alpha < 0.35
+  const effectiveAlpha = pr < LOW_PICK_RATE_THRESHOLD ? Math.min(alpha, 0.3) : alpha
+  const score = clamp(effectiveAlpha * rawStatScore + (1 - effectiveAlpha) * 50)
+
+  const reasons = []
+  const isTrendingUp = trendBan >= 2 || trendPick >= 0.35
+  if (isTrendingUp) {
+    reasons.push({ priority: 66, text: 'Tren meta sedang naik' })
+  } else if (wr >= 53 && !isLowSample) {
+    reasons.push({ priority: 58, text: `Win rate tinggi (${wr.toFixed(1)}%)` })
+  } else if (br >= 30) {
+    reasons.push({ priority: 56, text: `Prioritas meta (Ban ${br.toFixed(0)}%)` })
+  }
+
+  return { score, alpha: effectiveAlpha, isLowSample, isTrendingUp, reasons }
+}
+
+function computeComfortScore(hero, heroPool, targetLane) {
+  if (!heroPool || typeof heroPool !== 'object') {
+    return { score: 50, inPool: false, reasons: [] }
+  }
+
+  if (targetLane && targetLane !== 'ALL') {
+    const inTargetLane = (heroPool[targetLane] || []).includes(hero.slug)
+    if (inTargetLane) {
+      return {
+        score: 100,
+        inPool: true,
+        reasons: [{ priority: 72, text: `Hero andalan ${targetLane}` }],
+      }
+    }
+  }
+
+  for (const list of Object.values(heroPool)) {
+    if (Array.isArray(list) && list.includes(hero.slug)) {
+      return {
+        score: targetLane && targetLane !== 'ALL' ? 70 : 100,
+        inPool: true,
+        reasons: [{ priority: 68, text: 'Ada di Hero Pool' }],
+      }
+    }
+  }
+
+  return { score: 40, inPool: false, reasons: [] }
+}
+
+function dedupReasons(reasons, limit = 3) {
+  const seen = new Set()
+  return reasons
+    .sort((a, b) => b.priority - a.priority)
+    .filter((r) => {
+      if (!r?.text || seen.has(r.text)) return false
+      seen.add(r.text)
+      return true
+    })
+    .slice(0, limit)
+    .map((r) => r.text)
+}
+
+/**
+ * Hitung daftar rekomendasi Pick terurut untuk seluruh kandidat hero yang tersedia.
+ */
+export function getDraftRecommendations({
+  heroes = [],
+  heroTags = [],
+  heroStats = [],
+  heroMatchups = [],
+  draft = { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  heroPool = {},
+  rankTier = 'all',
+  activeWindow = null,
+  dataStatus = 'live',
+  targetLane = 'ALL',
+  prioritizeHeroPool = false,
+  limit = 10,
+}) {
+  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const usedSlugs = new Set([
+    ...(draft.allyBans || []),
+    ...(draft.enemyBans || []),
+    ...(draft.allyPicks || []),
+    ...(draft.enemyPicks || []),
+  ].filter(Boolean))
+
+  const allies = (draft.allyPicks || []).map((s) => bySlug.get(s)).filter(Boolean)
+  const enemies = (draft.enemyPicks || []).map((s) => bySlug.get(s)).filter(Boolean)
+
+  const tagMap = buildTagMap(heroTags)
+  const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const matchupIndex = buildMatchupIndex(heroMatchups)
+  const phase = detectDraftPhase(enemies.length)
+  const weights = getEffectiveWeights(phase, prioritizeHeroPool)
+
+  const candidates = []
+  for (const hero of heroes) {
+    if (hero.is_active === false || usedSlugs.has(hero.slug)) continue
+
+    const stat = statsMap.get(hero.id) || null
+    const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex)
+    const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex)
+    const balance = computeBalanceScore(hero, allies, tagMap, targetLane)
+    const meta = computeMetaScore(stat)
+    const comfort = computeComfortScore(hero, heroPool, targetLane)
+
+    const total =
+      weights.counter * counter.score +
+      weights.synergy * synergy.score +
+      weights.balance * balance.score +
+      weights.meta * meta.score +
+      weights.comfort * comfort.score
+
+    const hasManualTags = tagMap.has(hero.id)
+    const allReasons = [
+      ...counter.reasons,
+      ...synergy.reasons,
+      ...balance.reasons,
+      ...meta.reasons,
+      ...comfort.reasons,
+    ]
+    const reasons = dedupReasons(allReasons, 3)
+    if (reasons.length === 0) {
+      reasons.push(
+        stat?.win_rate != null
+          ? `WR ${Number(stat.win_rate).toFixed(1)}% di tier ${rankTier}`
+          : 'Opsi fleksibel'
+      )
+    }
+
+    const badges = []
+    if (counter.score >= 64) badges.push('Strong Counter')
+    if (comfort.inPool) badges.push('Hero Andalan')
+    if (meta.isTrendingUp) badges.push('Tren Naik')
+    if (dataStatus === 'early_patch') badges.push('Data Patch Awal')
+    if (!hasManualTags) badges.push('Belum Ada Tag')
+    if (meta.isLowSample) badges.push('Sampel Kecil')
+
+    candidates.push({
+      hero,
+      stat,
+      score: Number(total.toFixed(1)),
+      components: {
+        counter: Number(counter.score.toFixed(1)),
+        synergy: Number(synergy.score.toFixed(1)),
+        balance: Number(balance.score.toFixed(1)),
+        meta: Number(meta.score.toFixed(1)),
+        comfort: Number(comfort.score.toFixed(1)),
+      },
+      reasons,
+      badges,
+      hasManualTags,
+      inPool: comfort.inPool,
+      isLowSample: meta.isLowSample,
+      matchesTargetLane: matchesLane(hero, targetLane),
+    })
+  }
+
+  candidates.sort((a, b) => b.score - a.score)
+
+  return {
+    phase,
+    phaseLabel: DRAFT_PHASE_WEIGHTS[phase].label,
+    phaseDescription: DRAFT_PHASE_WEIGHTS[phase].description,
+    weights,
+    limitedSynergyData: matchupIndex.synergyCount < 20,
+    totalCandidates: candidates.length,
+    recommendations: candidates.slice(0, limit),
+  }
+}
+
+/**
+ * Rekomendasi Smart Ban berdasarkan meta ban rate + trend + ancaman ke tim/Hero Pool.
+ */
+export function getSmartBanRecommendations({
+  heroes = [],
+  heroMatchups = [],
+  heroStats = [],
+  draft = { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  heroPool = {},
+  rankTier = 'all',
+  activeWindow = null,
+  limit = 5,
+}) {
+  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const usedSlugs = new Set([
+    ...(draft.allyBans || []),
+    ...(draft.enemyBans || []),
+    ...(draft.allyPicks || []),
+    ...(draft.enemyPicks || []),
+  ].filter(Boolean))
+
+  const poolSlugs = new Set()
+  for (const list of Object.values(heroPool || {})) {
+    if (Array.isArray(list)) {
+      for (const s of list) poolSlugs.add(s)
+    }
+  }
+
+  const protectedHeroes = [
+    ...(draft.allyPicks || []).map((s) => bySlug.get(s)).filter(Boolean),
+    ...heroes.filter((h) => poolSlugs.has(h.slug) && !(draft.allyPicks || []).includes(h.slug)),
+  ]
+  const protectedIds = new Map(protectedHeroes.map((h) => [h.id, h]))
+
+  const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const matchupIndex = buildMatchupIndex(heroMatchups)
+
+  const results = []
+  for (const hero of heroes) {
+    if (hero.is_active === false || usedSlugs.has(hero.slug)) continue
+
+    const stat = statsMap.get(hero.id)
+    const banRate = stat?.ban_rate != null ? Number(stat.ban_rate) : 0
+    const trendBan = stat?.trend_delta_ban != null ? Number(stat.trend_delta_ban) : 0
+    const wr = stat?.win_rate != null ? Number(stat.win_rate) : 50
+
+    let score = banRate * 1.15 + Math.max(0, trendBan) * 3.5 + Math.max(0, wr - 50) * 1.5
+    const reasons = []
+
+    if (banRate >= 20) {
+      reasons.push(`Ban rate tinggi (${banRate.toFixed(1)}%)`)
+    } else if (banRate >= 8) {
+      reasons.push(`Sering di-ban (${banRate.toFixed(1)}%)`)
+    }
+    if (trendBan >= 2) {
+      reasons.push(`Lonjakan ban (+${trendBan.toFixed(1)}%)`)
+    }
+
+    // Ancaman counter terhadap allyPicks atau hero pool pengguna
+    const outgoingCounters = matchupIndex.allCountersByHero.get(hero.id) || []
+    let maxThreat = null
+    for (const m of outgoingCounters) {
+      const target = protectedIds.get(m.target_hero_id)
+      const ds = Number(m.delta_score) || 0
+      if (target && ds > 0) {
+        const isPicked = (draft.allyPicks || []).includes(target.slug)
+        const threatWeight = isPicked ? 8.0 : 4.5
+        score += ds * threatWeight
+        if (!maxThreat || ds * threatWeight > maxThreat.weight) {
+          maxThreat = { target, ds, isPicked, weight: ds * threatWeight }
+        }
+      }
+    }
+
+    if (maxThreat) {
+      reasons.unshift(
+        `Ancaman bagi ${maxThreat.target.name}${maxThreat.isPicked ? ' (tim)' : ' (pool)'} (+${maxThreat.ds.toFixed(1)}%)`
+      )
+    }
+
+    if (reasons.length === 0) {
+      reasons.push(`WR ${wr.toFixed(1)}% · ancaman meta umum`)
+    }
+
+    results.push({
+      hero,
+      stat,
+      score: Number(score.toFixed(1)),
+      banRate,
+      trendBan,
+      reasons: reasons.slice(0, 2),
+      isPoolThreat: Boolean(maxThreat),
+    })
+  }
+
+  results.sort((a, b) => b.score - a.score)
+  return results.slice(0, limit)
+}

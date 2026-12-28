@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict'
+import {
+  detectDraftPhase,
+  getDraftRecommendations,
+  getSmartBanRecommendations,
+} from '../src/lib/scoring.js'
+import { getAdaptiveBuildAdvice } from '../src/lib/adaptiveBuild.js'
+
+// Dataset uji mengacu pada 12 hero seed di supabase/schema.sql
+const HEROES = [
+  { id: 1, slug: 'khufra', name: 'Khufra', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 2, slug: 'tigreal', name: 'Tigreal', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 3, slug: 'estes', name: 'Estes', roles: ['Support'], lanes: ['Roam'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 4, slug: 'angela', name: 'Angela', roles: ['Support'], lanes: ['Roam', 'Mid Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 5, slug: 'ling', name: 'Ling', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'late', is_active: true },
+  { id: 6, slug: 'fanny', name: 'Fanny', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early', is_active: true },
+  { id: 7, slug: 'yu-zhong', name: 'Yu Zhong', roles: ['Fighter'], lanes: ['EXP Lane'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 8, slug: 'minsitthar', name: 'Minsitthar', roles: ['Fighter'], lanes: ['EXP Lane', 'Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 9, slug: 'lunox', name: 'Lunox', roles: ['Mage'], lanes: ['Mid Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 10, slug: 'xavier', name: 'Xavier', roles: ['Mage'], lanes: ['Mid Lane'], damage_type: 'magic', power_spike: 'late', is_active: true },
+  { id: 11, slug: 'karrie', name: 'Karrie', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'mixed', power_spike: 'late', is_active: true },
+  { id: 12, slug: 'brody', name: 'Brody', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'physical', power_spike: 'early', is_active: true },
+]
+
+const HERO_TAGS = [
+  { hero_id: 1, tag: 'anti_dash', weight: 1.5 },
+  { hero_id: 1, tag: 'cc', weight: 1.2 },
+  { hero_id: 1, tag: 'initiator', weight: 1.2 },
+  { hero_id: 1, tag: 'frontliner', weight: 1.2 },
+  { hero_id: 2, tag: 'cc', weight: 1.4 },
+  { hero_id: 2, tag: 'initiator', weight: 1.3 },
+  { hero_id: 2, tag: 'frontliner', weight: 1.3 },
+  { hero_id: 3, tag: 'regen', weight: 1.6 },
+  { hero_id: 4, tag: 'shield', weight: 1.4 },
+  { hero_id: 4, tag: 'regen', weight: 1.0 },
+  { hero_id: 4, tag: 'cc', weight: 0.8 },
+  { hero_id: 5, tag: 'dash', weight: 1.6 },
+  { hero_id: 5, tag: 'burst', weight: 1.2 },
+  { hero_id: 5, tag: 'late_scaler', weight: 1.1 },
+  { hero_id: 6, tag: 'dash', weight: 1.8 },
+  { hero_id: 6, tag: 'burst', weight: 1.4 },
+  { hero_id: 6, tag: 'early_bully', weight: 1.3 },
+  { hero_id: 7, tag: 'regen', weight: 1.3 },
+  { hero_id: 7, tag: 'frontliner', weight: 1.1 },
+  { hero_id: 8, tag: 'anti_dash', weight: 1.6 },
+  { hero_id: 8, tag: 'cc', weight: 1.2 },
+  { hero_id: 8, tag: 'frontliner', weight: 1.0 },
+  { hero_id: 8, tag: 'flex', weight: 1.0 },
+  { hero_id: 9, tag: 'burst', weight: 1.3 },
+  { hero_id: 9, tag: 'anti_tank', weight: 1.4 },
+  { hero_id: 10, tag: 'wave_clear', weight: 1.4 },
+  { hero_id: 10, tag: 'cc', weight: 1.1 },
+  { hero_id: 10, tag: 'late_scaler', weight: 1.3 },
+  { hero_id: 11, tag: 'anti_tank', weight: 1.6 },
+  { hero_id: 11, tag: 'dash', weight: 0.9 },
+  { hero_id: 12, tag: 'burst', weight: 1.2 },
+  { hero_id: 12, tag: 'early_bully', weight: 1.3 },
+]
+
+const HERO_STATS = [
+  { hero_id: 1, rank_tier: 'all', time_window: '7d', win_rate: 51.0, pick_rate: 1.8, ban_rate: 12.0, trend_delta_ban: 0.5, sample_confidence: 0.69 },
+  { hero_id: 2, rank_tier: 'all', time_window: '7d', win_rate: 50.5, pick_rate: 2.4, ban_rate: 8.0, trend_delta_ban: 0.0, sample_confidence: 0.75 },
+  { hero_id: 3, rank_tier: 'all', time_window: '7d', win_rate: 50.8, pick_rate: 1.9, ban_rate: 25.0, trend_delta_ban: 1.2, sample_confidence: 0.70 },
+  { hero_id: 4, rank_tier: 'all', time_window: '7d', win_rate: 51.2, pick_rate: 2.2, ban_rate: 18.0, trend_delta_ban: 0.4, sample_confidence: 0.73 },
+  { hero_id: 5, rank_tier: 'all', time_window: '7d', win_rate: 49.8, pick_rate: 1.5, ban_rate: 30.0, trend_delta_ban: 2.5, sample_confidence: 0.65 },
+  { hero_id: 6, rank_tier: 'all', time_window: '7d', win_rate: 48.5, pick_rate: 1.2, ban_rate: 45.0, trend_delta_ban: 3.1, sample_confidence: 0.60 },
+  { hero_id: 7, rank_tier: 'all', time_window: '7d', win_rate: 51.4, pick_rate: 2.0, ban_rate: 10.0, trend_delta_ban: 0.0, sample_confidence: 0.71 },
+  { hero_id: 8, rank_tier: 'all', time_window: '7d', win_rate: 52.0, pick_rate: 1.3, ban_rate: 9.0, trend_delta_ban: 0.0, sample_confidence: 0.62 },
+  { hero_id: 9, rank_tier: 'all', time_window: '7d', win_rate: 50.9, pick_rate: 1.7, ban_rate: 14.0, trend_delta_ban: 0.3, sample_confidence: 0.68 },
+  { hero_id: 10, rank_tier: 'all', time_window: '7d', win_rate: 55.2, pick_rate: 2.1, ban_rate: 22.0, trend_delta_ban: 3.2, sample_confidence: 0.72 },
+  { hero_id: 11, rank_tier: 'all', time_window: '7d', win_rate: 50.2, pick_rate: 1.6, ban_rate: 5.0, trend_delta_ban: 0.0, sample_confidence: 0.67 },
+  { hero_id: 12, rank_tier: 'all', time_window: '7d', win_rate: 50.6, pick_rate: 1.8, ban_rate: 4.0, trend_delta_ban: 0.0, sample_confidence: 0.69 },
+]
+
+const HERO_MATCHUPS = [
+  { hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 4.5, source: 'manual' },
+  { hero_id: 1, target_hero_id: 5, relation_type: 'counter', delta_score: 3.5, source: 'manual' },
+  { hero_id: 8, target_hero_id: 6, relation_type: 'counter', delta_score: 4.0, source: 'manual' },
+  { hero_id: 8, target_hero_id: 5, relation_type: 'counter', delta_score: 3.5, source: 'manual' },
+  { hero_id: 11, target_hero_id: 2, relation_type: 'counter', delta_score: 3.0, source: 'manual' },
+  { hero_id: 9, target_hero_id: 2, relation_type: 'counter', delta_score: 2.8, source: 'manual' },
+  { hero_id: 2, target_hero_id: 10, relation_type: 'synergy', delta_score: 3.2, source: 'manual' },
+  { hero_id: 4, target_hero_id: 5, relation_type: 'synergy', delta_score: 3.8, source: 'manual' },
+]
+
+const ITEMS = [
+  { id: 1, slug: 'dominance-ice', name: 'Dominance Ice', category: 'defense', tags: ['anti_heal', 'phys_def'], triggers: ['regen', 'shield', 'dps'], reason_template: 'Kurangi heal/shield musuh' },
+  { id: 2, slug: 'glowing-wand', name: 'Glowing Wand', category: 'magic', tags: ['anti_heal', 'anti_tank'], triggers: ['regen', 'shield'], reason_template: 'Anti-heal magic damage' },
+  { id: 3, slug: 'sea-halberd', name: 'Sea Halberd', category: 'attack', tags: ['anti_heal', 'anti_tank'], triggers: ['regen', 'shield'], reason_template: 'Anti-heal physical damage' },
+  { id: 4, slug: 'athenas-shield', name: "Athena's Shield", category: 'defense', tags: ['magic_def'], triggers: ['burst'], reason_template: 'Redam burst magic' },
+  { id: 5, slug: 'antique-cuirass', name: 'Antique Cuirass', category: 'defense', tags: ['phys_def'], triggers: ['burst'], reason_template: 'Redam physical skill burst' },
+  { id: 6, slug: 'purify', name: 'Purify', category: 'battle_spell', tags: ['anti_cc'], triggers: ['cc'], reason_template: 'Lepas crowd control' },
+  // Item dummy non-kurasi dengan default category='defense' — TIDAK boleh ikut tersarankan!
+  { id: 7, slug: 'bud-of-hope', name: 'Bud of Hope', category: 'defense', tags: [], triggers: [], reason_template: null },
+]
+
+// Skenario 1: Musuh penuh dash (Fanny, Ling) -> Khufra & Minsitthar wajib Top 2
+const s1 = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['brody'], enemyPicks: ['fanny', 'ling'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+const s1Top2 = s1.recommendations.slice(0, 2).map((r) => r.hero.slug)
+assert.ok(s1Top2.includes('khufra') && s1Top2.includes('minsitthar'), `Skenario 1 gagal: top2=${s1Top2}`)
+console.log(`PASS [1] Musuh dash (Fanny, Ling) -> Top 2: ${s1.recommendations.slice(0, 2).map((r) => `${r.hero.name} (${r.score})`).join(', ')}`)
+
+// Skenario 2: Musuh penuh sustain/regen (Estes, Yu Zhong) -> Adaptive Build wajib flag anti_heal
+const s2 = getAdaptiveBuildAdvice({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  items: ITEMS,
+  enemyPickSlugs: ['estes', 'yu-zhong'],
+})
+const s2AntiHeal = s2.flags.find((f) => f.id === 'anti_heal')
+assert.ok(s2AntiHeal, 'Skenario 2 gagal: flag anti_heal tidak muncul')
+assert.ok(s2AntiHeal.items.some((i) => i.slug === 'dominance-ice'))
+assert.ok(s2AntiHeal.items.some((i) => i.slug === 'glowing-wand'))
+assert.ok(s2AntiHeal.items.some((i) => i.slug === 'sea-halberd'))
+assert.ok(!s2.flags.some((f) => f.items.some((i) => i.slug === 'bud-of-hope')), 'Item non-kurasi default defense tidak boleh muncul!')
+console.log(`PASS [2] Musuh sustain (Estes, Yu Zhong) -> Flag: ${s2AntiHeal.title} [${s2AntiHeal.items.map((i) => i.name).join(', ')}]`)
+
+// Skenario 3: Tim kurang magic damage & butuh Mid Lane -> Mage naik signifikan dibanding physical
+const s3 = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['tigreal', 'brody', 'yu-zhong'], enemyPicks: ['fanny'] },
+  targetLane: 'Mid Lane',
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+const s3Top = s3.recommendations[0]
+assert.ok(s3Top.hero.damage_type === 'magic' && s3Top.hero.lanes.includes('Mid Lane'), `Skenario 3 gagal: top=${s3Top.hero.name}`)
+const physCheck = s3.recommendations.find((r) => r.hero.slug === 'karrie')
+if (physCheck) {
+  assert.ok(s3Top.score > physCheck.score, 'Mage harus lebih tinggi dari physical saat kurang magic Mid Lane')
+}
+console.log(`PASS [3] Tim kurang magic & Mid Lane -> #1: ${s3Top.hero.name} (${s3Top.score}) — ${s3Top.reasons.join(' • ')}`)
+
+// Skenario 4: Musuh padat CC (Tigreal, Khufra) -> Adaptive Build sarankan Purify
+const s4 = getAdaptiveBuildAdvice({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  items: ITEMS,
+  enemyPickSlugs: ['tigreal', 'khufra'],
+})
+const s4Cc = s4.flags.find((f) => f.id === 'anti_cc')
+assert.ok(s4Cc && s4Cc.items.some((i) => i.slug === 'purify'), 'Skenario 4 gagal: saran Purify tidak muncul')
+console.log(`PASS [4] Musuh padat CC (Tigreal, Khufra) -> Flag: ${s4Cc.title} [${s4Cc.items.map((i) => i.name).join(', ')}]`)
+
+// Skenario 5: First Pick vs Last Pick -> Bobot dinamis mengubah urutan & fase
+const s5First = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+const s5Last = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['brody', 'xavier'], enemyPicks: ['fanny', 'ling', 'tigreal'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+assert.equal(detectDraftPhase(0), 'first_pick')
+assert.equal(detectDraftPhase(3), 'last_pick')
+assert.equal(s5First.phase, 'first_pick')
+assert.equal(s5Last.phase, 'last_pick')
+assert.ok(s5First.weights.meta > s5Last.weights.meta, 'Bobot Meta harus lebih besar di First Pick')
+assert.ok(s5Last.weights.counter > s5First.weights.counter, 'Bobot Counter harus lebih besar di Last Pick')
+assert.notEqual(
+  s5First.recommendations[0].hero.slug,
+  s5Last.recommendations[0].hero.slug,
+  'Urutan #1 First Pick dan Last Pick harus berubah!'
+)
+console.log(`PASS [5] First Pick #1: ${s5First.recommendations[0].hero.name} (meta=${s5First.weights.meta}) vs Last Pick #1: ${s5Last.recommendations[0].hero.name} (counter=${s5Last.weights.counter})`)
+
+// Bonus cek Smart Ban (Fanny & Ling mengancam pool/tim)
+const banRecs = getSmartBanRecommendations({
+  heroes: HEROES,
+  heroMatchups: HERO_MATCHUPS,
+  heroStats: HERO_STATS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['tigreal'], enemyPicks: [] },
+  heroPool: { 'Gold Lane': ['karrie'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 3,
+})
+assert.ok(banRecs.length === 3 && banRecs[0].hero.slug === 'fanny', `Smart Ban gagal: ${banRecs.map((b) => b.hero.slug)}`)
+console.log(`PASS [Bonus] Smart Ban Top 3: ${banRecs.map((b) => `${b.hero.name} (${b.score})`).join(', ')}`)
+
+console.log('\nSEMUA 5 SKENARIO (+ BONUS SMART BAN) LULUS!')

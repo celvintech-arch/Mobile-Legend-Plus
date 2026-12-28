@@ -284,6 +284,19 @@ CREATE POLICY "public_read_items"
   USING (true);
 
 -- ----------------------------------------------------------------------------
+-- 8b. HAK AKSES WORKER SYNC (service_role)
+-- Memastikan skrip sync GitHub Actions (memakai sb_secret_...) dapat menulis
+-- tabel data otomatis tanpa error 42501 jika database dibangun ulang dari nol.
+-- Tabel kurasi manual hero_tags tetap SELECT-only (tidak boleh ditimpa sync).
+-- ----------------------------------------------------------------------------
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON TABLE public.patches, public.heroes, public.hero_stats, public.hero_matchups, public.items
+  TO service_role;
+GRANT SELECT ON TABLE public.hero_tags TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
+-- ----------------------------------------------------------------------------
 -- 9. SEED DATA AWAL (1 Patch, 12 Hero Contoh, Tag Mekanik, Matchup & Item)
 -- Catatan: Nilai statistik di hero_stats bertanda 'seed_dummy' HANYA contoh
 -- untuk menguji koneksi & rumus skor di Fase 1 — akan ditimpa sync di Fase 2.
