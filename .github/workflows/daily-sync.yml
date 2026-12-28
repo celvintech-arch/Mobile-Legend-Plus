@@ -1,0 +1,82 @@
+# ============================================================================
+# Aplikasi ML Plus — Daily Sync Workflow (Fase 2)
+# Target path di repo : .github/workflows/daily-sync.yml
+#
+# Persiapan wajib di GitHub repo -> Settings -> Secrets and variables -> Actions:
+#   Secrets:
+#     - SUPABASE_URL         : URL proyek Supabase (contoh: https://xxxx.supabase.co)
+#     - SUPABASE_SECRET_KEY  : Secret key Supabase (sb_secret_...) — JANGAN publishable key!
+#     - DISCORD_WEBHOOK_URL  : (Opsional) Webhook Discord untuk peringatan sync/patch baru
+#
+#   Variables (opsional — boleh dikosongkan / "" untuk memakai default):
+#     - API_BASE_URL         : Default https://arena.rone.dev/api
+#     - API_FALLBACK_URL     : Default https://arena.fastapicloud.dev/api
+#     - MIN_HERO_COUNT       : Default 100
+#     - SYNC_RANK_TIERS      : Default all,epic,legend,mythic,honor,glory,immortal
+# ============================================================================
+
+name: Daily MLBB Data Sync
+
+on:
+  schedule:
+    # Jalan 2x sehari: 02:00 UTC (09:00 WIB) & 14:00 UTC (21:00 WIB)
+    - cron: '0 2,14 * * *'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Sumber data (live atau mock untuk uji coba)'
+        required: true
+        default: 'live'
+        type: choice
+        options:
+          - live
+          - mock
+      dry_run:
+        description: 'Dry run (validasi saja, tidak menulis ke Supabase)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlbb-daily-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'sync/requirements.txt'
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r sync/requirements.txt
+
+      - name: Run sync worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_FALLBACK_URL: ${{ vars.API_FALLBACK_URL }}
+          MIN_HERO_COUNT: ${{ vars.MIN_HERO_COUNT }}
+          SYNC_RANK_TIERS: ${{ vars.SYNC_RANK_TIERS }}
+          INPUT_SOURCE: ${{ inputs.source || 'live' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS="--source ${INPUT_SOURCE}"
+          if [ "${INPUT_DRY_RUN}" = "true" ]; then
+            ARGS="${ARGS} --dry-run"
+          fi
+          python sync/sync_data.py ${ARGS}

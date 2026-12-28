@@ -1,0 +1,1469 @@
+"""
+Aplikasi ML Plus — Daily Data Sync Worker (Fase 2)
+Target path di repo : sync/sync_data.py
+
+Tujuan:
+- Menarik data hero, statistik win/pick/ban rate, matchup (counter/synergy),
+  item, dan info patch dari API eksternal secara sopan (rate limited).
+- Memvalidasi data sebelum menulis ke Supabase (menjaga last_known_good).
+- Tidak pernah menimpa kurasi manual di tabel hero_tags atau baris
+  hero_matchups dengan source = 'manual'.
+- Menjaga database free tier Supabase tetap aktif lewat aktivitas harian.
+
+Keamanan:
+- HANYA gunakan SUPABASE_SECRET_KEY (sb_secret_...) di server / GitHub Secrets.
+- Jangan pernah menaruh secret key di frontend (web/) atau meng-commit file .env.
+
+Cara uji lokal (tanpa perlu API / secret key):
+  python sync/sync_data.py --source mock --dry-run
+
+Cara uji live (lihat hasil normalisasi tanpa menulis ke DB):
+  python sync/sync_data.py --source live --dry-run
+
+Cara jalan penuh (dipakai GitHub Actions harian):
+  python sync/sync_data.py --source live
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import logging
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import requests
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+
+# ---------------------------------------------------------------------------
+# KONFIGURASI UTAMA (Sesuaikan endpoint & field mapping di bagian ini saja)
+# ---------------------------------------------------------------------------
+
+def _env_str(name: str, default: str) -> str:
+    """Ambil env var; perlakukan nilai kosong ('') atau spasi sebagai tidak diisi."""
+    val = os.getenv(name)
+    if val is None or not val.strip():
+        return default
+    return val.strip()
+
+
+def _env_int(name: str, default: int) -> int:
+    val = _env_str(name, "")
+    return int(val) if val else default
+
+
+def _env_float(name: str, default: float) -> float:
+    val = _env_str(name, "")
+    return float(val) if val else default
+
+
+PRIMARY_API_BASE = _env_str("API_BASE_URL", "https://arena.rone.dev/api").rstrip("/")
+FALLBACK_API_BASE = _env_str("API_FALLBACK_URL", "https://arena.fastapicloud.dev/api").rstrip("/")
+
+# Endpoint terverifikasi dari OpenAPI Rone Arena API v1.16.1 (/api/openapi.json).
+# Semua path digabung dengan base URL di atas.
+API_ENDPOINTS: dict[str, str] = {
+    "patch": "/patches",                                 # list patch notes resmi (version, date ms)
+    "heroes": "/heroes/positions",                       # daftar hero lengkap + roles, lanes, icon
+    "hero_stats": "/heroes/rank",                        # win/pick/ban rate (0..1) + sub_hero counter delta
+    "hero_counters": "/heroes/{hero_identifier}/counters",            # detail counter per hero (opsional)
+    "hero_compatibility": "/heroes/{hero_identifier}/compatibility",  # detail synergy per hero (opsional)
+    "items": "/academy/equipment",                       # daftar equipment (tanpa harga/kategori)
+    "spells": "/academy/spells",                         # daftar battle spells
+    "emblems": "/academy/emblems",                       # daftar emblems/talents
+}
+
+# Rank tier yang didukung oleh Rone Arena API (/api/heroes/rank).
+# Catatan: 'immortal' valid di schema.sql, tetapi belum tersedia di API ini.
+RONE_API_RANK_TIERS = {"all", "epic", "legend", "mythic", "honor", "glory"}
+API_PAGE_SIZE = _env_int("API_PAGE_SIZE", 200)
+SYNC_COMPATIBILITY = _env_str("SYNC_COMPATIBILITY", "false").lower() in ("1", "true", "yes")
+
+# Batas sopan: arena.rone.dev membatasi 50 request / 10 detik per IP.
+# Default 4 request/detik (~40 req / 10 detik max, ditambah jeda antar retry).
+MAX_REQUESTS_PER_SECOND = _env_float("RATE_LIMIT_RPS", 4.0)
+HTTP_TIMEOUT_SECONDS = _env_int("HTTP_TIMEOUT_SECONDS", 20)
+HTTP_MAX_RETRIES = _env_int("HTTP_MAX_RETRIES", 3)
+
+# Ambang validasi last_known_good (cegah penimpaan jika API mengembalikan data kosong/rusak)
+MIN_HERO_COUNT = _env_int("MIN_HERO_COUNT", 100)
+MAX_HERO_DROP_RATIO = _env_float("MAX_HERO_DROP_RATIO", 0.15)  # tolak jika turun >15%
+MIN_ITEM_COUNT = _env_int("MIN_ITEM_COUNT", 20)
+
+# Default tier rank yang disinkronkan (harus cocok dengan CHECK constraint di schema.sql)
+DEFAULT_RANK_TIERS = [
+    t.strip().lower()
+    for t in _env_str("SYNC_RANK_TIERS", "all,epic,legend,mythic,honor,glory,immortal").split(",")
+    if t.strip()
+]
+
+# Ambang penyeimbang untuk sample_confidence (alpha = n / (n + k))
+CONFIDENCE_K_MATCHES = _env_float("CONFIDENCE_K_MATCHES", 500.0)
+CONFIDENCE_K_PICK_RATE = _env_float("CONFIDENCE_K_PICK_RATE", 0.8)
+
+# Daftar enum valid (wajib sinkron dengan supabase/schema.sql)
+VALID_WINDOWS = {"1d", "3d", "7d", "15d", "30d"}
+VALID_RANK_TIERS = {"all", "epic", "legend", "mythic", "honor", "glory", "immortal"}
+VALID_DAMAGE_TYPES = {"physical", "magic", "mixed"}
+VALID_POWER_SPIKES = {"early", "mid", "late", "balanced"}
+VALID_DATA_STATUS = {"live", "early_patch", "fallback"}
+VALID_RELATION_TYPES = {"counter", "synergy"}
+VALID_ITEM_CATEGORIES = {
+    "attack", "magic", "defense", "movement",
+    "jungling", "roaming", "emblem", "battle_spell",
+}
+
+DEFAULT_PATCH_FALLBACK = _env_str("FALLBACK_PATCH_ID", "2.2.38")
+DATA_SOURCE_NAME = _env_str("DATA_SOURCE_NAME", "rone_arena")
+USER_AGENT = "AplikasiMLPlus-SyncWorker/0.1 (non-commercial fan project)"
+
+
+# ---------------------------------------------------------------------------
+# LOGGING
+# ---------------------------------------------------------------------------
+
+logging.basicConfig(
+    level=_env_str("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("mlbb_sync")
+
+
+# ---------------------------------------------------------------------------
+# HELPER UMUM
+# ---------------------------------------------------------------------------
+
+def slugify(value: str) -> str:
+    """Ubah nama hero/item menjadi slug stabil (contoh: 'Yu Zhong' -> 'yu-zhong')."""
+    text = value.strip().lower()
+    text = text.replace("'", "").replace(".", "").replace("&", "and")
+    text = re.sub(r"[^a-z0-9]+", "-", text)
+    return text.strip("-")
+
+
+def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
+    if value is None or value == "":
+        return default
+    if isinstance(value, str):
+        cleaned = value.strip().replace("%", "").replace(",", ".")
+        try:
+            return float(cleaned)
+        except ValueError:
+            return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def to_int(value: Any, default: Optional[int] = None) -> Optional[int]:
+    if value is None or value == "":
+        return default
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def to_str_list(value: Any) -> list[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        parts = [p.strip() for p in re.split(r"[,/|]", value) if p.strip()]
+        return parts
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return []
+
+
+def parse_iso_date(value: Any) -> Optional[dt.date]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, dt.date) and not isinstance(value, dt.datetime):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ts = float(value)
+        if ts > 1e11:  # Unix timestamp dalam milidetik (contoh: 1797408000000)
+            ts /= 1000.0
+        try:
+            return dt.datetime.fromtimestamp(ts, tz=dt.timezone.utc).date()
+        except (OverflowError, OSError, ValueError):
+            return None
+    text = str(value).strip()[:10]
+    if text.isdigit() and len(text) >= 10:
+        return parse_iso_date(int(str(value).strip()))
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def compute_adaptive_window(
+    release_date: Optional[dt.date],
+    today: Optional[dt.date] = None,
+) -> tuple[str, str]:
+    """
+    Pilih jendela statistik adaptif berdasarkan umur patch:
+    - Hari 0-1  : ('1d', 'early_patch')
+    - Hari 2-4  : ('3d', 'early_patch')
+    - Hari >= 5 : ('7d', 'live')
+    Jika release_date tidak diketahui, default aman ke ('7d', 'early_patch').
+    """
+    if release_date is None:
+        return ("7d", "early_patch")
+    ref_date = today or dt.datetime.now(dt.timezone.utc).date()
+    age_days = (ref_date - release_date).days
+    if age_days <= 1:
+        return ("1d", "early_patch")
+    if age_days <= 4:
+        return ("3d", "early_patch")
+    return ("7d", "live")
+
+
+def compute_sample_confidence(
+    sample_count: Optional[float] = None,
+    pick_rate: Optional[float] = None,
+) -> float:
+    """
+    Hitung bobot kepercayaan alpha = n / (n + k) dalam rentang [0.0, 1.0].
+    Jika API belum menyediakan jumlah match (n), gunakan pendekatan pick_rate.
+    """
+    if sample_count is not None and sample_count >= 0:
+        alpha = sample_count / (sample_count + CONFIDENCE_K_MATCHES)
+    elif pick_rate is not None and pick_rate >= 0:
+        alpha = pick_rate / (pick_rate + CONFIDENCE_K_PICK_RATE)
+    else:
+        alpha = 0.0
+    return round(max(0.0, min(1.0, alpha)), 3)
+
+
+def normalize_rate(value: Any, is_ratio: bool = False) -> Optional[float]:
+    """
+    Normalisasi nilai persentase ke skala 0..100.
+    Set is_ratio=True jika sumber API mengirim rasio 0..1 (seperti Rone Arena API:
+    main_hero_win_rate = 0.581238 -> 58.12).
+    """
+    num = to_float(value)
+    if num is None:
+        return None
+    if is_ratio:
+        num *= 100.0
+    return round(num, 2)
+
+
+def compute_trend_delta(
+    new_value: Optional[float],
+    prev_value: Optional[float],
+    prev_synced_at: Optional[str],
+    now_utc: dt.datetime,
+    min_hours_gap: float = 12.0,
+) -> Optional[float]:
+    """
+    Hitung selisih tren (baru - lama) hanya jika jeda sync sebelumnya >= min_hours_gap
+    agar tidak meng-nol-kan tren saat workflow dijalankan ulang di hari yang sama.
+    """
+    if new_value is None or prev_value is None or not prev_synced_at:
+        return None
+    try:
+        prev_dt = dt.datetime.fromisoformat(prev_synced_at.replace("Z", "+00:00"))
+        if prev_dt.tzinfo is None:
+            prev_dt = prev_dt.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+    gap_hours = (now_utc - prev_dt).total_seconds() / 3600.0
+    if gap_hours < min_hours_gap:
+        return None
+    return round(new_value - prev_value, 2)
+
+
+def chunked(items: list[dict[str, Any]], size: int = 200) -> list[list[dict[str, Any]]]:
+    return [items[i : i + size] for i in range(0, len(items), size)]
+
+
+def extract_list_payload(payload: Any) -> list[dict[str, Any]]:
+    """Ambil list record dari berbagai bentuk pembungkus JSON API umum."""
+    if isinstance(payload, list):
+        return [r for r in payload if isinstance(r, dict)]
+    if isinstance(payload, dict):
+        for key in ("records", "data", "items", "results", "heroes", "matchups"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list):
+                return [r for r in candidate if isinstance(r, dict)]
+            if isinstance(candidate, dict):
+                nested = extract_list_payload(candidate)
+                if nested:
+                    return nested
+    return []
+
+
+def extract_total_count(payload: Any) -> Optional[int]:
+    """Ambil nilai total record dari pembungkus respons Rone Arena API (data.total)."""
+    if isinstance(payload, dict):
+        data = payload.get("data")
+        if isinstance(data, dict) and data.get("total") is not None:
+            return to_int(data.get("total"))
+        if payload.get("total") is not None:
+            return to_int(payload.get("total"))
+    return None
+
+
+# ---------------------------------------------------------------------------
+# HTTP CLIENT DENGAN RATE LIMIT, RETRY & FALLBACK MIRROR
+# ---------------------------------------------------------------------------
+
+class RateLimiter:
+    def __init__(self, rps: float) -> None:
+        self.min_interval = 1.0 / max(rps, 0.1)
+        self._last_ts = 0.0
+
+    def wait(self) -> None:
+        now = time.monotonic()
+        elapsed = now - self._last_ts
+        if elapsed < self.min_interval:
+            time.sleep(self.min_interval - elapsed)
+        self._last_ts = time.monotonic()
+
+
+class UpstreamAPIClient:
+    def __init__(
+        self,
+        primary_base: str = PRIMARY_API_BASE,
+        fallback_base: str = FALLBACK_API_BASE,
+        rps: float = MAX_REQUESTS_PER_SECOND,
+    ) -> None:
+        self.base_urls = [u for u in dict.fromkeys([primary_base, fallback_base]) if u]
+        self.limiter = RateLimiter(rps)
+        self.session = requests.Session()
+        self.session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
+
+    def get_json(self, path: str, params: Optional[dict[str, Any]] = None) -> Any:
+        last_error: Optional[Exception] = None
+        rel_path = path if path.startswith("/") else f"/{path}"
+
+        for base_url in self.base_urls:
+            url = f"{base_url}{rel_path}"
+            for attempt in range(1, HTTP_MAX_RETRIES + 1):
+                self.limiter.wait()
+                try:
+                    resp = self.session.get(url, params=params, timeout=HTTP_TIMEOUT_SECONDS)
+                    if resp.status_code == 429 or 500 <= resp.status_code < 600:
+                        wait_s = min(2 ** attempt, 10)
+                        logger.warning(
+                            "HTTP %s dari %s (percobaan %d/%d), tunggu %ds...",
+                            resp.status_code, url, attempt, HTTP_MAX_RETRIES, wait_s,
+                        )
+                        time.sleep(wait_s)
+                        last_error = RuntimeError(f"HTTP {resp.status_code} from {url}")
+                        continue
+                    resp.raise_for_status()
+                    return resp.json()
+                except (requests.RequestException, ValueError) as exc:
+                    last_error = exc
+                    wait_s = min(2 ** attempt, 10)
+                    logger.warning(
+                        "Gagal akses %s (percobaan %d/%d): %s",
+                        url, attempt, HTTP_MAX_RETRIES, exc,
+                    )
+                    if attempt < HTTP_MAX_RETRIES:
+                        time.sleep(wait_s)
+            logger.warning("Beralih ke mirror berikutnya setelah gagal di %s", base_url)
+
+        raise RuntimeError(f"Semua endpoint API gagal untuk path '{rel_path}': {last_error}")
+
+    def get_paginated_records(
+        self,
+        path: str,
+        params: Optional[dict[str, Any]] = None,
+        page_size: int = API_PAGE_SIZE,
+        max_pages: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Ambil seluruh halaman endpoint berpagination (size/index 1-based)."""
+        records: list[dict[str, Any]] = []
+        base_params = dict(params or {})
+        total: Optional[int] = None
+
+        for page_idx in range(1, max_pages + 1):
+            req_params = {**base_params, "size": page_size, "index": page_idx}
+            payload = self.get_json(path, params=req_params)
+            batch = extract_list_payload(payload)
+            if total is None:
+                total = extract_total_count(payload)
+            if not batch:
+                break
+            records.extend(batch)
+            if total is not None and len(records) >= total:
+                break
+            if total is None and len(batch) < page_size:
+                break
+        return records
+
+
+# ---------------------------------------------------------------------------
+# STRUKTUR DATA BERSIH (SETELAH NORMALISASI)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SyncPayload:
+    patch: dict[str, Any]
+    heroes: list[dict[str, Any]]
+    hero_stats: list[dict[str, Any]]
+    hero_matchups: list[dict[str, Any]]
+    items: list[dict[str, Any]]
+    warnings: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# ADAPTER & NORMALISASI DATA (LIVE API vs MOCK)
+# ---------------------------------------------------------------------------
+
+def normalize_patch(raw: Any, fallback_id: str = DEFAULT_PATCH_FALLBACK) -> dict[str, Any]:
+    """
+    Normalisasi info patch dari Rone Arena API (/api/patches):
+      {"data": {"total": 12, "records": [{"version": "2.2.38", "title": "...", "date": 1797408000000}]}}
+    Juga tetap kompatibel dengan format flat untuk mode --source mock.
+    """
+    records = extract_list_payload(raw)
+    if records:
+        obj = records[0]
+    else:
+        obj = raw.get("data", raw) if isinstance(raw, dict) else {}
+        if not isinstance(obj, dict):
+            obj = {}
+    patch_id = str(
+        obj.get("version") or obj.get("id") or obj.get("patch") or fallback_id
+    ).strip()
+    release_date = parse_iso_date(obj.get("date") or obj.get("release_date") or obj.get("released_at"))
+    active_window, data_status = compute_adaptive_window(release_date)
+    notes = obj.get("title") or obj.get("notes") or obj.get("summary")
+    return {
+        "id": patch_id,
+        "release_date": release_date.isoformat() if release_date else None,
+        "active_window": active_window,
+        "is_active": True,
+        "data_status": data_status,
+        "notes": str(notes) if notes else None,
+    }
+
+
+def _extract_rone_titles(entries: Any, title_key: str, title_case: bool = False) -> list[str]:
+    """Ambil daftar nama role/lane dari struktur nested sortid/roadsort (abaikan string kosong '')."""
+    if not isinstance(entries, list):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        inner = entry.get("data")
+        if not isinstance(inner, dict):
+            continue
+        val = str(inner.get(title_key) or "").strip()
+        if not val:
+            continue
+        if title_case:
+            val = val.title()
+        norm = val.lower()
+        if norm not in seen:
+            seen.add(norm)
+            result.append(val)
+    return result
+
+
+def normalize_heroes(raw: Any) -> list[dict[str, Any]]:
+    """
+    Normalisasi daftar hero dari Rone Arena API (/api/heroes/positions):
+      record.data = {"hero_id": 134, "hero": {"data": {"name": "Dori", "sortid": [...], "roadsort": [...], "smallmap": "..."}}}
+    Juga tetap kompatibel dengan format flat untuk mode --source mock.
+    """
+    rows: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    seen_external_ids: set[int] = set()
+
+    for record in extract_list_payload(raw):
+        rec_data = record.get("data") if isinstance(record.get("data"), dict) else record
+        hero_nested = rec_data.get("hero") if isinstance(rec_data.get("hero"), dict) else None
+        hero_info = hero_nested.get("data") if (hero_nested and isinstance(hero_nested.get("data"), dict)) else rec_data
+
+        name = str(hero_info.get("name") or rec_data.get("hero_name") or "").strip()
+        if not name:
+            continue
+        slug = str(hero_info.get("slug") or rec_data.get("slug") or slugify(name)).strip().lower()
+        if not slug or slug in seen_slugs:
+            continue
+        seen_slugs.add(slug)
+
+        ext_id = to_int(rec_data.get("hero_id") or rec_data.get("id") or rec_data.get("external_id"))
+        if ext_id is not None:
+            if ext_id in seen_external_ids:
+                logger.warning("Duplikat external_id=%s pada hero '%s' — dikosongkan agar aman.", ext_id, name)
+                ext_id = None
+            else:
+                seen_external_ids.add(ext_id)
+
+        if "sortid" in hero_info:
+            roles = _extract_rone_titles(hero_info.get("sortid"), "sort_title", title_case=True)
+        else:
+            roles = to_str_list(hero_info.get("roles") or hero_info.get("role"))
+
+        if "roadsort" in hero_info:
+            lanes = _extract_rone_titles(hero_info.get("roadsort"), "road_sort_title", title_case=False)
+        else:
+            lanes = to_str_list(hero_info.get("lanes") or hero_info.get("lane"))
+
+        damage_type = str(hero_info.get("damage_type") or "").strip().lower() or None
+        if damage_type not in VALID_DAMAGE_TYPES:
+            damage_type = None
+
+        power_spike = str(hero_info.get("power_spike") or "").strip().lower() or None
+        if power_spike not in VALID_POWER_SPIKES:
+            power_spike = None
+
+        icon_raw = hero_info.get("head") or hero_info.get("smallmap") or hero_info.get("icon_url")
+        icon_url = str(icon_raw).strip() if icon_raw else None
+
+        rows.append({
+            "external_id": ext_id,
+            "slug": slug,
+            "name": name,
+            "roles": roles,
+            "lanes": lanes,
+            "damage_type": damage_type,
+            "power_spike": power_spike,
+            "aliases": [a.lower() for a in to_str_list(hero_info.get("aliases"))],
+            "icon_url": icon_url,
+            "is_active": True,
+        })
+    return rows
+
+
+def normalize_hero_stats(
+    raw: Any,
+    patch_id: str,
+    rank_tier: str,
+    time_window: str,
+    now_iso: str,
+) -> list[dict[str, Any]]:
+    """
+    Normalisasi statistik rank dari Rone Arena API (/api/heroes/rank):
+      record.data = {
+        "main_heroid": 132,
+        "main_hero": {"data": {"name": "Marcel"}},
+        "main_hero_win_rate": 0.581238,         # rasio 0..1 -> kali 100
+        "main_hero_appearance_rate": 0.002771,  # rasio 0..1 -> kali 100
+        "main_hero_ban_rate": 0.397012,         # rasio 0..1 -> kali 100
+      }
+    Juga tetap kompatibel dengan format flat (skala 0..100) untuk mode --source mock.
+    """
+    if rank_tier not in VALID_RANK_TIERS:
+        raise ValueError(f"rank_tier tidak valid: {rank_tier}")
+    if time_window not in VALID_WINDOWS:
+        raise ValueError(f"time_window tidak valid: {time_window}")
+
+    rows_by_key: dict[str, dict[str, Any]] = {}
+    for record in extract_list_payload(raw):
+        item = record.get("data") if isinstance(record.get("data"), dict) else record
+        is_rone_ratio = (
+            "main_hero_win_rate" in item
+            or "main_hero_appearance_rate" in item
+            or "main_hero_ban_rate" in item
+        )
+
+        main_hero = item.get("main_hero") if isinstance(item.get("main_hero"), dict) else None
+        main_hero_data = main_hero.get("data") if (main_hero and isinstance(main_hero.get("data"), dict)) else {}
+        hero_name = str(main_hero_data.get("name") or item.get("hero_name") or item.get("name") or "").strip()
+        hero_slug = str(
+            item.get("hero_slug") or item.get("slug") or (slugify(hero_name) if hero_name else "")
+        ).strip().lower()
+        hero_ext_id = to_int(item.get("main_heroid") or item.get("hero_external_id"))
+
+        if not hero_slug and hero_ext_id is None:
+            continue
+
+        if is_rone_ratio:
+            win_rate = normalize_rate(item.get("main_hero_win_rate"), is_ratio=True)
+            pick_rate = normalize_rate(item.get("main_hero_appearance_rate"), is_ratio=True)
+            ban_rate = normalize_rate(item.get("main_hero_ban_rate"), is_ratio=True)
+        else:
+            win_rate = normalize_rate(item.get("win_rate"), is_ratio=False)
+            pick_rate = normalize_rate(item.get("pick_rate"), is_ratio=False)
+            ban_rate = normalize_rate(item.get("ban_rate"), is_ratio=False)
+
+        sample_count = to_float(item.get("match_count") or item.get("sample_count") or item.get("games"))
+        dedup_key = f"ext:{hero_ext_id}" if hero_ext_id is not None else f"slug:{hero_slug}"
+
+        rows_by_key[dedup_key] = {
+            "patch_id": patch_id,
+            "hero_external_id": hero_ext_id,
+            "hero_slug": hero_slug,
+            "rank_tier": rank_tier,
+            "time_window": time_window,
+            "win_rate": win_rate,
+            "pick_rate": pick_rate,
+            "ban_rate": ban_rate,
+            "sample_confidence": compute_sample_confidence(sample_count, pick_rate),
+            "data_source": DATA_SOURCE_NAME,
+            "synced_at": now_iso,
+        }
+    return list(rows_by_key.values())
+
+
+def normalize_matchups(
+    raw: Any,
+    patch_id: str,
+    default_relation_type: str = "counter",
+) -> list[dict[str, Any]]:
+    """
+    Normalisasi relasi counter/synergy.
+    Mendukung dua format:
+    1. Rone Arena API (/api/heroes/rank, /counters, /compatibility):
+       record.data = {"main_heroid": 78, "camp_type": "0"|"1", "sub_hero": [{"heroid": 110, "increase_win_rate": 0.028297}]}
+       - camp_type "0" (atau default_relation_type='counter') -> 'counter' (main_hero kuat melawan sub_hero)
+       - camp_type "1" (atau default_relation_type='synergy') -> 'synergy' (main_hero cocok setim dengan sub_hero)
+       - increase_win_rate berupa rasio 0..1 -> dikali 100 menjadi delta_score persentase.
+    2. Format flat untuk mode --source mock.
+    """
+    dedup: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for record in extract_list_payload(raw):
+        item = record.get("data") if isinstance(record.get("data"), dict) else record
+
+        if isinstance(item.get("sub_hero"), list) and item.get("main_heroid") is not None:
+            main_ext_id = to_int(item.get("main_heroid"))
+            camp_type = str(item.get("camp_type") or "").strip()
+            if camp_type == "1":
+                rel_type = "synergy"
+            elif camp_type == "0":
+                rel_type = "counter"
+            else:
+                rel_type = default_relation_type
+
+            if main_ext_id is None or rel_type not in VALID_RELATION_TYPES:
+                continue
+
+            main_hero = item.get("main_hero") if isinstance(item.get("main_hero"), dict) else {}
+            main_hero_data = main_hero.get("data") if isinstance(main_hero.get("data"), dict) else {}
+            main_slug = slugify(str(main_hero_data.get("name") or ""))
+
+            for sub in item["sub_hero"]:
+                if not isinstance(sub, dict):
+                    continue
+                target_ext_id = to_int(sub.get("heroid"))
+                inc_wr = to_float(sub.get("increase_win_rate"))
+                if target_ext_id is None or target_ext_id == main_ext_id or inc_wr is None:
+                    continue
+                delta_pct = round(inc_wr * 100.0, 2)
+                reason = (
+                    f"Kelebihan WR {delta_pct:+.2f}% dari statistik rank (Rone Arena API)"
+                    if rel_type == "counter"
+                    else f"Sinergi WR {delta_pct:+.2f}% dari statistik rank (Rone Arena API)"
+                )
+                key = (f"ext:{main_ext_id}", f"ext:{target_ext_id}", rel_type)
+                dedup[key] = {
+                    "patch_id": patch_id,
+                    "hero_external_id": main_ext_id,
+                    "target_external_id": target_ext_id,
+                    "hero_slug": main_slug,
+                    "target_slug": "",
+                    "relation_type": rel_type,
+                    "delta_score": delta_pct,
+                    "source": "stats",  # JANGAN pernah menulis source='manual' dari skrip sync!
+                    "reason": reason,
+                }
+            continue
+
+        # Format flat (mock)
+        hero_slug = str(item.get("hero_slug") or slugify(str(item.get("hero_name") or ""))).strip().lower()
+        target_slug = str(item.get("target_slug") or slugify(str(item.get("target_name") or ""))).strip().lower()
+        rel_type = str(item.get("relation_type") or item.get("type") or "").strip().lower()
+        delta_score = to_float(item.get("delta_score") or item.get("delta"))
+        reason = item.get("reason")
+
+        if not hero_slug or not target_slug or hero_slug == target_slug:
+            continue
+        if rel_type not in VALID_RELATION_TYPES or delta_score is None:
+            continue
+
+        dedup[(hero_slug, target_slug, rel_type)] = {
+            "patch_id": patch_id,
+            "hero_external_id": None,
+            "target_external_id": None,
+            "hero_slug": hero_slug,
+            "target_slug": target_slug,
+            "relation_type": rel_type,
+            "delta_score": round(delta_score, 2),
+            "source": "stats",  # JANGAN pernah menulis source='manual' dari skrip sync!
+            "reason": str(reason).strip() if reason else None,
+        }
+    return list(dedup.values())
+
+
+def normalize_items(
+    raw: Any,
+    default_category: str = "defense",
+    has_explicit_category: bool = False,
+) -> list[dict[str, Any]]:
+    """
+    Normalisasi daftar item/spell/emblem dari Rone Arena API:
+    - /api/academy/equipment : record.data = {"equipid": 10002, "equipname": "Bud of Hope"}
+    - /api/academy/spells    : record.data = {"battleskillid": 20160, "__data": {"skillname": "Arrival"}}
+    - /api/academy/emblems   : record.data = {"emblemskill": {"skillid": 61010, "skillname": "Weapons Master"}}
+    Juga tetap kompatibel dengan format flat untuk mode --source mock.
+    """
+    rows: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    seen_external_ids: set[int] = set()
+
+    for record in extract_list_payload(raw):
+        item = record.get("data") if isinstance(record.get("data"), dict) else record
+        explicit_cat = False
+
+        if "equipname" in item or "equipid" in item:
+            name = str(item.get("equipname") or "").strip()
+            ext_id = to_int(item.get("equipid"))
+            category = default_category
+        elif isinstance(item.get("__data"), dict) and "battleskillid" in item:
+            inner = item["__data"]
+            name = str(inner.get("skillname") or "").strip()
+            ext_id = to_int(item.get("battleskillid") or inner.get("skillid"))
+            category = "battle_spell"
+            explicit_cat = True
+        elif isinstance(item.get("emblemskill"), dict):
+            inner = item["emblemskill"]
+            name = str(inner.get("skillname") or "").strip()
+            ext_id = to_int(inner.get("skillid") or item.get("giftid"))
+            category = "emblem"
+            explicit_cat = True
+        else:
+            name = str(item.get("name") or "").strip()
+            ext_id = to_int(item.get("id") or item.get("item_id") or item.get("external_id"))
+            raw_cat = str(item.get("category") or "").strip().lower()
+            if raw_cat in VALID_ITEM_CATEGORIES:
+                category = raw_cat
+                explicit_cat = True
+            else:
+                category = default_category
+                explicit_cat = has_explicit_category
+
+        if not name:
+            continue
+        slug = str(item.get("slug") or slugify(name)).strip().lower()
+        if not slug or slug in seen_slugs:
+            continue
+        seen_slugs.add(slug)
+
+        if ext_id is not None:
+            if ext_id in seen_external_ids:
+                logger.warning("Duplikat external_id=%s pada item '%s' — dikosongkan agar aman.", ext_id, name)
+                ext_id = None
+            else:
+                seen_external_ids.add(ext_id)
+
+        if category not in VALID_ITEM_CATEGORIES:
+            category = "defense"
+
+        cost = to_int(item.get("cost"))
+        if cost is not None and cost < 0:
+            cost = None
+
+        rows.append({
+            "external_id": ext_id,
+            "slug": slug,
+            "name": name,
+            "category": category,
+            "has_explicit_category": explicit_cat,
+            "cost": cost,
+            "is_active": True,
+        })
+    return rows
+
+
+def fetch_live_payload(client: UpstreamAPIClient, now_utc: dt.datetime) -> SyncPayload:
+    """Ambil data live dari Rone Arena API v1.16.1 sesuai mapping API_ENDPOINTS."""
+    warnings: list[str] = []
+    now_iso = now_utc.isoformat()
+
+    try:
+        patch_raw = client.get_json(API_ENDPOINTS["patch"])
+        patch = normalize_patch(patch_raw)
+    except Exception as exc:
+        warnings.append(f"Gagal ambil info patch, pakai fallback '{DEFAULT_PATCH_FALLBACK}': {exc}")
+        patch = normalize_patch({}, fallback_id=DEFAULT_PATCH_FALLBACK)
+
+    heroes_raw = client.get_paginated_records(API_ENDPOINTS["heroes"], page_size=API_PAGE_SIZE)
+    heroes = normalize_heroes(heroes_raw)
+
+    active_window = patch["active_window"]
+    days_param = active_window.rstrip("d")
+    hero_stats: list[dict[str, Any]] = []
+    hero_matchups: list[dict[str, Any]] = []
+    all_rank_raw: list[dict[str, Any]] = []
+
+    for tier in DEFAULT_RANK_TIERS:
+        if tier not in VALID_RANK_TIERS:
+            warnings.append(f"Lewati rank_tier tidak dikenal: {tier}")
+            continue
+        if tier not in RONE_API_RANK_TIERS:
+            warnings.append(f"Rone Arena API belum menyediakan rank_tier '{tier}' — dilewati.")
+            continue
+        try:
+            stats_raw = client.get_paginated_records(
+                API_ENDPOINTS["hero_stats"],
+                params={"rank": tier, "days": days_param},
+                page_size=API_PAGE_SIZE,
+            )
+            hero_stats.extend(
+                normalize_hero_stats(stats_raw, patch["id"], tier, active_window, now_iso)
+            )
+            if tier == "all":
+                all_rank_raw = stats_raw
+        except Exception as exc:
+            warnings.append(f"Gagal ambil hero_stats untuk tier '{tier}': {exc}")
+
+    # Ekstrak counter matchup (source='stats') langsung dari sub_hero di /heroes/rank (rank=all)
+    if all_rank_raw:
+        hero_matchups.extend(
+            normalize_matchups(all_rank_raw, patch["id"], default_relation_type="counter")
+        )
+    else:
+        warnings.append("Counter matchups dilewati karena data rank 'all' tidak tersedia.")
+
+    # Synergy (/compatibility) bersifat per-hero (~134 request ekstra), default dilewati agar sopan
+    if SYNC_COMPATIBILITY and heroes:
+        synergy_ok = 0
+        for h in heroes:
+            ident = h["external_id"] if h["external_id"] is not None else h["slug"]
+            try:
+                compat_raw = client.get_json(
+                    API_ENDPOINTS["hero_compatibility"].format(hero_identifier=ident),
+                    params={"rank": "all", "days": days_param, "size": 5, "index": 1},
+                )
+                hero_matchups.extend(
+                    normalize_matchups(compat_raw, patch["id"], default_relation_type="synergy")
+                )
+                synergy_ok += 1
+            except Exception as exc:
+                warnings.append(f"Compatibility dilewati untuk '{h['name']}': {exc}")
+        logger.info("Compatibility (synergy) selesai untuk %d/%d hero.", synergy_ok, len(heroes))
+    else:
+        warnings.append(
+            "Synergy matchups (/compatibility) dilewati default untuk menghemat request API "
+            "(aktifkan via SYNC_COMPATIBILITY=true)."
+        )
+
+    # Gabungkan equipment, battle spells, dan emblems dengan deduplikasi slug & external_id
+    items: list[dict[str, Any]] = []
+    seen_item_slugs: set[str] = set()
+    seen_item_ext_ids: set[int] = set()
+    item_sources = [
+        ("items", "defense", False),
+        ("spells", "battle_spell", True),
+        ("emblems", "emblem", True),
+    ]
+    for ep_key, default_cat, explicit_cat in item_sources:
+        try:
+            raw_records = client.get_paginated_records(API_ENDPOINTS[ep_key], page_size=API_PAGE_SIZE)
+            normalized = normalize_items(
+                raw_records,
+                default_category=default_cat,
+                has_explicit_category=explicit_cat,
+            )
+            for it in normalized:
+                if it["slug"] in seen_item_slugs:
+                    # Cegah hilangnya item valid lintas kategori (mis. emblem talent 'Inspire' vs battle spell 'Inspire')
+                    if default_cat in ("emblem", "battle_spell"):
+                        prefixed = f"{default_cat.replace('_', '-')}-{it['slug']}"
+                        if prefixed not in seen_item_slugs:
+                            logger.info(
+                                "Resolusi bentrok slug '%s' (%s) -> '%s' agar tidak ada data valid yang hilang.",
+                                it["slug"], it["name"], prefixed,
+                            )
+                            it["slug"] = prefixed
+                        else:
+                            continue
+                    else:
+                        continue
+                seen_item_slugs.add(it["slug"])
+                ext_id = it["external_id"]
+                if ext_id is not None:
+                    if ext_id in seen_item_ext_ids:
+                        logger.warning(
+                            "Duplikat external_id=%s antar sumber item pada '%s' — dikosongkan agar aman.",
+                            ext_id, it["name"],
+                        )
+                        it["external_id"] = None
+                    else:
+                        seen_item_ext_ids.add(ext_id)
+                items.append(it)
+        except Exception as exc:
+            warnings.append(f"Sumber '{ep_key}' dilewati: {exc}")
+
+    return SyncPayload(
+        patch=patch,
+        heroes=heroes,
+        hero_stats=hero_stats,
+        hero_matchups=hero_matchups,
+        items=items,
+        warnings=warnings,
+    )
+
+
+def build_mock_payload(now_utc: dt.datetime) -> SyncPayload:
+    """Data simulasi kecil (cocok dengan 12 hero seed di schema.sql) untuk uji lokal."""
+    now_iso = now_utc.isoformat()
+    patch = normalize_patch(
+        {
+            "id": "2.2.38",
+            "release_date": (now_utc.date() - dt.timedelta(days=7)).isoformat(),
+            "notes": "Mock payload untuk pengujian lokal Fase 2",
+        }
+    )
+    heroes = normalize_heroes([
+        {"slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"], "damage_type": "physical", "power_spike": "mid"},
+        {"slug": "tigreal", "name": "Tigreal", "roles": ["Tank"], "lanes": ["Roam"], "damage_type": "physical", "power_spike": "mid"},
+        {"slug": "estes", "name": "Estes", "roles": ["Support"], "lanes": ["Roam"], "damage_type": "magic", "power_spike": "mid"},
+        {"slug": "angela", "name": "Angela", "roles": ["Support"], "lanes": ["Roam", "Mid Lane"], "damage_type": "magic", "power_spike": "mid"},
+        {"slug": "ling", "name": "Ling", "roles": ["Assassin"], "lanes": ["Jungle"], "damage_type": "physical", "power_spike": "late"},
+        {"slug": "fanny", "name": "Fanny", "roles": ["Assassin"], "lanes": ["Jungle"], "damage_type": "physical", "power_spike": "early"},
+        {"slug": "yu-zhong", "name": "Yu Zhong", "roles": ["Fighter"], "lanes": ["EXP Lane"], "damage_type": "physical", "power_spike": "mid"},
+        {"slug": "minsitthar", "name": "Minsitthar", "roles": ["Fighter"], "lanes": ["EXP Lane", "Roam"], "damage_type": "physical", "power_spike": "mid"},
+        {"slug": "lunox", "name": "Lunox", "roles": ["Mage"], "lanes": ["Mid Lane"], "damage_type": "magic", "power_spike": "mid"},
+        {"slug": "xavier", "name": "Xavier", "roles": ["Mage"], "lanes": ["Mid Lane"], "damage_type": "magic", "power_spike": "late"},
+        {"slug": "karrie", "name": "Karrie", "roles": ["Marksman"], "lanes": ["Gold Lane"], "damage_type": "mixed", "power_spike": "late"},
+        {"slug": "brody", "name": "Brody", "roles": ["Marksman"], "lanes": ["Gold Lane"], "damage_type": "physical", "power_spike": "early"},
+    ])
+    hero_stats = normalize_hero_stats(
+        [
+            {"slug": "khufra", "win_rate": 51.2, "pick_rate": 1.85, "ban_rate": 12.4},
+            {"slug": "tigreal", "win_rate": 50.6, "pick_rate": 2.35, "ban_rate": 8.1},
+            {"slug": "estes", "win_rate": 50.9, "pick_rate": 1.92, "ban_rate": 26.5},
+            {"slug": "angela", "win_rate": 51.3, "pick_rate": 2.18, "ban_rate": 18.2},
+            {"slug": "ling", "win_rate": 49.9, "pick_rate": 1.54, "ban_rate": 31.0},
+            {"slug": "fanny", "win_rate": 48.7, "pick_rate": 1.25, "ban_rate": 46.2},
+            {"slug": "yu-zhong", "win_rate": 51.5, "pick_rate": 2.02, "ban_rate": 10.3},
+            {"slug": "minsitthar", "win_rate": 52.1, "pick_rate": 1.32, "ban_rate": 9.4},
+            {"slug": "lunox", "win_rate": 51.0, "pick_rate": 1.72, "ban_rate": 14.1},
+            {"slug": "xavier", "win_rate": 51.2, "pick_rate": 2.08, "ban_rate": 7.2},
+            {"slug": "karrie", "win_rate": 50.3, "pick_rate": 1.61, "ban_rate": 5.3},
+            {"slug": "brody", "win_rate": 50.7, "pick_rate": 1.82, "ban_rate": 4.2},
+        ],
+        patch_id=patch["id"],
+        rank_tier="all",
+        time_window=patch["active_window"],
+        now_iso=now_iso,
+    )
+    hero_matchups = normalize_matchups(
+        [
+            {"hero_slug": "khufra", "target_slug": "fanny", "relation_type": "counter", "delta_score": 4.2, "reason": "Delta WR relatif menekan mobilitas Fanny"},
+            {"hero_slug": "angela", "target_slug": "ling", "relation_type": "synergy", "delta_score": 3.5, "reason": "Kombo global shield & dive"},
+        ],
+        patch_id=patch["id"],
+    )
+    items = normalize_items([
+        {"slug": "dominance-ice", "name": "Dominance Ice", "category": "defense", "cost": 2010},
+        {"slug": "glowing-wand", "name": "Glowing Wand", "category": "magic", "cost": 2150},
+    ])
+    return SyncPayload(
+        patch=patch,
+        heroes=heroes,
+        hero_stats=hero_stats,
+        hero_matchups=hero_matchups,
+        items=items,
+        warnings=["Berjalan dalam mode MOCK (data uji coba, bukan data API live)."],
+    )
+
+
+# ---------------------------------------------------------------------------
+# VALIDASI DATA (PENJAGA last_known_good)
+# ---------------------------------------------------------------------------
+
+def validate_payload(
+    payload: SyncPayload,
+    source_mode: str,
+    existing_hero_count: int = 0,
+) -> list[str]:
+    errors: list[str] = []
+
+    if not payload.patch.get("id"):
+        errors.append("patch.id kosong.")
+
+    hero_count = len(payload.heroes)
+    if source_mode == "live":
+        if hero_count < MIN_HERO_COUNT:
+            errors.append(f"Jumlah hero terlalu sedikit ({hero_count} < MIN_HERO_COUNT={MIN_HERO_COUNT}).")
+        if existing_hero_count >= MIN_HERO_COUNT:
+            drop_ratio = (existing_hero_count - hero_count) / existing_hero_count
+            if drop_ratio > MAX_HERO_DROP_RATIO:
+                errors.append(
+                    f"Jumlah hero anjlok {drop_ratio:.1%} ({existing_hero_count} -> {hero_count}), "
+                    f"melebihi batas {MAX_HERO_DROP_RATIO:.0%}."
+                )
+    elif hero_count == 0:
+        errors.append("Daftar hero mock kosong.")
+
+    if not payload.hero_stats:
+        errors.append("hero_stats kosong — proses dibatalkan untuk melindungi data lama.")
+
+    for row in payload.hero_stats:
+        for field_name in ("win_rate", "pick_rate", "ban_rate"):
+            val = row.get(field_name)
+            if val is not None and not (0.0 <= val <= 100.0):
+                errors.append(f"{row['hero_slug']}.{field_name} di luar rentang 0..100: {val}")
+        conf = row.get("sample_confidence")
+        if conf is not None and not (0.0 <= conf <= 1.0):
+            errors.append(f"{row['hero_slug']}.sample_confidence di luar rentang 0..1: {conf}")
+
+    if source_mode == "live" and payload.items and len(payload.items) < MIN_ITEM_COUNT:
+        errors.append(f"Jumlah item terlalu sedikit ({len(payload.items)} < MIN_ITEM_COUNT={MIN_ITEM_COUNT}).")
+
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# SUPABASE WRITER (PAKAI SECRET KEY DI SERVER / GITHUB ACTIONS)
+# ---------------------------------------------------------------------------
+
+def fetch_all_rows(query_factory, page_size: int = 1000) -> list[dict[str, Any]]:
+    """Ambil seluruh baris dengan pagination .range() agar tidak terpotong batas default 1000 baris."""
+    all_rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        resp = query_factory().range(offset, offset + page_size - 1).execute()
+        batch = resp.data or []
+        all_rows.extend(batch)
+        if len(batch) < page_size:
+            break
+        offset += page_size
+    return all_rows
+
+
+def create_supabase_client():
+    from supabase import create_client
+
+    url = os.getenv("SUPABASE_URL", "").strip()
+    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    if not url or not secret_key:
+        raise RuntimeError(
+            "SUPABASE_URL dan SUPABASE_SECRET_KEY wajib diisi (cek GitHub Secrets / file .env)."
+        )
+    if secret_key.startswith("sb_publishable_"):
+        raise RuntimeError(
+            "Jangan pakai publishable key untuk skrip sync! Gunakan SUPABASE_SECRET_KEY (sb_secret_...)."
+        )
+    if not secret_key.startswith("sb_secret_"):
+        raise RuntimeError(
+            "Format SUPABASE_SECRET_KEY tidak valid. Gunakan Secret Key baru berawalan 'sb_secret_...' "
+            "(jangan pakai kunci Supabase lama anon/service_role)."
+        )
+    return create_client(url, secret_key)
+
+
+def sync_to_supabase(
+    client: Any,
+    payload: SyncPayload,
+    now_utc: dt.datetime,
+) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "patch_id": payload.patch["id"],
+        "patch_changed": False,
+        "heroes_upserted": 0,
+        "stats_upserted": 0,
+        "matchups_upserted": 0,
+        "items_upserted": 0,
+        "new_heroes_without_tags": [],
+        "skipped_matchups": 0,
+        "skipped_stats": 0,
+    }
+    now_iso = now_utc.isoformat()
+
+    # 1. Cek patch aktif sebelumnya & aktifkan patch saat ini (patuh pada uq_patches_single_active)
+    prev_patches_resp = client.table("patches").select("id, is_active").eq("is_active", True).execute()
+    prev_active_ids = [r["id"] for r in (prev_patches_resp.data or [])]
+    patch_id = payload.patch["id"]
+
+    if prev_active_ids and patch_id not in prev_active_ids:
+        report["patch_changed"] = True
+        for old_id in prev_active_ids:
+            client.table("patches").update({"is_active": False}).eq("id", old_id).execute()
+        logger.info("Patch aktif berganti: %s -> %s", prev_active_ids, patch_id)
+
+    existing_target_resp = (
+        client.table("patches")
+        .select("release_date, notes")
+        .eq("id", patch_id)
+        .execute()
+    )
+    existing_target = (existing_target_resp.data or [{}])[0]
+    resolved_release_date = parse_iso_date(payload.patch["release_date"] or existing_target.get("release_date"))
+    active_window, data_status = compute_adaptive_window(resolved_release_date, now_utc.date())
+    payload.patch["active_window"] = active_window
+    payload.patch["data_status"] = data_status
+    patch_row = {
+        "id": patch_id,
+        "release_date": resolved_release_date.isoformat() if resolved_release_date else None,
+        "active_window": active_window,
+        "is_active": True,
+        "data_status": data_status,
+        "notes": payload.patch["notes"] or existing_target.get("notes"),
+        "last_synced_at": now_iso,
+    }
+    client.table("patches").upsert(patch_row, on_conflict="id").execute()
+
+    # 2. Upsert heroes (jaga damage_type, power_spike, aliases & icon_url kurasi manual)
+    existing_heroes_rows = fetch_all_rows(
+        lambda: client.table("heroes")
+        .select("id, slug, damage_type, power_spike, aliases, icon_url, external_id")
+    )
+    existing_heroes = {r["slug"]: r for r in existing_heroes_rows}
+    ext_owner_hero = {
+        r["external_id"]: r["slug"]
+        for r in existing_heroes_rows
+        if r.get("external_id") is not None
+    }
+    claimed_hero_ext_ids: set[int] = set()
+
+    hero_rows_to_upsert: list[dict[str, Any]] = []
+    for h in payload.heroes:
+        prev = existing_heroes.get(h["slug"])
+        ext_id = h["external_id"] if h["external_id"] is not None else (prev or {}).get("external_id")
+        if ext_id is not None:
+            owner_slug = ext_owner_hero.get(ext_id)
+            if (owner_slug is not None and owner_slug != h["slug"]) or ext_id in claimed_hero_ext_ids:
+                logger.warning(
+                    "external_id=%s pada hero '%s' bentrok dengan '%s' — dikosongkan agar aman.",
+                    ext_id, h["slug"], owner_slug,
+                )
+                ext_id = None
+            else:
+                claimed_hero_ext_ids.add(ext_id)
+        hero_rows_to_upsert.append({
+            "external_id": ext_id,
+            "slug": h["slug"],
+            "name": h["name"],
+            "roles": h["roles"],
+            "lanes": h["lanes"],
+            "damage_type": h["damage_type"] or (prev or {}).get("damage_type") or "physical",
+            "power_spike": h["power_spike"] or (prev or {}).get("power_spike") or "balanced",
+            "aliases": (prev or {}).get("aliases") or h["aliases"] or [],
+            "icon_url": h["icon_url"] or (prev or {}).get("icon_url"),
+            "is_active": h["is_active"],
+        })
+
+    for batch in chunked(hero_rows_to_upsert, size=100):
+        client.table("heroes").upsert(batch, on_conflict="slug").execute()
+    report["heroes_upserted"] = len(hero_rows_to_upsert)
+
+    # Refresh peta slug/external_id -> id setelah upsert
+    hero_map_rows = fetch_all_rows(lambda: client.table("heroes").select("id, slug, name, external_id"))
+    slug_to_id = {r["slug"]: r["id"] for r in hero_map_rows}
+    ext_to_id = {r["external_id"]: r["id"] for r in hero_map_rows if r.get("external_id") is not None}
+    id_to_name = {r["id"]: r["name"] for r in hero_map_rows}
+
+    # Deteksi hero yang belum memiliki tag mekanik manual (hero_tags hanya dibaca, TIDAK ditimpa)
+    tagged_rows = fetch_all_rows(lambda: client.table("hero_tags").select("hero_id"))
+    tagged_ids = {r["hero_id"] for r in tagged_rows}
+    report["new_heroes_without_tags"] = sorted(
+        id_to_name[hid] for hid in slug_to_id.values() if hid not in tagged_ids
+    )
+
+    # 3. Ambil snapshot hero_stats sebelumnya untuk menghitung trend_delta_ban & trend_delta_pick
+    #    (ambil semua window pada patch_id agar tetap cocok jika active_window berubah dari release_date DB)
+    prev_stats_rows = fetch_all_rows(
+        lambda: client.table("hero_stats")
+        .select("hero_id, rank_tier, time_window, pick_rate, ban_rate, synced_at")
+        .eq("patch_id", patch_id)
+    )
+    prev_stats_map = {
+        (r["hero_id"], r["rank_tier"], r["time_window"]): r
+        for r in prev_stats_rows
+    }
+
+    stats_rows_to_upsert: list[dict[str, Any]] = []
+    for s in payload.hero_stats:
+        hid = ext_to_id.get(s.get("hero_external_id")) or slug_to_id.get(s.get("hero_slug"))
+        if hid is None:
+            report["skipped_stats"] += 1
+            continue
+        prev = prev_stats_map.get((hid, s["rank_tier"], s["time_window"]))
+        stats_rows_to_upsert.append({
+            "patch_id": s["patch_id"],
+            "hero_id": hid,
+            "rank_tier": s["rank_tier"],
+            "time_window": s["time_window"],
+            "win_rate": s["win_rate"],
+            "pick_rate": s["pick_rate"],
+            "ban_rate": s["ban_rate"],
+            "trend_delta_ban": compute_trend_delta(
+                s["ban_rate"],
+                to_float(prev.get("ban_rate")) if prev else None,
+                prev.get("synced_at") if prev else None,
+                now_utc,
+            ),
+            "trend_delta_pick": compute_trend_delta(
+                s["pick_rate"],
+                to_float(prev.get("pick_rate")) if prev else None,
+                prev.get("synced_at") if prev else None,
+                now_utc,
+            ),
+            "sample_confidence": s["sample_confidence"],
+            "data_source": s["data_source"],
+            "synced_at": s["synced_at"],
+        })
+
+    for batch in chunked(stats_rows_to_upsert, size=200):
+        client.table("hero_stats").upsert(
+            batch,
+            on_conflict="patch_id,hero_id,rank_tier,time_window",
+        ).execute()
+    report["stats_upserted"] = len(stats_rows_to_upsert)
+
+    # 4. Upsert hero_matchups (HANYA source='stats', kurasi 'manual' tetap utuh)
+    if payload.hero_matchups:
+        dedup_matchups: dict[tuple[str, int, int, str, str], dict[str, Any]] = {}
+        for m in payload.hero_matchups:
+            hid = ext_to_id.get(m.get("hero_external_id")) or slug_to_id.get(m.get("hero_slug"))
+            tid = ext_to_id.get(m.get("target_external_id")) or slug_to_id.get(m.get("target_slug"))
+            if hid is None or tid is None or hid == tid:
+                report["skipped_matchups"] += 1
+                continue
+            key = (m["patch_id"], hid, tid, m["relation_type"], "stats")
+            dedup_matchups[key] = {
+                "patch_id": m["patch_id"],
+                "hero_id": hid,
+                "target_hero_id": tid,
+                "relation_type": m["relation_type"],
+                "delta_score": m["delta_score"],
+                "source": "stats",
+                "reason": m["reason"],
+            }
+
+        matchup_rows = list(dedup_matchups.values())
+        for batch in chunked(matchup_rows, size=200):
+            client.table("hero_matchups").upsert(
+                batch,
+                on_conflict="patch_id,hero_id,target_hero_id,relation_type,source",
+            ).execute()
+        report["matchups_upserted"] = len(matchup_rows)
+
+    # 5. Upsert items (jaga category/cost/tags/triggers/reason_template kurasi manual)
+    if payload.items:
+        existing_items_rows = fetch_all_rows(
+            lambda: client.table("items")
+            .select("slug, category, cost, tags, triggers, reason_template, external_id")
+        )
+        existing_items = {r["slug"]: r for r in existing_items_rows}
+        ext_owner_item = {
+            r["external_id"]: r["slug"]
+            for r in existing_items_rows
+            if r.get("external_id") is not None
+        }
+        claimed_item_ext_ids: set[int] = set()
+
+        item_rows: list[dict[str, Any]] = []
+        for it in payload.items:
+            prev = existing_items.get(it["slug"])
+            ext_id = it["external_id"] if it["external_id"] is not None else (prev or {}).get("external_id")
+            if ext_id is not None:
+                owner_slug = ext_owner_item.get(ext_id)
+                if (owner_slug is not None and owner_slug != it["slug"]) or ext_id in claimed_item_ext_ids:
+                    logger.warning(
+                        "external_id=%s pada item '%s' bentrok dengan '%s' — dikosongkan agar aman.",
+                        ext_id, it["slug"], owner_slug,
+                    )
+                    ext_id = None
+                else:
+                    claimed_item_ext_ids.add(ext_id)
+
+            resolved_category = (
+                it["category"]
+                if it.get("has_explicit_category")
+                else ((prev or {}).get("category") or it["category"])
+            )
+            item_rows.append({
+                "external_id": ext_id,
+                "slug": it["slug"],
+                "name": it["name"],
+                "category": resolved_category,
+                "cost": it["cost"] if it["cost"] is not None else (prev or {}).get("cost"),
+                "tags": (prev or {}).get("tags") or [],
+                "triggers": (prev or {}).get("triggers") or [],
+                "reason_template": (prev or {}).get("reason_template"),
+                "is_active": it["is_active"],
+            })
+
+        for batch in chunked(item_rows, size=100):
+            client.table("items").upsert(batch, on_conflict="slug").execute()
+        report["items_upserted"] = len(item_rows)
+
+    return report
+
+
+def mark_patch_fallback(client: Any) -> None:
+    """Tandai patch aktif sebagai 'fallback' tanpa menyentuh last_synced_at maupun tabel lain."""
+    try:
+        client.table("patches").update({"data_status": "fallback"}).eq("is_active", True).execute()
+        logger.warning("Status patch aktif ditandai 'fallback' (data lama last_known_good dipertahankan).")
+    except Exception as exc:
+        logger.warning("Tidak dapat menandai status fallback: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# NOTIFIKASI & RINGKASAN GITHUB ACTIONS (OPSIONAL)
+# ---------------------------------------------------------------------------
+
+def send_discord_alert(message: str) -> None:
+    webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    if not webhook_url:
+        return
+    try:
+        requests.post(webhook_url, json={"content": message[:1900]}, timeout=10)
+    except requests.RequestException as exc:
+        logger.warning("Gagal mengirim notifikasi Discord: %s", exc)
+
+
+def write_github_summary(markdown_lines: list[str]) -> None:
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as f:
+            f.write("\n".join(markdown_lines) + "\n")
+    except OSError as exc:
+        logger.warning("Gagal menulis GITHUB_STEP_SUMMARY: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# MAIN ENTRYPOINT
+# ---------------------------------------------------------------------------
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Aplikasi ML Plus — Daily Supabase Sync Worker")
+    parser.add_argument(
+        "--source",
+        choices=("live", "mock"),
+        default=_env_str("SYNC_SOURCE", "live"),
+        help="Pilih 'live' untuk API eksternal atau 'mock' untuk uji coba lokal.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Jalankan fetch & validasi tanpa menulis perubahan ke Supabase.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    logger.info("Memulai sync (source=%s, dry_run=%s)...", args.source, args.dry_run)
+
+    supabase_client = None
+    existing_hero_count = 0
+
+    if not args.dry_run:
+        supabase_client = create_supabase_client()
+        try:
+            cnt_resp = supabase_client.table("heroes").select("id", count="exact").limit(1).execute()
+            existing_hero_count = cnt_resp.count or len(cnt_resp.data or [])
+        except Exception as exc:
+            logger.warning("Gagal membaca jumlah hero saat ini: %s", exc)
+
+    try:
+        if args.source == "mock":
+            payload = build_mock_payload(now_utc)
+        else:
+            api_client = UpstreamAPIClient()
+            payload = fetch_live_payload(api_client, now_utc)
+    except Exception as exc:
+        msg = f"[MLBB Sync GAGAL] Error mengambil data upstream ({args.source}): {exc}"
+        logger.error(msg)
+        if supabase_client is not None:
+            mark_patch_fallback(supabase_client)
+        send_discord_alert(msg)
+        write_github_summary(["### Sync Gagal (Fetch Error)", f"- {exc}", "- Data `last_known_good` dipertahankan."])
+        return 1
+
+    for warn in payload.warnings:
+        logger.warning(warn)
+
+    validation_errors = validate_payload(payload, args.source, existing_hero_count)
+    if validation_errors:
+        logger.error("Validasi GAGAL — data lama di Supabase TIDAK ditimpa:")
+        for err in validation_errors:
+            logger.error("  - %s", err)
+        if supabase_client is not None:
+            mark_patch_fallback(supabase_client)
+        err_text = "\n".join(f"- {e}" for e in validation_errors)
+        send_discord_alert(f"[MLBB Sync DITOLAK] Validasi gagal, last_known_good dipertahankan:\n{err_text}")
+        write_github_summary(["### Sync Ditolak (Validasi Gagal)", err_text])
+        return 1
+
+    summary_preview = {
+        "patch": payload.patch,
+        "heroes_count": len(payload.heroes),
+        "hero_stats_count": len(payload.hero_stats),
+        "hero_matchups_count": len(payload.hero_matchups),
+        "items_count": len(payload.items),
+        "samples": {
+            "hero": payload.heroes[0] if payload.heroes else None,
+            "hero_stat": payload.hero_stats[0] if payload.hero_stats else None,
+            "hero_matchup": payload.hero_matchups[0] if payload.hero_matchups else None,
+            "item": payload.items[0] if payload.items else None,
+        },
+        "warnings": payload.warnings,
+    }
+
+    if args.dry_run:
+        logger.info("DRY-RUN sukses! Tidak ada data yang ditulis ke Supabase.")
+        print(json.dumps(summary_preview, indent=2, ensure_ascii=False))
+        return 0
+
+    try:
+        report = sync_to_supabase(supabase_client, payload, now_utc)
+    except Exception as exc:
+        msg = f"[MLBB Sync GAGAL] Error saat menulis ke Supabase: {exc}"
+        logger.error(msg)
+        send_discord_alert(msg)
+        write_github_summary(["### Sync Gagal (Database Write Error)", f"- {exc}"])
+        return 1
+
+    logger.info("Sync BERHASIL: %s", json.dumps(report, ensure_ascii=False))
+
+    md_lines = [
+        "### Sync Harian Berhasil",
+        f"- **Patch aktif:** `{report['patch_id']}` (berubah: `{report['patch_changed']}`)",
+        f"- **Window / Status:** `{payload.patch['active_window']}` / `{payload.patch['data_status']}`",
+        f"- **Heroes upserted:** {report['heroes_upserted']}",
+        f"- **Hero stats upserted:** {report['stats_upserted']} (dilewati: {report['skipped_stats']})",
+        f"- **Matchups upserted (`source=stats`):** {report['matchups_upserted']} (dilewati: {report['skipped_matchups']})",
+        f"- **Items upserted:** {report['items_upserted']}",
+    ]
+    if report["new_heroes_without_tags"]:
+        untagged = ", ".join(report["new_heroes_without_tags"][:20])
+        md_lines.append(f"- **Perlu review `hero_tags` manual:** {untagged}")
+    if payload.warnings:
+        md_lines.append("- **Catatan:** " + " | ".join(payload.warnings))
+
+    write_github_summary(md_lines)
+
+    if report["patch_changed"] or report["new_heroes_without_tags"]:
+        send_discord_alert(
+            f"[MLBB Sync Info] Patch `{report['patch_id']}` "
+            f"(berubah: {report['patch_changed']}). "
+            f"Hero tanpa `hero_tags`: {len(report['new_heroes_without_tags'])}."
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

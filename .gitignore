@@ -1,0 +1,16 @@
+# Environment variables & secrets (JANGAN pernah di-commit!)
+.env
+**/.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node.js & Frontend build
+node_modules/
+web/dist/
