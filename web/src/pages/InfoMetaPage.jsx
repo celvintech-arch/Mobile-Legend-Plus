@@ -115,14 +115,6 @@ export function InfoMetaPage({
         <section className="space-y-3 border-t border-[#222731] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
           <div>
             <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
-              Catatan Data
-            </h2>
-            <p className="mt-1">
-              Tier rank aktif mencakup 6 tier (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>); <strong className="text-[#ECEEF2]">Immortal</strong> belum disediakan oleh Rone Arena API v1.16.1. Filter item adaptif memakai kolom kurasi <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">tags/triggers</code>, bukan default <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">category=&apos;defense&apos;</code>.
-            </p>
-          </div>
-          <div>
-            <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
               Disclaimer &amp; Kredit
             </h2>
             <p className="mt-1">
