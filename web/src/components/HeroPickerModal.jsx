@@ -127,7 +127,15 @@ export function HeroPickerModal({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari nama / alias (haya, yz, lance)..."
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                const firstSelectable = filteredHeroes.find(
+                  (h) => !usedSlugs.has(h.slug) || h.slug === currentHeroSlug
+                )
+                if (firstSelectable) onSelect(firstSelectable.slug)
+              }}
+              placeholder="Cari nama/alias + Enter untuk pilih..."
               autoComplete="off"
               className="min-h-10 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-9 pr-8 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
             />
