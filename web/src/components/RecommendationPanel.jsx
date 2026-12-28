@@ -36,6 +36,7 @@ export function RecommendationPanel({
   onQuickPick,
   onQuickBan,
   onSelectHeroDetail,
+  banLimit = 5,
   openPlanToken = 0,
 }) {
   const [subTab, setSubTab] = useState('pick')
@@ -60,7 +61,7 @@ export function RecommendationPanel({
         dataStatus: activePatch?.data_status || 'live',
         targetRole,
         prioritizeHeroPool: prioritizePool,
-        limit: 6,
+        limit: 12,
       }),
     [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool]
   )
@@ -75,9 +76,11 @@ export function RecommendationPanel({
         heroPool,
         rankTier,
         activeWindow: activePatch?.active_window || null,
-        limit: 6,
+        targetRole,
+        prioritizeHeroPool: prioritizePool,
+        limit: 12,
       }),
-    [heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch]
+    [heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool]
   )
 
   const buildAdvice = useMemo(
@@ -103,7 +106,7 @@ export function RecommendationPanel({
   )
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
-  const hasEmptyAllyBan = draft.allyBans.some((s) => !s)
+  const hasEmptyAllyBan = draft.allyBans.slice(0, banLimit).some((s) => !s)
 
   return (
     <section
@@ -323,49 +326,144 @@ export function RecommendationPanel({
         </div>
       )}
 
-      {/* Sub-tab: Smart Ban */}
+      {/* Sub-tab: Smart Ban (tampilan & filter role disamakan dengan Rekomendasi Pick) */}
       {subTab === 'ban' && (
-        <div className="anim-tab grid grid-cols-1 divide-y divide-[#232732] sm:grid-cols-2 sm:divide-y-0">
-          {banRecommendations.map((item, idx) => (
-            <div
-              key={item.hero.slug}
-              className="flex items-center gap-2.5 border-b border-r border-[#232732] p-3 hover:bg-[#1B1F28]"
-            >
-              <span className="font-display w-4 shrink-0 text-center text-sm font-bold text-[#E05263] tabular-nums">
-                {idx + 1}
-              </span>
-              <button type="button" onClick={() => onSelectHeroDetail?.(item.hero)} className="shrink-0">
-                <HeroAvatar hero={item.hero} size="md" className="border-[#613139]" />
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+        <div className="anim-tab">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
+            <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role smart ban">
+              {['ALL', ...STANDARD_ROLES].map((role) => {
+                const active = targetRole === role
+                const meta = ROLE_META[role] || ROLE_META.ALL
+                const Icon = meta.icon
+                return (
                   <button
+                    key={role}
                     type="button"
-                    onClick={() => onSelectHeroDetail?.(item.hero)}
-                    className="font-display truncate text-base font-bold uppercase tracking-wide text-white hover:text-[#E2B455]"
+                    role="tab"
+                    aria-selected={active}
+                    title={role === 'ALL' ? 'Semua Role' : role}
+                    onClick={() => setTargetRole(role)}
+                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
+                      active
+                        ? 'border-[#E05263] bg-[#E05263]/18 text-[#F4A6AF]'
+                        : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+                    }`}
                   >
-                    {item.hero.name}
+                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E05263]' : meta.color}`} aria-hidden="true" />
+                    <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
                   </button>
-                  {item.isPoolThreat && (
-                    <Zap className="h-3.5 w-3.5 shrink-0 text-[#E05263]" aria-label="Ancaman tim" />
-                  )}
-                </div>
-                <p className="truncate text-[11px] text-[#9A9FA9] tabular-nums">
-                  Ban {item.banRate.toFixed(1)}% · {item.reasons[0]}
-                </p>
-              </div>
-              {hasEmptyAllyBan && (
-                <button
-                  type="button"
-                  onClick={() => onQuickBan(item.hero.slug)}
-                  aria-label={`Ban ${item.hero.name}`}
-                  className="press-tactile flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#E2B455]/70 bg-[#E2B455]/12 text-[#E2B455] hover:bg-[#E2B455] hover:text-[#0E1013]"
-                >
-                  <Ban className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
+                )
+              })}
             </div>
-          ))}
+
+            <button
+              type="button"
+              aria-pressed={prioritizePool}
+              onClick={() => setPrioritizePool((p) => !p)}
+              className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
+                prioritizePool
+                  ? 'border-[#E2B455]/70 bg-[#E2B455]/15 text-[#F1D28A]'
+                  : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9]'
+              }`}
+            >
+              <Star className={`h-3.5 w-3.5 ${prioritizePool ? 'fill-[#E2B455] text-[#E2B455]' : ''}`} aria-hidden="true" />
+              <span>Pool</span>
+            </button>
+          </div>
+
+          {banRecommendations.length === 0 ? (
+            <p className="px-4 py-8 text-center text-xs text-[#9A9FA9]">
+              Tidak ada kandidat ban untuk role ini.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[#232732]">
+              {banRecommendations.map((item, idx) => {
+                const maxBanScore = Math.max(1, banRecommendations[0]?.score || 100)
+                const barWidth = Math.max(12, Math.min(100, (item.score / maxBanScore) * 100))
+                return (
+                  <li
+                    key={item.hero.slug}
+                    style={{ '--stagger-i': Math.min(idx, 6) }}
+                    className="anim-row-in flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#1B1F28]"
+                  >
+                    <span className={`font-display w-4 shrink-0 text-center text-base font-bold tabular-nums ${
+                      idx === 0 ? 'text-[#E05263]' : 'text-[#676E7D]'
+                    }`}>
+                      {idx + 1}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectHeroDetail?.(item.hero)}
+                      className="relative shrink-0"
+                      aria-label={`Detail ${item.hero.name}`}
+                    >
+                      <HeroAvatar
+                        hero={item.hero}
+                        size="lg"
+                        className={idx === 0 ? 'border-[#E05263]/80' : 'border-[#543038]'}
+                      />
+                      {item.isPoolThreat && (
+                        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0E1013]">
+                          <Zap className="h-3 w-3 text-[#E05263]" aria-label="Ancaman tim" />
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectHeroDetail?.(item.hero)}
+                          className="font-display truncate text-left text-lg font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
+                        >
+                          {item.hero.name}
+                        </button>
+                        <TierBadge stat={item.stat} className="h-5 min-w-6 text-[10px]" />
+                        {item.hero.roles?.[0] && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
+                            <RoleIcon role={item.hero.roles[0]} className="h-3 w-3" />
+                            {item.hero.roles.join(' / ')}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="truncate text-[11px] text-[#9A9FA9] tabular-nums">
+                        Ban <strong className="text-[#F4A6AF]">{item.banRate.toFixed(1)}%</strong>
+                        {item.stat?.win_rate != null ? ` · WR ${Number(item.stat.win_rate).toFixed(1)}%` : ''}
+                        {item.reasons[0] ? ` · ${item.reasons[0]}` : ''}
+                      </p>
+
+                      <div className="h-1 w-full max-w-[180px] overflow-hidden rounded-full bg-[#242934]">
+                        <div
+                          className={`meter-bar h-full ${idx === 0 ? 'bg-[#E05263]' : 'bg-[#9E3F4D]'}`}
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className={`font-display text-2xl font-bold leading-none tabular-nums ${
+                        idx === 0 ? 'text-[#E05263]' : 'text-[#ECEEF2]'
+                      }`}>
+                        {item.score.toFixed(1)}
+                      </span>
+                      {hasEmptyAllyBan && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickBan(item.hero.slug)}
+                          aria-label={`Ban ${item.hero.name}`}
+                          className="press-tactile flex h-10 w-10 items-center justify-center rounded border border-[#E2B455]/70 bg-[#E2B455]/12 text-[#E2B455] hover:bg-[#E2B455] hover:text-[#0E1013]"
+                        >
+                          <Ban className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       )}
 

@@ -4,7 +4,7 @@ import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
 import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
-import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from './lib/draftSimulator'
+import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
 import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
 import { computeGameplan } from './lib/gameplan'
 import { HeroDetailModal } from './components/HeroDetailModal'
@@ -119,8 +119,8 @@ export default function App() {
 
   const simStep = useMemo(() => {
     if (!simConfig.enabled) return null
-    return getNextSimStep(simConfig.formatId, draft)
-  }, [simConfig.enabled, simConfig.formatId, draft])
+    return getNextSimStep(simConfig.formatId, draft, rankTier)
+  }, [simConfig.enabled, simConfig.formatId, draft, rankTier])
 
   const simStepKey = simStep ? `${simConfig.formatId}:${simStep.stepNumber}` : null
 
@@ -274,8 +274,9 @@ export default function App() {
   }
 
   function handleQuickBan(slug) {
+    const limit = getBanLimitForRank(rankTier)
     commitDraft((prev) => {
-      const emptyIdx = prev.allyBans.findIndex((s) => !s)
+      const emptyIdx = prev.allyBans.slice(0, limit).findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyBans]
       nextList[emptyIdx] = slug
@@ -283,14 +284,18 @@ export default function App() {
     })
   }
 
-  function handleQuickFillSlot(group, slug) {
+  function handleQuickFillSlot(group, slug, explicitIndex = null) {
+    const limit = group === 'allyBans' || group === 'enemyBans' ? getBanLimitForRank(rankTier) : 5
     commitDraft((prev) => {
       const list = prev[group]
       if (!Array.isArray(list)) return prev
-      const emptyIdx = list.findIndex((s) => !s)
-      if (emptyIdx === -1) return prev
+      const targetIdx =
+        explicitIndex != null && explicitIndex >= 0 && explicitIndex < limit && !list[explicitIndex]
+          ? explicitIndex
+          : list.slice(0, limit).findIndex((s) => !s)
+      if (targetIdx === -1) return prev
       const nextList = [...list]
-      nextList[emptyIdx] = slug
+      nextList[targetIdx] = slug
       return { ...prev, [group]: nextList }
     })
   }

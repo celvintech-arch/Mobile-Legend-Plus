@@ -590,7 +590,9 @@ export function getSmartBanRecommendations({
   heroPool = {},
   rankTier = 'all',
   activeWindow = null,
-  limit = 5,
+  targetRole = 'ALL',
+  prioritizeHeroPool = true,
+  limit = 10,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const usedSlugs = new Set([
@@ -617,8 +619,13 @@ export function getSmartBanRecommendations({
   const matchupIndex = buildMatchupIndex(heroMatchups)
 
   const results = []
+  const roleFilterLower = targetRole && targetRole !== 'ALL' ? targetRole.toLowerCase() : null
   for (const hero of heroes) {
     if (hero.is_active === false || usedSlugs.has(hero.slug)) continue
+    if (roleFilterLower) {
+      const roles = Array.isArray(hero.roles) ? hero.roles : []
+      if (!roles.some((r) => r.toLowerCase() === roleFilterLower)) continue
+    }
 
     const stat = statsMap.get(hero.id)
     const banRate = stat?.ban_rate != null ? Number(stat.ban_rate) : 0
@@ -645,6 +652,7 @@ export function getSmartBanRecommendations({
       const ds = Number(m.delta_score) || 0
       if (target && ds > 0) {
         const isPicked = (draft.allyPicks || []).includes(target.slug)
+        if (!isPicked && !prioritizeHeroPool) continue
         const threatWeight = isPicked ? 8.0 : 4.5
         score += ds * threatWeight
         if (!maxThreat || ds * threatWeight > maxThreat.weight) {

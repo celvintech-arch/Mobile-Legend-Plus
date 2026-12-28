@@ -1,38 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, Ban, BookmarkPlus, Bot, Compass, Copy, Link2, Play, Plus, RotateCcw, Star, Undo2 } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { getBanLimitForRank, getDraftFormatForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
 import { QuickDraftBar } from '../components/QuickDraftBar'
 import { RecommendationPanel } from '../components/RecommendationPanel'
 import { TeamPowerMeter } from '../components/TeamPowerMeter'
-
-function getNextDraftStep(draft) {
-  const banAllyIdx = draft.allyBans.findIndex((s) => !s)
-  if (banAllyIdx !== -1 && draft.allyBans.filter(Boolean).length <= draft.enemyBans.filter(Boolean).length && draft.allyBans.filter(Boolean).length < 3) {
-    return { group: 'allyBans', index: banAllyIdx, label: `Ban Tim ${banAllyIdx + 1}`, tone: 'ban' }
-  }
-  const banEnemyIdx = draft.enemyBans.findIndex((s) => !s)
-  if (banEnemyIdx !== -1 && draft.enemyBans.filter(Boolean).length < 3) {
-    return { group: 'enemyBans', index: banEnemyIdx, label: `Ban Musuh ${banEnemyIdx + 1}`, tone: 'ban' }
-  }
-  const allyPickIdx = draft.allyPicks.findIndex((s) => !s)
-  const enemyPickIdx = draft.enemyPicks.findIndex((s) => !s)
-  if (allyPickIdx !== -1 && (enemyPickIdx === -1 || allyPickIdx <= enemyPickIdx)) {
-    return { group: 'allyPicks', index: allyPickIdx, label: `Pick Tim ${allyPickIdx + 1}`, tone: 'ally' }
-  }
-  if (enemyPickIdx !== -1) {
-    return { group: 'enemyPicks', index: enemyPickIdx, label: `Pick Musuh ${enemyPickIdx + 1}`, tone: 'enemy' }
-  }
-  if (banAllyIdx !== -1) {
-    return { group: 'allyBans', index: banAllyIdx, label: `Ban Tim ${banAllyIdx + 1}`, tone: 'ban' }
-  }
-  if (banEnemyIdx !== -1) {
-    return { group: 'enemyBans', index: banEnemyIdx, label: `Ban Musuh ${banEnemyIdx + 1}`, tone: 'ban' }
-  }
-  return null
-}
 
 function BanSlot({ slotIndex, side, hero, isNext, onClick }) {
   const sideLabel = side === 'ally' ? 'Tim' : 'Musuh'
@@ -221,12 +196,19 @@ export function DraftPage({
   const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
   const panelRef = useRef(null)
 
+  const banLimit = getBanLimitForRank(rankTier)
+  const rankFormat = getDraftFormatForRank(rankTier)
+  const banGridClass =
+    banLimit === 3 ? 'grid-cols-3' : banLimit === 4 ? 'grid-cols-4' : 'grid-cols-5'
+
   const filledCounts = useMemo(() => {
     const allyPicks = draft.allyPicks.filter(Boolean).length
     const enemyPicks = draft.enemyPicks.filter(Boolean).length
-    const bans = draft.allyBans.filter(Boolean).length + draft.enemyBans.filter(Boolean).length
+    const bans =
+      draft.allyBans.slice(0, banLimit).filter(Boolean).length +
+      draft.enemyBans.slice(0, banLimit).filter(Boolean).length
     return { allyPicks, enemyPicks, bans, total: allyPicks + enemyPicks + bans }
-  }, [draft])
+  }, [draft, banLimit])
 
   const nextStep = useMemo(() => {
     if (simConfig?.enabled && simStep) {
@@ -235,10 +217,12 @@ export function DraftPage({
         index: simStep.index,
         label: simStep.label,
         tone: simStep.type === 'ban' ? 'ban' : simStep.side,
+        stepNumber: simStep.stepNumber,
+        totalSteps: simStep.totalSteps,
       }
     }
-    return getNextDraftStep(draft)
-  }, [simConfig?.enabled, simStep, draft])
+    return getNextDraftTurn(draft, rankTier)
+  }, [simConfig?.enabled, simStep, draft, rankTier])
 
   // B5: Shortcut keyboard '/' fokus langsung ke Mode Cepat, 'Ctrl+Z' untuk Undo
   useEffect(() => {
@@ -281,6 +265,10 @@ export function DraftPage({
               <option key={tier.id} value={tier.id} disabled>{tier.label} (Segera hadir)</option>
             ))}
           </select>
+
+          <span className="hidden rounded border border-[#2A303D] bg-[#12151B] px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9] md:inline tabular-nums">
+            {rankFormat.label}
+          </span>
 
           {nextStep && (
             <button
@@ -389,13 +377,15 @@ export function DraftPage({
         />
       )}
 
-      {/* Mode Cepat: ketik beruntun + Enter / 1-tap tanpa buka-tutup modal */}
+      {/* Mode Cepat: otomatis mengikuti alur ML sesuai rank tier */}
       {!simConfig?.enabled && (
         <QuickDraftBar
           draft={draft}
           heroes={heroes}
           statsByHeroId={statsByHeroId}
           usedSlugs={usedSlugs}
+          nextTurn={nextStep}
+          banLimit={banLimit}
           onQuickFillSlot={onQuickFillSlot}
           focusTrigger={quickFocusTrigger}
         />
@@ -415,8 +405,8 @@ export function DraftPage({
             </span>
           </div>
           <div className="grid grid-cols-[1fr_1px_1fr] border-b border-[#262B36] bg-[#12151B]">
-            <div className="grid grid-cols-5 gap-1 p-1.5">
-              {draft.allyBans.map((slug, idx) => (
+            <div className={`grid ${banGridClass} gap-1 p-1.5`}>
+              {draft.allyBans.slice(0, banLimit).map((slug, idx) => (
                 <BanSlot
                   key={`m-ab-${idx}`}
                   side="ally"
@@ -428,8 +418,8 @@ export function DraftPage({
               ))}
             </div>
             <div className="bg-[#262B36]" aria-hidden="true" />
-            <div className="grid grid-cols-5 gap-1 p-1.5">
-              {draft.enemyBans.map((slug, idx) => (
+            <div className={`grid ${banGridClass} gap-1 p-1.5`}>
+              {draft.enemyBans.slice(0, banLimit).map((slug, idx) => (
                 <BanSlot
                   key={`m-eb-${idx}`}
                   side="enemy"
@@ -490,8 +480,8 @@ export function DraftPage({
               {filledCounts.allyPicks}/5
             </span>
           </div>
-          <div className="grid grid-cols-5 gap-1">
-            {draft.allyBans.map((slug, idx) => (
+          <div className={`grid ${banGridClass} gap-1`}>
+            {draft.allyBans.slice(0, banLimit).map((slug, idx) => (
               <BanSlot
                 key={`d-ab-${idx}`}
                 side="ally"
@@ -555,6 +545,7 @@ export function DraftPage({
             onQuickPick={onQuickPick}
             onQuickBan={onQuickBan}
             onSelectHeroDetail={onSelectHeroDetail}
+            banLimit={banLimit}
             openPlanToken={openPlanToken}
           />
 
@@ -580,8 +571,8 @@ export function DraftPage({
               Musuh · Red
             </span>
           </div>
-          <div className="grid grid-cols-5 gap-1">
-            {draft.enemyBans.map((slug, idx) => (
+          <div className={`grid ${banGridClass} gap-1`}>
+            {draft.enemyBans.slice(0, banLimit).map((slug, idx) => (
               <BanSlot
                 key={`d-eb-${idx}`}
                 side="enemy"

@@ -8,7 +8,14 @@ import {
 } from '../src/lib/scoring.js'
 import { getAdaptiveBuildAdvice } from '../src/lib/adaptiveBuild.js'
 import { buildDraftShareUrl, parseDraftFromSearch } from '../src/lib/draftShare.js'
-import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from '../src/lib/draftSimulator.js'
+import {
+  chooseBotHero,
+  DRAFT_FORMATS,
+  getBanLimitForRank,
+  getDraftFormatForRank,
+  getNextDraftTurn,
+  getNextSimStep,
+} from '../src/lib/draftSimulator.js'
 import { computeHistoryStats } from '../src/lib/draftHistory.js'
 import { computeGameplan } from '../src/lib/gameplan.js'
 
@@ -352,4 +359,30 @@ assert.ok(gp.targets.some((t) => t.hero.slug === 'estes'), 'Estes harus masuk pr
 assert.ok(gp.dosAndDonts.some((r) => r.text.includes('Estes') || r.text.includes('Anti-Heal')), 'Checklist disiplin harus menyebut anti-heal vs Estes')
 console.log(`PASS [14] Gameplan: ${gp.tempo.badge} | Target: ${gp.targets.map((t) => t.hero.name).join(', ')} | Rules: ${gp.dosAndDonts.length}`)
 
-console.log('\nSEMUA 14 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 15: Alur draft resmi sesuai rank (Epic 6 / Legend 8 / Mythic+ 10) + Smart Ban role filter
+assert.equal(getBanLimitForRank('epic'), 3)
+assert.equal(getBanLimitForRank('legend'), 4)
+assert.equal(getBanLimitForRank('mythic'), 5)
+assert.equal(getDraftFormatForRank('epic').steps.length, 16)
+assert.equal(getDraftFormatForRank('legend').steps.length, 18)
+assert.equal(getDraftFormatForRank('mythic').steps.length, 20)
+const seq0 = getNextDraftTurn({ allyBans: [null, null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
+const seq1 = getNextDraftTurn({ allyBans: ['fanny', null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
+const seq2 = getNextDraftTurn({ allyBans: ['fanny', 'ling', null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
+assert.equal(seq0.label, 'Ban Tim 1')
+assert.equal(seq1.label, 'Ban Tim 2')
+assert.equal(seq2.label, 'Ban Musuh 1')
+const banAssassin = getSmartBanRecommendations({
+  heroes: HEROES,
+  heroMatchups: HERO_MATCHUPS,
+  heroStats: HERO_STATS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  targetRole: 'Assassin',
+  limit: 12,
+})
+assert.ok(banAssassin.length > 0 && banAssassin.every((b) => b.hero.roles.includes('Assassin')))
+console.log(`PASS [15] Alur Rank (Epic 16 / Legend 18 / Mythic 20, Ban Tim 1->2->Musuh 1) & Smart Ban Assassin OK`)
+
+console.log('\nSEMUA 15 SKENARIO (+ BONUS SMART BAN) LULUS!')
