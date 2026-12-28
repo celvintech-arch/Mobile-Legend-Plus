@@ -190,7 +190,7 @@ export default function App() {
     <div className="min-h-dvh bg-[#0E1013] text-[#ECEEF2]">
       {/* Solid Tactical Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[#262B36] bg-[#111318]">
-        <div className="mx-auto flex h-12 max-w-4xl items-center justify-between gap-3 px-3 sm:px-4">
+        <div className="mx-auto flex h-12 w-full max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5 lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[#E2B455]/60 bg-[#1C1810] text-[#E2B455]">
               <Shield className="h-4 w-4" aria-hidden="true" />
@@ -237,7 +237,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-4xl px-3 pb-20 pt-3 sm:px-4 sm:pb-10">
+      <main className="mx-auto w-full max-w-[1440px] px-3 pb-20 pt-3 sm:px-5 sm:pb-10 lg:px-6 lg:pt-4">
         {isLoading && !meta ? (
           <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 text-center">
             <Loader2 className="h-7 w-7 animate-spin text-[#E2B455]" aria-hidden="true" />

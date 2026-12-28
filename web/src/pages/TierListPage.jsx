@@ -143,12 +143,14 @@ export function TierListPage({
 
       {/* Broadcast Table */}
       <div className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
-        <div className="grid grid-cols-[1fr_auto] items-center border-b border-[#262B36] bg-[#111318] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">
+        <div className="grid grid-cols-[1fr_auto] items-center border-b border-[#262B36] bg-[#111318] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9] md:grid-cols-[1fr_140px_110px_auto] md:gap-4">
           <span>Hero ({rows.length})</span>
-          <div className="grid grid-cols-3 gap-4 text-right tabular-nums">
-            <span className="w-11">WR</span>
-            <span className="w-11">PR</span>
-            <span className="w-11">BR</span>
+          <span className="hidden md:block">Role / Damage</span>
+          <span className="hidden md:block">Power Spike</span>
+          <div className="grid grid-cols-3 gap-4 text-right tabular-nums md:gap-6">
+            <span className="w-12">WR</span>
+            <span className="w-12">PR</span>
+            <span className="w-12">BR</span>
           </div>
         </div>
 
@@ -161,7 +163,7 @@ export function TierListPage({
                 <button
                   type="button"
                   onClick={() => onSelectHeroDetail(hero)}
-                  className="grid min-h-14 w-full grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[#1D212A]"
+                  className="grid min-h-14 w-full grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[#1D212A] md:grid-cols-[1fr_140px_110px_auto] md:gap-4"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span className="font-display w-5 shrink-0 text-center text-xs font-bold text-[#676E7D] tabular-nums">
@@ -181,19 +183,37 @@ export function TierListPage({
                         )}
                       </div>
                       <p className="truncate text-[11px] text-[#9A9FA9]">
-                        {hero.lanes?.[0]?.replace(' Lane', '') || '-'} · {hero.power_spike}
+                        {hero.lanes?.map((l) => l.replace(' Lane', '')).join(' / ') || '-'}
+                        <span className="md:hidden"> · {hero.power_spike}</span>
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid shrink-0 grid-cols-3 gap-4 text-right text-xs tabular-nums">
-                    <span className={`w-11 font-semibold ${wr >= 52 ? 'text-[#4CC38A]' : wr >= 49 ? 'text-[#ECEEF2]' : 'text-[#E05263]'}`}>
+                  <div className="hidden min-w-0 md:block">
+                    <p className="truncate text-xs text-[#ECEEF2]">{hero.roles?.join(' / ') || '-'}</p>
+                    <p className="truncate text-[11px] capitalize text-[#9A9FA9]">{hero.damage_type || '-'}</p>
+                  </div>
+
+                  <div className="hidden md:block">
+                    <span className={`text-xs font-medium capitalize ${
+                      hero.power_spike === 'early'
+                        ? 'text-[#E2B455]'
+                        : hero.power_spike === 'late'
+                          ? 'text-[#4D93F6]'
+                          : 'text-[#ECEEF2]'
+                    }`}>
+                      {hero.power_spike || 'balanced'}
+                    </span>
+                  </div>
+
+                  <div className="grid shrink-0 grid-cols-3 gap-4 text-right text-xs tabular-nums md:gap-6">
+                    <span className={`w-12 font-semibold ${wr >= 52 ? 'text-[#4CC38A]' : wr >= 49 ? 'text-[#ECEEF2]' : 'text-[#E05263]'}`}>
                       {wr >= 0 ? `${wr.toFixed(1)}%` : '-'}
                     </span>
-                    <span className="w-11 text-[#9A9FA9]">
+                    <span className="w-12 text-[#9A9FA9]">
                       {pr >= 0 ? `${pr.toFixed(2)}%` : '-'}
                     </span>
-                    <span className="w-11 font-medium text-[#E2B455]">
+                    <span className="w-12 font-medium text-[#E2B455]">
                       {br >= 0 ? `${br.toFixed(1)}%` : '-'}
                       {sortBy === 'trend_delta_ban' && trendBan > -900 && stat?.trend_delta_ban != null && (
                         <span className={`block text-[9px] ${trendBan >= 0 ? 'text-[#4CC38A]' : 'text-[#E05263]'}`}>

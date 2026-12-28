@@ -43,68 +43,90 @@ export function InfoMetaPage({
   }[dataSource] || dataSource
 
   return (
-    <div className="anim-tab space-y-5">
-      {/* Status Patch */}
-      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
-              Patch <span className="tabular-nums text-[#E2B455]">{patch?.id || '-'}</span>
-            </h1>
-            <StatusBadge status={patch?.data_status} isOffline={dataSource === 'cache_offline'} />
+    <div className="anim-tab grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
+      {/* Kolom kiri: Status Patch + Catatan Data & Disclaimer */}
+      <div className="space-y-4 lg:col-span-7">
+        <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                Patch <span className="tabular-nums text-[#E2B455]">{patch?.id || '-'}</span>
+              </h1>
+              <StatusBadge status={patch?.data_status} isOffline={dataSource === 'cache_offline'} />
+            </div>
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={onRefresh}
+              className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#1D212A] px-3 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {isRefreshing ? 'Memeriksa...' : 'Cek Pembaruan'}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={isRefreshing}
-            onClick={onRefresh}
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#1D212A] px-3 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {isRefreshing ? 'Memeriksa...' : 'Cek Pembaruan'}
-          </button>
-        </div>
 
-        {warning && (
-          <p className="border-b border-[#262B36] bg-[#1D1810] px-4 py-2 text-xs text-[#E2B455]">
-            {warning}
-          </p>
-        )}
+          {warning && (
+            <p className="border-b border-[#262B36] bg-[#1D1810] px-4 py-2 text-xs text-[#E2B455]">
+              {warning}
+            </p>
+          )}
 
-        <dl className="grid grid-cols-2 divide-x divide-y divide-[#232732] sm:grid-cols-4 sm:divide-y-0">
-          <div className="px-4 py-3">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Jendela</dt>
-            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-              {patch?.active_window ? `Past ${patch.active_window}` : '-'}
-            </dd>
-          </div>
-          <div className="px-4 py-3">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Heroes</dt>
-            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-              {heroesCount} <span className="text-xs font-normal text-[#9A9FA9]">({heroTagsCount} tag)</span>
-            </dd>
-          </div>
-          <div className="px-4 py-3">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats / Matchup</dt>
-            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-              {statsCount} <span className="text-xs font-normal text-[#9A9FA9]">({counterCount}C · {synergyCount}S)</span>
-            </dd>
-          </div>
-          <div className="px-4 py-3">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Items</dt>
-            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-              {itemsCount} <span className="text-xs font-normal text-[#9A9FA9]">({curatedItemsCount} kurasi)</span>
-            </dd>
-          </div>
-        </dl>
+          <dl className="grid grid-cols-2 divide-x divide-y divide-[#232732] sm:grid-cols-4 sm:divide-y-0">
+            <div className="px-4 py-3">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Jendela</dt>
+              <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+                {patch?.active_window ? `Past ${patch.active_window}` : '-'}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Heroes</dt>
+              <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+                {heroesCount} <span className="text-xs font-normal text-[#9A9FA9]">({heroTagsCount} tag)</span>
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats / Matchup</dt>
+              <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+                {statsCount} <span className="text-xs font-normal text-[#9A9FA9]">({counterCount}C · {synergyCount}S)</span>
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Items</dt>
+              <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+                {itemsCount} <span className="text-xs font-normal text-[#9A9FA9]">({curatedItemsCount} kurasi)</span>
+              </dd>
+            </div>
+          </dl>
 
-        <div className="flex flex-wrap justify-between gap-2 border-t border-[#262B36] bg-[#111318] px-4 py-2 text-[11px] text-[#9A9FA9]">
-          <span className="tabular-nums">Sync terakhir: {formatDateTime(patch?.last_synced_at)}</span>
-          <span>{cacheSourceLabel}</span>
-        </div>
-      </section>
+          <div className="flex flex-wrap justify-between gap-2 border-t border-[#262B36] bg-[#111318] px-4 py-2 text-[11px] text-[#9A9FA9]">
+            <span className="tabular-nums">Sync terakhir: {formatDateTime(patch?.last_synced_at)}</span>
+            <span>{cacheSourceLabel}</span>
+          </div>
+        </section>
 
-      {/* Riwayat Draft Pribadi */}
-      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+        <section className="space-y-3 border-t border-[#262B36] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
+          <div>
+            <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
+              Catatan Data v0.2
+            </h2>
+            <p className="mt-1">
+              Tier rank aktif mencakup 6 tier (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>); <strong className="text-[#ECEEF2]">Immortal</strong> belum disediakan oleh Rone Arena API v1.16.1. Filter item adaptif memakai kolom kurasi <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">tags/triggers</code>, bukan default <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">category=&apos;defense&apos;</code>.
+            </p>
+          </div>
+          <div>
+            <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
+              Disclaimer & Kredit
+            </h2>
+            <p className="mt-1">
+              Aplikasi ML Plus adalah proyek fan-made gratis dan non-komersial (second-screen pasif tanpa menyentuh klien game). Tidak berafiliasi dengan Moonton.{' '}
+              <strong className="text-[#ECEEF2]">Data from Rone Arena API. Game data © Moonton.</strong>
+            </p>
+          </div>
+        </section>
+      </div>
+
+      {/* Kolom kanan: Riwayat Draft Pribadi */}
+      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E] lg:col-span-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-2.5">
           <div>
             <h2 className="font-display text-base font-bold uppercase tracking-wide text-white">
@@ -184,27 +206,6 @@ export function InfoMetaPage({
             })}
           </ul>
         )}
-      </section>
-
-      {/* Keterbatasan & Disclaimer */}
-      <section className="space-y-3 border-t border-[#262B36] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
-        <div>
-          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
-            Catatan Data v0.2
-          </h2>
-          <p className="mt-1">
-            Tier rank aktif mencakup 6 tier (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>); <strong className="text-[#ECEEF2]">Immortal</strong> belum disediakan oleh Rone Arena API v1.16.1. Filter item adaptif memakai kolom kurasi <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">tags/triggers</code>, bukan default <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">category=&apos;defense&apos;</code>.
-          </p>
-        </div>
-        <div>
-          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
-            Disclaimer & Kredit
-          </h2>
-          <p className="mt-1">
-            Aplikasi ML Plus adalah proyek fan-made gratis dan non-komersial (second-screen pasif tanpa menyentuh klien game). Tidak berafiliasi dengan Moonton.{' '}
-            <strong className="text-[#ECEEF2]">Data from Rone Arena API. Game data © Moonton.</strong>
-          </p>
-        </div>
       </section>
     </div>
   )

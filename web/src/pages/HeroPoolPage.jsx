@@ -204,7 +204,7 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
             {onlySelected ? `Belum ada hero dicentang untuk ${activeLane}.` : 'Hero tidak ditemukan.'}
           </p>
         ) : (
-          <div className="grid grid-cols-1 divide-y divide-[#232732] sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 divide-y divide-[#232732] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredHeroes.map((hero) => {
               const isChecked = selectedInLane.has(hero.slug)
               const isNativeLane = hero.lanes?.some(

@@ -224,8 +224,11 @@ export function DraftPage({
         </div>
       </div>
 
-      {/* Side-by-Side 5v5 Broadcast Board */}
-      <section aria-label="Papan Draft 5v5" className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+      {/* Desktop 2-column broadcast desk: Board (kiri) + Rekomendasi (kanan) */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-start lg:gap-4">
+        <div className="space-y-3 lg:col-span-7">
+          {/* Side-by-Side 5v5 Broadcast Board */}
+          <section aria-label="Papan Draft 5v5" className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
         {/* Header Bar Blue vs Red */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-[#262B36] bg-[#111318] px-2.5 py-2">
           <div className="flex items-center gap-2">
@@ -330,22 +333,26 @@ export function DraftPage({
           </button>
         </div>
       )}
+        </div>
 
-      {/* Flat Recommendation Desk */}
-      <RecommendationPanel
-        heroes={heroes}
-        heroTags={heroTags}
-        heroStats={heroStats}
-        heroMatchups={heroMatchups}
-        items={items}
-        draft={draft}
-        heroPool={heroPool}
-        rankTier={rankTier}
-        activePatch={activePatch}
-        onQuickPick={onQuickPick}
-        onQuickBan={onQuickBan}
-        onSelectHeroDetail={onSelectHeroDetail}
-      />
+        {/* Flat Recommendation Desk (sticky side-by-side di desktop) */}
+        <div className="lg:sticky lg:top-16 lg:col-span-5">
+          <RecommendationPanel
+            heroes={heroes}
+            heroTags={heroTags}
+            heroStats={heroStats}
+            heroMatchups={heroMatchups}
+            items={items}
+            draft={draft}
+            heroPool={heroPool}
+            rankTier={rankTier}
+            activePatch={activePatch}
+            onQuickPick={onQuickPick}
+            onQuickBan={onQuickBan}
+            onSelectHeroDetail={onSelectHeroDetail}
+          />
+        </div>
+      </div>
     </div>
   )
 }
