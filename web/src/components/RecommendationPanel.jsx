@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Ban, ShieldAlert, Star, Swords, Zap } from 'lucide-react'
-import { STANDARD_LANES } from '../lib/dataCache'
+import { STANDARD_ROLES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
-import { LaneIcon } from './LaneIcon'
+import { ROLE_META, RoleIcon } from './RoleMeta'
 import { TierBadge } from './TierBadge'
 
 const SUB_TABS = [
@@ -29,7 +29,7 @@ export function RecommendationPanel({
   onSelectHeroDetail,
 }) {
   const [subTab, setSubTab] = useState('pick')
-  const [targetLane, setTargetLane] = useState('ALL')
+  const [targetRole, setTargetRole] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
 
   const pickResult = useMemo(
@@ -44,11 +44,11 @@ export function RecommendationPanel({
         rankTier,
         activeWindow: activePatch?.active_window || null,
         dataStatus: activePatch?.data_status || 'live',
-        targetLane,
+        targetRole,
         prioritizeHeroPool: prioritizePool,
         limit: 6,
       }),
-    [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetLane, prioritizePool]
+    [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool]
   )
 
   const banRecommendations = useMemo(
@@ -125,27 +125,29 @@ export function RecommendationPanel({
       {/* Sub-tab: Rekomendasi Pick */}
       {subTab === 'pick' && (
         <div className="anim-tab">
-          {/* Visual Lane Icon Bar + Pool Toggle */}
+          {/* Visual Role Icon Bar + Pool Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
-            <div className="flex gap-1 overflow-x-auto">
-              {['ALL', ...STANDARD_LANES].map((lane) => {
-                const active = targetLane === lane
+            <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role rekomendasi pick">
+              {['ALL', ...STANDARD_ROLES].map((role) => {
+                const active = targetRole === role
+                const meta = ROLE_META[role] || ROLE_META.ALL
+                const Icon = meta.icon
                 return (
                   <button
-                    key={lane}
+                    key={role}
                     type="button"
-                    title={lane === 'ALL' ? 'Semua Lane' : lane}
-                    onClick={() => setTargetLane(lane)}
-                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[11px] font-semibold ${
+                    role="tab"
+                    aria-selected={active}
+                    title={role === 'ALL' ? 'Semua Role' : role}
+                    onClick={() => setTargetRole(role)}
+                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
                       active
                         ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
                         : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
                     }`}
                   >
-                    <LaneIcon lane={lane} className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">
-                      {lane === 'ALL' ? 'All' : lane.replace(' Lane', '')}
-                    </span>
+                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                    <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
                   </button>
                 )
               })}
@@ -208,10 +210,10 @@ export function RecommendationPanel({
                         {rec.hero.name}
                       </button>
                       <TierBadge stat={rec.stat} className="h-5 min-w-6 text-[10px]" />
-                      {rec.hero.lanes?.[0] && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] text-[#9A9FA9]">
-                          <LaneIcon lane={rec.hero.lanes[0]} className="h-3 w-3" />
-                          {rec.hero.lanes[0].replace(' Lane', '')}
+                      {rec.hero.roles?.[0] && (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
+                          <RoleIcon role={rec.hero.roles[0]} className="h-3 w-3" />
+                          {rec.hero.roles.join(' / ')}
                         </span>
                       )}
                     </div>

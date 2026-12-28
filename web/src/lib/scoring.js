@@ -475,6 +475,7 @@ export function getDraftRecommendations({
   activeWindow = null,
   dataStatus = 'live',
   targetLane = 'ALL',
+  targetRole = 'ALL',
   prioritizeHeroPool = false,
   limit = 10,
 }) {
@@ -496,8 +497,13 @@ export function getDraftRecommendations({
   const weights = getEffectiveWeights(phase, prioritizeHeroPool)
 
   const candidates = []
+  const roleFilterLower = targetRole && targetRole !== 'ALL' ? targetRole.toLowerCase() : null
   for (const hero of heroes) {
     if (hero.is_active === false || usedSlugs.has(hero.slug)) continue
+    if (roleFilterLower) {
+      const roles = Array.isArray(hero.roles) ? hero.roles : []
+      if (!roles.some((r) => r.toLowerCase() === roleFilterLower)) continue
+    }
 
     const stat = statsMap.get(hero.id) || null
     const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex)
