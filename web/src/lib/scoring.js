@@ -162,11 +162,12 @@ function matchesLane(hero, lane) {
 
 function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
   if (!enemies.length) {
-    return { score: 50, reasons: [] }
+    return { score: 50, reasons: [], targets: [] }
   }
 
   let totalDelta = 0
   const reasons = []
+  const targetsById = new Map()
   const heroTags = getHeroTags(tagMap, hero.id)
 
   for (const enemy of enemies) {
@@ -181,6 +182,7 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
           priority: 100 + ds * sourceMult,
           text: `Counter ${enemy.name} (${ds > 0 ? '+' : ''}${ds.toFixed(2)}%)`,
         })
+        targetsById.set(enemy.id, { hero: enemy, delta: ds, label: `+${ds.toFixed(1)}%` })
       }
     }
 
@@ -203,22 +205,27 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
           priority: 70 + bonus,
           text: `${rule.label} vs ${enemy.name}`,
         })
+        if (!targetsById.has(enemy.id)) {
+          targetsById.set(enemy.id, { hero: enemy, delta: bonus / 10, label: rule.label })
+        }
       }
     }
   }
 
   // Normalisasi ke skala 0..100 (50 = netral)
   const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(enemies.length)))
-  return { score, reasons }
+  const targets = [...targetsById.values()].sort((a, b) => b.delta - a.delta).slice(0, 3)
+  return { score, reasons, targets }
 }
 
 function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
   if (!allies.length) {
-    return { score: 50, reasons: [] }
+    return { score: 50, reasons: [], targets: [] }
   }
 
   let totalDelta = 0
   const reasons = []
+  const targetsById = new Map()
   const heroTags = getHeroTags(tagMap, hero.id)
 
   for (const ally of allies) {
@@ -233,6 +240,7 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
           priority: 85 + ds,
           text: `Sinergi ${ally.name} (+${ds.toFixed(1)})`,
         })
+        targetsById.set(ally.id, { hero: ally, delta: ds, label: `+${ds.toFixed(1)}` })
       }
     }
 
@@ -247,12 +255,16 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
           priority: 45 + bonus,
           text: `${rule.label} bersama ${ally.name}`,
         })
+        if (!targetsById.has(ally.id)) {
+          targetsById.set(ally.id, { hero: ally, delta: bonus / 10, label: rule.label })
+        }
       }
     }
   }
 
   const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(allies.length)))
-  return { score, reasons }
+  const targets = [...targetsById.values()].sort((a, b) => b.delta - a.delta).slice(0, 2)
+  return { score, reasons, targets }
 }
 
 function computeBalanceScore(hero, allies, tagMap, targetLane) {
@@ -539,6 +551,8 @@ export function getDraftRecommendations({
       },
       reasons,
       badges,
+      counterTargets: counter.targets,
+      synergyTargets: synergy.targets,
       hasManualTags,
       inPool: comfort.inPool,
       isLowSample: meta.isLowSample,

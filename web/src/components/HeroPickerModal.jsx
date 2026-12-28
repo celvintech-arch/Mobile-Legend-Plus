@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Star, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { STANDARD_LANES } from '../lib/dataCache'
-import { HeroAvatar } from './HeroAvatar'
+import { HeroPortraitTile } from './HeroPortraitTile'
+import { LaneIcon } from './LaneIcon'
 
 export function HeroPickerModal({
   isOpen,
@@ -67,7 +68,7 @@ export function HeroPickerModal({
 
   return (
     <div
-      className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4"
+      className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/80 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="hero-picker-title"
@@ -75,19 +76,17 @@ export function HeroPickerModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="anim-sheet flex max-h-[88dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-xl sm:rounded-lg">
-        <div className="flex items-center justify-between gap-3 border-b border-[#262B36] bg-[#111318] px-4 py-3">
-          <div className="min-w-0">
-            <h2 id="hero-picker-title" className={`font-display truncate text-lg font-bold uppercase tracking-wide ${accentText}`}>
-              {slotLabel}
-            </h2>
-          </div>
+      <div className="anim-sheet flex max-h-[90dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-2xl sm:rounded-lg">
+        <div className="flex items-center justify-between gap-3 border-b border-[#262B36] bg-[#111318] px-3.5 py-2.5">
+          <h2 id="hero-picker-title" className={`font-display truncate text-xl font-bold uppercase tracking-wide ${accentText}`}>
+            {slotLabel}
+          </h2>
           <div className="flex items-center gap-2">
             {currentHeroSlug && (
               <button
                 type="button"
                 onClick={onClearSlot}
-                className="press-tactile min-h-10 rounded border border-[#E05263]/50 bg-[#E05263]/10 px-3 text-xs font-semibold text-[#F08A95]"
+                className="press-tactile min-h-9 rounded border border-[#E05263]/60 bg-[#E05263]/12 px-3 text-xs font-semibold text-[#F08A95]"
               >
                 Kosongkan
               </button>
@@ -96,63 +95,65 @@ export function HeroPickerModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup pemilih hero"
-              className="press-tactile flex h-10 w-10 items-center justify-center rounded border border-[#2F3644] bg-[#1D212A] text-[#ECEEF2]"
+              className="press-tactile flex h-9 w-9 items-center justify-center rounded border border-[#2F3644] bg-[#1D212A] text-[#ECEEF2]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="space-y-2.5 border-b border-[#262B36] px-4 py-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
-            <label htmlFor="hero-search-input" className="sr-only">
-              Cari nama atau alias hero
-            </label>
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#262B36] bg-[#12151B] px-3 py-2.5">
+          <div className="relative min-w-[180px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
+            <label htmlFor="hero-search-input" className="sr-only">Cari hero</label>
             <input
               id="hero-search-input"
               ref={searchInputRef}
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Ketik nama atau alias (mis. haya, lance, yz)..."
+              placeholder="Cari nama / alias (haya, yz, lance)..."
               autoComplete="off"
-              className="min-h-11 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-10 pr-10 text-sm text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
+              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-9 pr-8 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Hapus pencarian"
-                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded text-[#9A9FA9]"
+                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-[#9A9FA9]"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex gap-1 overflow-x-auto">
             {['ALL', ...STANDARD_LANES].map((lane) => {
               const active = laneFilter === lane
               return (
                 <button
                   key={lane}
                   type="button"
+                  title={lane === 'ALL' ? 'Semua Lane' : lane}
                   onClick={() => setLaneFilter(lane)}
-                  className={`press-tactile min-h-10 shrink-0 rounded border px-3 text-xs font-semibold ${
+                  className={`press-tactile inline-flex h-10 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
                     active
-                      ? 'border-[#E2B455] bg-[#E2B455]/15 text-[#F1D28A]'
-                      : 'border-[#262B36] bg-[#0E1013] text-[#9A9FA9]'
+                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                      : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
                   }`}
                 >
-                  {lane === 'ALL' ? 'Semua' : lane.replace(' Lane', '')}
+                  <LaneIcon lane={lane} className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {lane === 'ALL' ? 'All' : lane.replace(' Lane', '')}
+                  </span>
                 </button>
               )
             })}
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 pb-safe">
+        <div className="flex-1 overflow-y-auto p-2.5 pb-safe">
           {filteredHeroes.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
               <p className="text-sm text-[#9A9FA9]">Hero tidak ditemukan.</p>
@@ -168,38 +169,19 @@ export function HeroPickerModal({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
               {filteredHeroes.map((hero) => {
                 const isCurrent = hero.slug === currentHeroSlug
                 const isDisabled = usedSlugs.has(hero.slug) && !isCurrent
-                const isPool = heroPoolSlugs.has(hero.slug)
                 return (
-                  <button
+                  <HeroPortraitTile
                     key={hero.slug}
-                    type="button"
+                    hero={hero}
+                    selected={isCurrent}
                     disabled={isDisabled}
+                    inPool={heroPoolSlugs.has(hero.slug)}
                     onClick={() => onSelect(hero.slug)}
-                    className={`press-tactile flex min-h-13 items-center gap-2 rounded border px-2 py-1.5 text-left ${
-                      isCurrent
-                        ? 'border-[#E2B455] bg-[#E2B455]/15 text-white'
-                        : isDisabled
-                          ? 'cursor-not-allowed border-[#1F232C] bg-[#101217] opacity-35'
-                          : 'border-[#262B36] bg-[#111318] text-[#ECEEF2] hover:border-[#4A5263] hover:bg-[#1D212A]'
-                    }`}
-                  >
-                    <HeroAvatar hero={hero} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <span className="truncate text-xs font-semibold">{hero.name}</span>
-                        {isPool && (
-                          <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
-                        )}
-                      </div>
-                      <p className="truncate text-[10px] text-[#9A9FA9]">
-                        {hero.lanes?.map((l) => l.replace(' Lane', '')).join(' · ') || hero.roles?.[0] || 'Flex'}
-                      </p>
-                    </div>
-                  </button>
+                  />
                 )
               })}
             </div>

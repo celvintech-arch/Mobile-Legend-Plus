@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import { Check, Download, Search, Trash2, Upload, X } from 'lucide-react'
+import { Download, Search, Trash2, Upload, X } from 'lucide-react'
 import { STANDARD_LANES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
-import { HeroAvatar } from '../components/HeroAvatar'
+import { HeroPortraitTile } from '../components/HeroPortraitTile'
+import { LaneIcon } from '../components/LaneIcon'
 
 export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, onClearPool }) {
   const [activeLane, setActiveLane] = useState(STANDARD_LANES[0])
@@ -49,7 +50,7 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
 
   function handleExport() {
     exportHeroPoolJson(heroPool)
-    setFeedback({ type: 'success', text: 'Hero Pool diunduh sebagai file JSON.' })
+    setFeedback({ type: 'success', text: 'Hero Pool diunduh sebagai JSON.' })
   }
 
   async function handleImportFile(event) {
@@ -69,15 +70,14 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
 
   return (
     <div className="anim-tab space-y-3">
-      {/* Header */}
       <div className="space-y-2.5 border-b border-[#262B36] pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+            <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-white">
               Hero Pool Pribadi
             </h1>
             <p className="text-xs text-[#9A9FA9]">
-              <strong className="tabular-nums text-[#ECEEF2]">{totalUnique}</strong> hero unik tersimpan lokal di browser ini.
+              Ketuk portrait untuk menandai hero andalan (<strong className="tabular-nums text-[#E2B455]">{totalUnique}</strong> hero tersimpan lokal).
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -142,53 +142,51 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
           </div>
         )}
 
-        {/* Lane Tabs */}
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih lane hero pool">
-          {STANDARD_LANES.map((lane) => {
-            const count = (heroPool[lane] || []).length
-            const isActive = lane === activeLane
-            return (
-              <button
-                key={lane}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveLane(lane)}
-                className={`press-tactile flex min-h-11 shrink-0 items-center gap-1.5 rounded border px-3 text-xs font-semibold ${
-                  isActive
-                    ? 'border-[#E2B455] bg-[#E2B455]/15 text-[#F1D28A]'
-                    : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9]'
-                }`}
-              >
-                <span>{lane.replace(' Lane', '')}</span>
-                <span className="font-display text-xs tabular-nums text-[#E2B455]">
-                  {count}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih lane hero pool">
+            {STANDARD_LANES.map((lane) => {
+              const count = (heroPool[lane] || []).length
+              const isActive = lane === activeLane
+              return (
+                <button
+                  key={lane}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveLane(lane)}
+                  className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-3 text-xs font-semibold ${
+                    isActive
+                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                      : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
+                  }`}
+                >
+                  <LaneIcon lane={lane} className="h-3.5 w-3.5" />
+                  <span>{lane.replace(' Lane', '')}</span>
+                  <span className="font-display text-xs tabular-nums text-[#E2B455]">{count}</span>
+                </button>
+              )
+            })}
+          </div>
 
-        {/* Search + Filter */}
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-[180px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Cari hero untuk ${activeLane}...`}
+              placeholder={`Cari hero (${activeLane.replace(' Lane', '')})...`}
               aria-label={`Cari hero untuk ${activeLane}`}
-              className="min-h-11 w-full rounded-md border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
+              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
             />
           </div>
+
           <button
             type="button"
             onClick={() => setOnlySelected((prev) => !prev)}
             aria-pressed={onlySelected}
-            className={`press-tactile min-h-11 shrink-0 rounded-md border px-3 text-xs font-semibold ${
+            className={`press-tactile min-h-10 shrink-0 rounded border px-3 text-xs font-semibold ${
               onlySelected
-                ? 'border-[#E2B455] bg-[#E2B455]/15 text-[#F1D28A]'
+                ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
                 : 'border-[#2F3644] bg-[#15181E] text-[#9A9FA9]'
             }`}
           >
@@ -197,57 +195,24 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
         </div>
       </div>
 
-      {/* Checklist */}
-      <div className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
-        {filteredHeroes.length === 0 ? (
-          <p className="px-4 py-10 text-center text-xs text-[#9A9FA9]">
-            {onlySelected ? `Belum ada hero dicentang untuk ${activeLane}.` : 'Hero tidak ditemukan.'}
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 divide-y divide-[#232732] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredHeroes.map((hero) => {
-              const isChecked = selectedInLane.has(hero.slug)
-              const isNativeLane = hero.lanes?.some(
-                (l) => l.toLowerCase() === activeLane.toLowerCase()
-              )
-              return (
-                <button
-                  key={`${activeLane}-${hero.slug}`}
-                  type="button"
-                  aria-pressed={isChecked}
-                  onClick={() => onToggleHero(activeLane, hero.slug)}
-                  className={`press-tactile flex min-h-14 items-center gap-2.5 border-b border-r border-[#232732] px-3 py-2 text-left ${
-                    isChecked ? 'bg-[#1D1A13]' : 'hover:bg-[#1D212A]'
-                  }`}
-                >
-                  <HeroAvatar hero={hero} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[13px] font-semibold text-[#ECEEF2]">{hero.name}</span>
-                      {isNativeLane && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#4D93F6]">
-                          Utama
-                        </span>
-                      )}
-                    </div>
-                    <p className="truncate text-[11px] text-[#9A9FA9]">{hero.roles?.join(' / ') || '-'}</p>
-                  </div>
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
-                      isChecked
-                        ? 'border-[#E2B455] bg-[#E2B455] text-[#0E1013]'
-                        : 'border-[#3A4252] bg-[#0E1013] text-transparent'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    <Check className="h-3.5 w-3.5 stroke-[3]" />
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
+      {/* Portrait Grid */}
+      {filteredHeroes.length === 0 ? (
+        <p className="rounded-md border border-[#262B36] bg-[#15181E] px-4 py-12 text-center text-xs text-[#9A9FA9]">
+          {onlySelected ? `Belum ada hero dicentang untuk ${activeLane}.` : 'Hero tidak ditemukan.'}
+        </p>
+      ) : (
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-10">
+          {filteredHeroes.map((hero) => (
+            <HeroPortraitTile
+              key={`${activeLane}-${hero.slug}`}
+              hero={hero}
+              selected={selectedInLane.has(hero.slug)}
+              showCheck
+              onClick={() => onToggleHero(activeLane, hero.slug)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
