@@ -268,6 +268,34 @@ export function DraftPage({
 
   return (
     <div className="anim-tab space-y-2.5">
+      {/* Petunjuk singkat 1 baris di atas bar input cepat */}
+      <div
+        aria-label="Petunjuk penggunaan cepat"
+        className="flex items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#9A9FA9]"
+      >
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#E2B455]/18 text-[10px] font-bold text-[#E2B455]">
+            1
+          </span>
+          <span>Pilih <strong className="text-[#ECEEF2]">Rank</strong> &amp; <strong className="text-[#ECEEF2]">First/Second</strong></span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4D93F6]/18 text-[10px] font-bold text-[#9CC0F8]">
+            2
+          </span>
+          <span>Ketik nama/alias + <strong className="text-[#ECEEF2]">Enter</strong> (atau tap hero) — otomatis lanjut ban ke pick</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4CC38A]/18 text-[10px] font-bold text-[#8CD5B2]">
+            3
+          </span>
+          <span>5v5 penuh otomatis buka <strong className="text-[#ECEEF2]">Gameplan</strong> &amp; <strong className="text-[#ECEEF2]">Build</strong></span>
+        </span>
+        <span className="hidden shrink-0 items-center gap-1 text-[#6F7685] lg:ml-auto lg:inline-flex">
+          Tekan <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-[#ECEEF2]">/</kbd> untuk fokus cari
+        </span>
+      </div>
+
       {/* Unified Single Command Bar (Rank + First/Second + Alur ML + Search + Simulasi + Reset + Live Chips) */}
       <QuickDraftBar
         draft={draft}
