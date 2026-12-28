@@ -217,7 +217,7 @@ export function RecommendationPanel({
             </button>
           </div>
 
-          <ul className="divide-y divide-[#232732]">
+          <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 xl:grid-cols-3">
             {pickResult.recommendations.map((rec, idx) => {
               const hasVisualTargets =
                 (rec.counterTargets && rec.counterTargets.length > 0) ||
@@ -226,10 +226,10 @@ export function RecommendationPanel({
               return (
                 <li
                   key={rec.hero.slug}
-                  style={{ '--stagger-i': Math.min(idx, 6) }}
-                  className="anim-row-in flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#1B1F28]"
+                  style={{ '--stagger-i': Math.min(idx, 9) }}
+                  className="anim-row-in flex items-center gap-2 bg-[#15181E] px-2.5 py-2 transition-colors hover:bg-[#1B1F28]"
                 >
-                  <span className={`font-display w-4 shrink-0 text-center text-base font-bold tabular-nums ${
+                  <span className={`font-display w-4 shrink-0 text-center text-sm font-bold tabular-nums ${
                     idx === 0 ? 'text-[#E2B455]' : 'text-[#676E7D]'
                   }`}>
                     {idx + 1}
@@ -241,89 +241,73 @@ export function RecommendationPanel({
                     className="relative shrink-0"
                     aria-label={`Detail ${rec.hero.name}`}
                   >
-                    <HeroAvatar hero={rec.hero} size="lg" className={idx === 0 ? 'border-[#E2B455]/80' : ''} />
+                    <HeroAvatar hero={rec.hero} size="md" className={idx === 0 ? 'border-[#E2B455]/80' : ''} />
                     {rec.inPool && (
-                      <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0E1013]">
-                        <Star className="h-3 w-3 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
+                      <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0E1013]">
+                        <Star className="h-2.5 w-2.5 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
                       </span>
                     )}
                   </button>
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onSelectHeroDetail?.(rec.hero)}
-                        className="font-display truncate text-left text-lg font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
+                        className="font-display truncate text-left text-base font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
                       >
                         {rec.hero.name}
                       </button>
-                      <TierBadge stat={rec.stat} className="h-5 min-w-6 text-[10px]" />
-                      {rec.hero.roles?.[0] && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
-                          <RoleIcon role={rec.hero.roles[0]} className="h-3 w-3" />
-                          {rec.hero.roles.join(' / ')}
-                        </span>
-                      )}
+                      <TierBadge stat={rec.stat} className="h-4.5 min-w-5 shrink-0 px-1 text-[9px]" />
                     </div>
 
-                    {/* Visual Counter / Synergy mini-avatar chips */}
                     {hasVisualTargets ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {rec.counterTargets?.length > 0 && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#4CC38A]">
-                              vs
-                            </span>
-                            {rec.counterTargets.map((ct) => (
-                              <span
-                                key={`c-${ct.hero.id}`}
-                                title={`Counter ${ct.hero.name} (${ct.label})`}
-                                className="inline-flex items-center gap-1 rounded bg-[#14231C] py-0.5 pl-0.5 pr-1.5 text-[10px] font-semibold text-[#8CD5B2]"
-                              >
-                                <HeroAvatar hero={ct.hero} size="xs" className="h-5 w-5 rounded border-0" />
-                                <span className="tabular-nums">{ct.label}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {rec.synergyTargets?.length > 0 && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#4D93F6]">
-                              +
-                            </span>
-                            {rec.synergyTargets.map((st) => (
-                              <span
-                                key={`s-${st.hero.id}`}
-                                title={`Sinergi ${st.hero.name} (${st.label})`}
-                                className="inline-flex items-center gap-1 rounded bg-[#131E2E] py-0.5 pl-0.5 pr-1.5 text-[10px] font-semibold text-[#9CC0F8]"
-                              >
-                                <HeroAvatar hero={st.hero} size="xs" className="h-5 w-5 rounded border-0" />
-                                <span className="tabular-nums">{st.label}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {rec.counterTargets?.slice(0, 2).map((ct) => (
+                          <span
+                            key={`c-${ct.hero.id}`}
+                            title={`Counter ${ct.hero.name} (${ct.label})`}
+                            className="inline-flex items-center gap-0.5 rounded bg-[#14231C] py-0.5 pl-0.5 pr-1 text-[9px] font-semibold text-[#8CD5B2]"
+                          >
+                            <HeroAvatar hero={ct.hero} size="xs" className="h-4 w-4 rounded-sm border-0" />
+                            <span className="tabular-nums">{ct.label}</span>
+                          </span>
+                        ))}
+                        {rec.synergyTargets?.slice(0, 1).map((st) => (
+                          <span
+                            key={`s-${st.hero.id}`}
+                            title={`Sinergi ${st.hero.name} (${st.label})`}
+                            className="inline-flex items-center gap-0.5 rounded bg-[#131E2E] py-0.5 pl-0.5 pr-1 text-[9px] font-semibold text-[#9CC0F8]"
+                          >
+                            <HeroAvatar hero={st.hero} size="xs" className="h-4 w-4 rounded-sm border-0" />
+                            <span className="tabular-nums">{st.label}</span>
+                          </span>
+                        ))}
                       </div>
                     ) : rec.reasons.length > 0 ? (
-                      <p className="truncate text-[11px] text-[#9A9FA9]">{rec.reasons.join(' · ')}</p>
+                      <p className="truncate text-[10px] text-[#9A9FA9]">{rec.reasons[0]}</p>
+                    ) : rec.hero.roles?.[0] ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
+                        <RoleIcon role={rec.hero.roles[0]} className="h-3 w-3" />
+                        {rec.hero.roles[0]}
+                      </span>
                     ) : null}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className={`font-display text-2xl font-bold leading-none tabular-nums ${
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className={`font-display text-lg font-bold leading-none tabular-nums ${
                       idx === 0 ? 'text-[#E2B455]' : 'text-[#ECEEF2]'
                     }`}>
-                      {rec.score.toFixed(1)}
+                      {rec.score.toFixed(0)}
                     </span>
                     {hasEmptyAllyPick && (
                       <button
                         type="button"
                         onClick={() => onQuickPick(rec.hero.slug)}
                         aria-label={`Pick ${rec.hero.name}`}
-                        className="press-tactile flex h-10 w-10 items-center justify-center rounded border border-[#4D93F6] bg-[#4D93F6]/15 text-[#8DB9FA] hover:bg-[#4D93F6] hover:text-[#0B111B]"
+                        className="press-tactile flex h-8 w-8 items-center justify-center rounded border border-[#4D93F6] bg-[#4D93F6]/15 text-[#8DB9FA] hover:bg-[#4D93F6] hover:text-[#0B111B]"
                       >
-                        <Swords className="h-4 w-4" aria-hidden="true" />
+                        <Swords className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -384,15 +368,15 @@ export function RecommendationPanel({
               Tidak ada kandidat ban untuk role ini.
             </p>
           ) : (
-            <ul className="divide-y divide-[#232732]">
+            <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 xl:grid-cols-3">
               {banRecommendations.map((item, idx) => {
                 return (
                   <li
                     key={item.hero.slug}
-                    style={{ '--stagger-i': Math.min(idx, 6) }}
-                    className="anim-row-in flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#1B1F28]"
+                    style={{ '--stagger-i': Math.min(idx, 9) }}
+                    className="anim-row-in flex items-center gap-2 bg-[#15181E] px-2.5 py-2 transition-colors hover:bg-[#1B1F28]"
                   >
-                    <span className={`font-display w-4 shrink-0 text-center text-base font-bold tabular-nums ${
+                    <span className={`font-display w-4 shrink-0 text-center text-sm font-bold tabular-nums ${
                       idx === 0 ? 'text-[#E05263]' : 'text-[#676E7D]'
                     }`}>
                       {idx + 1}
@@ -406,49 +390,49 @@ export function RecommendationPanel({
                     >
                       <HeroAvatar
                         hero={item.hero}
-                        size="lg"
+                        size="md"
                         className={idx === 0 ? 'border-[#E05263]/80' : 'border-[#543038]'}
                       />
                       {item.isPoolThreat && (
-                        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0E1013]">
-                          <Zap className="h-3 w-3 text-[#E05263]" aria-label="Ancaman tim" />
+                        <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0E1013]">
+                          <Zap className="h-2.5 w-2.5 text-[#E05263]" aria-label="Ancaman tim" />
                         </span>
                       )}
                     </button>
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => onSelectHeroDetail?.(item.hero)}
-                          className="font-display truncate text-left text-lg font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
+                          className="font-display truncate text-left text-base font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
                         >
                           {item.hero.name}
                         </button>
-                        <TierBadge stat={item.stat} className="h-5 min-w-6 text-[10px]" />
-                        {item.hero.roles?.[0] && (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
-                            <RoleIcon role={item.hero.roles[0]} className="h-3 w-3" />
-                            {item.hero.roles.join(' / ')}
-                          </span>
-                        )}
+                        <TierBadge stat={item.stat} className="h-4.5 min-w-5 shrink-0 px-1 text-[9px]" />
                       </div>
+                      {item.hero.roles?.[0] && (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
+                          <RoleIcon role={item.hero.roles[0]} className="h-3 w-3" />
+                          {item.hero.roles[0]}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className={`font-display text-2xl font-bold leading-none tabular-nums ${
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className={`font-display text-lg font-bold leading-none tabular-nums ${
                         idx === 0 ? 'text-[#E05263]' : 'text-[#ECEEF2]'
                       }`}>
-                        {item.score.toFixed(1)}
+                        {item.score.toFixed(0)}
                       </span>
                       {hasEmptyAllyBan && (
                         <button
                           type="button"
                           onClick={() => onQuickBan(item.hero.slug)}
                           aria-label={`Ban ${item.hero.name}`}
-                          className="press-tactile flex h-10 w-10 items-center justify-center rounded border border-[#E2B455]/70 bg-[#E2B455]/12 text-[#E2B455] hover:bg-[#E2B455] hover:text-[#0E1013]"
+                          className="press-tactile flex h-8 w-8 items-center justify-center rounded border border-[#E2B455]/70 bg-[#E2B455]/12 text-[#E2B455] hover:bg-[#E2B455] hover:text-[#0E1013]"
                         >
-                          <Ban className="h-4 w-4" aria-hidden="true" />
+                          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       )}
                     </div>
