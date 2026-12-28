@@ -766,33 +766,168 @@ function scoreToGrade(score) {
   return 'C'
 }
 
-function evaluateCompositionGaps(team, profile, tagMap, oppProfile) {
+function evaluateCompositionGaps(team, profile, tagMap, opponents, oppProfile) {
   const gaps = []
   const n = team.length
   if (n === 0) return gaps
 
-  const hasAntiHealHero = team.some((h) => hasAnyTag(getHeroTags(tagMap, h.id), ['anti_heal']) > 0)
-  const hasWaveClear = team.some((h) => hasAnyTag(getHeroTags(tagMap, h.id), ['wave_clear', 'split_push']) > 0)
+  const countWithTag = (list, tags) =>
+    list.filter((h) => hasAnyTag(getHeroTags(tagMap, h.id), tags) > 0).length
 
+  const hasRole = (list, roleName) =>
+    list.some((h) => (h.roles || []).some((r) => r.toLowerCase() === roleName.toLowerCase()))
+
+  const hasAntiHealHero = countWithTag(team, ['anti_heal']) > 0
+  const hasAntiDash = countWithTag(team, ['anti_dash', 'suppression']) > 0
+  const hasAntiTank = countWithTag(team, ['anti_tank']) > 0
+  const hasInitiator = countWithTag(team, ['initiator']) > 0
+  const hasWaveClear = countWithTag(team, ['wave_clear']) > 0
+  const hasSplitPush = countWithTag(team, ['split_push']) > 0
+  const hasDps = countWithTag(team, ['dps']) > 0 || hasRole(team, 'marksman')
+  const hasPoke = countWithTag(team, ['poke']) > 0
+  const hasBurst = countWithTag(team, ['burst', 'aoe_burst']) > 0
+  const hasHardCc = countWithTag(team, ['hard_cc', 'aoe_cc', 'suppression']) > 0
+
+  const oppList = opponents || []
+  const oppSustainCount = countWithTag(oppList, ['regen', 'shield', 'sustain'])
+  const oppDashCount = countWithTag(oppList, ['dash', 'high_mobility'])
+  const oppFrontCount = countWithTag(oppList, ['frontliner'])
+  const oppSetupCount = countWithTag(oppList, ['aoe_cc', 'initiator'])
+  const oppBurstCount = countWithTag(oppList, ['burst', 'aoe_burst'])
+
+  // 1. Kerentanan langsung terhadap musuh (danger)
+  if (oppProfile && oppProfile.count >= 2 && (oppProfile.sustain >= 48 || oppSustainCount >= 2) && !hasAntiHealHero) {
+    gaps.push({
+      tone: 'danger',
+      text: 'Musuh Berat Regen',
+      tip: 'Siapkan item Anti-Heal (Dominance Ice / Glowing Wand / Sea Halberd) atau counter regen seperti Baxia.',
+    })
+  }
+  if (oppDashCount >= 2 && !hasAntiDash) {
+    gaps.push({
+      tone: 'danger',
+      text: 'Rentan Dive & Dash',
+      tip: 'Musuh sangat lincah; pertimbangkan Khufra, Minsitthar, Phoveus, Franco, atau Kaja.',
+    })
+  }
+  if ((oppFrontCount >= 2 || (oppProfile && oppProfile.frontline >= 55)) && !hasAntiTank) {
+    gaps.push({
+      tone: 'danger',
+      text: 'Sulit Tembus Tank',
+      tip: 'Tambah hero anti-tank (Karrie, Lunox, Valir) atau item penetrasi / %HP.',
+    })
+  }
+  if (oppSetupCount >= 2 && oppProfile && oppProfile.cc >= 50) {
+    gaps.push({
+      tone: 'danger',
+      text: 'Rawan Combo CC',
+      tip: 'Musuh punya banyak set-up teamfight; pertimbangkan Diggie atau spell Purify.',
+    })
+  }
+  if (oppBurstCount >= 2 && n >= 2 && profile.frontline < 35 && profile.sustain < 35) {
+    gaps.push({
+      tone: 'danger',
+      text: 'Rawan Burst Instan',
+      tip: 'Komposisi terlalu empuk; siapkan Athena Shield, Antique Cuirass, atau Winter Crown.',
+    })
+  }
+
+  // 2. Ketidakseimbangan komposisi internal (warn)
   if (n >= 2 && profile.magicPct === 0) {
-    gaps.push({ tone: 'warn', text: 'Kurang Magic Dmg' })
+    gaps.push({
+      tone: 'warn',
+      text: 'Kurang Magic Dmg',
+      tip: 'Semua damage fisik; musuh sangat mudah menumpuk Physical Defense.',
+    })
   } else if (n >= 2 && profile.physicalPct === 0) {
-    gaps.push({ tone: 'warn', text: 'Kurang Physical Dmg' })
+    gaps.push({
+      tone: 'warn',
+      text: 'Kurang Physical Dmg',
+      tip: 'Semua damage magic; musuh mudah menahan dengan Magic Defense.',
+    })
+  } else if (n >= 4 && profile.magicPct <= 20) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Magic Dmg Tipis',
+      tip: 'Porsi magic kecil — pertimbangkan mage burst/DPS agar item defense musuh terbagi.',
+    })
+  } else if (n >= 4 && profile.physicalPct <= 20) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Physical Dmg Tipis',
+      tip: 'Porsi physical kecil — bisa menyulitkan push turret dan Lord cepat.',
+    })
   }
+
   if (n >= 3 && profile.frontline < 30) {
-    gaps.push({ tone: 'warn', text: 'Tanpa Frontliner' })
+    gaps.push({
+      tone: 'warn',
+      text: 'Tanpa Frontliner',
+      tip: 'Kurang badan depan untuk membuka semak, zona Turtle/Lord, dan menahan damage.',
+    })
   }
-  if (n >= 3 && profile.cc < 30) {
-    gaps.push({ tone: 'warn', text: 'Minim Hard CC' })
+  if (n >= 3 && !hasInitiator) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Minim Inisiator',
+      tip: 'Sulit memicu teamfight saat musuh bermain disiplin di belakang.',
+    })
+  }
+  if (n >= 3 && (profile.cc < 30 || !hasHardCc)) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Minim Hard CC',
+      tip: 'Sulit mengunci core lincah atau memutus skill channeling musuh.',
+    })
+  }
+  if (n >= 3 && profile.early < 28 && profile.late >= 48) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Lemah Early Game',
+      tip: 'Main aman & hindari war berlebihan sebelum item inti selesai.',
+    })
+  }
+  if (n >= 3 && profile.late < 28 && profile.early >= 48) {
+    gaps.push({
+      tone: 'warn',
+      text: 'Rawan Kalah Late',
+      tip: 'Wajib snowball & akhiri game lebih cepat sebelum musuh full item.',
+    })
+  }
+
+  // 3. Utilitas & objektif (info)
+  if (n >= 3 && !hasDps) {
+    gaps.push({
+      tone: 'info',
+      text: 'Minim DPS / Lord',
+      tip: 'Kurang sumber sustained damage untuk menghancurkan turret dan objektif besar.',
+    })
   }
   if (n >= 4 && !hasWaveClear) {
-    gaps.push({ tone: 'info', text: 'Wave Clear tipis' })
+    gaps.push({
+      tone: 'info',
+      text: 'Wave Clear Tipis',
+      tip: 'Agak sulit menahan tekanan minion/Lord saat sedang bertahan di base.',
+    })
   }
-  if (oppProfile && oppProfile.count >= 2 && oppProfile.sustain >= 48 && !hasAntiHealHero) {
-    gaps.push({ tone: 'danger', text: 'Musuh Berat Regen' })
+  if (n >= 4 && !hasPoke && !hasBurst) {
+    gaps.push({
+      tone: 'info',
+      text: 'Minim Poke / Burst',
+      tip: 'Kurang alat cicil HP atau eksekusi instan sebelum kontes objektif.',
+    })
+  }
+  if (n >= 4 && !hasSplitPush) {
+    gaps.push({
+      tone: 'info',
+      text: 'Minim Split Push',
+      tip: 'Opsi lane samping terbatas jika tim kalah kekuatan 5v5.',
+    })
   }
 
-  return gaps.slice(0, 4)
+  const toneRank = { danger: 0, warn: 1, info: 2 }
+  gaps.sort((a, b) => (toneRank[a.tone] ?? 9) - (toneRank[b.tone] ?? 9))
+  return gaps.slice(0, 8)
 }
 
 function evaluateSideScore({
@@ -966,8 +1101,8 @@ export function computeDraftPrediction({
     blueGrade: allyTeam.length > 0 ? scoreToGrade(blueBreakdown.total) : '-',
     redGrade: enemyTeam.length > 0 ? scoreToGrade(redBreakdown.total) : '-',
     advantageLabel,
-    blueGaps: evaluateCompositionGaps(allyTeam, allyProfile, tagMap, enemyProfile),
-    redGaps: evaluateCompositionGaps(enemyTeam, enemyProfile, tagMap, allyProfile),
+    blueGaps: evaluateCompositionGaps(allyTeam, allyProfile, tagMap, enemyTeam, enemyProfile),
+    redGaps: evaluateCompositionGaps(enemyTeam, enemyProfile, tagMap, allyTeam, allyProfile),
     allyProfile,
     enemyProfile,
     blueBreakdown,

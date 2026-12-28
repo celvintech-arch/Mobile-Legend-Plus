@@ -156,17 +156,18 @@ export function TeamPowerMeter({
       </div>
 
       {/* Checklist Kekurangan Komposisi Tim */}
-      {(prediction.blueGaps.length > 0 || prediction.redGaps.length > 0) && (
-        <div className="grid grid-cols-1 gap-2 border-t border-[#232732] pt-2.5 sm:grid-cols-2">
-          <div className="space-y-1">
-            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#4D93F6]">
-              Celah Tim Kamu
+      {(prediction.blueGaps.length > 0 || prediction.redGaps.length > 0 || ally.count >= 2 || enemy.count >= 2) && (
+        <div className="grid grid-cols-1 gap-2.5 border-t border-[#232732] pt-2.5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#4D93F6] tabular-nums">
+              Celah Tim Kamu{prediction.blueGaps.length > 0 ? ` (${prediction.blueGaps.length})` : ''}
             </span>
             {prediction.blueGaps.length > 0 ? (
               <div className="flex flex-wrap gap-1">
                 {prediction.blueGaps.map((g) => (
                   <span
                     key={`bg-${g.text}`}
+                    title={g.tip || g.text}
                     className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
                   >
                     <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
@@ -175,19 +176,22 @@ export function TeamPowerMeter({
                 ))}
               </div>
             ) : (
-              <span className="text-[10px] text-[#4CC38A]">Komposisi seimbang</span>
+              <span className="text-[10px] text-[#4CC38A]">
+                {ally.count > 0 ? 'Komposisi seimbang' : 'Menunggu pick'}
+              </span>
             )}
           </div>
 
-          <div className="space-y-1 sm:text-right">
-            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#E05263]">
-              Celah Musuh
+          <div className="space-y-1.5 sm:text-right">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#E05263] tabular-nums">
+              Celah Musuh{prediction.redGaps.length > 0 ? ` (${prediction.redGaps.length})` : ''}
             </span>
             {prediction.redGaps.length > 0 ? (
               <div className="flex flex-wrap gap-1 sm:justify-end">
                 {prediction.redGaps.map((g) => (
                   <span
                     key={`rg-${g.text}`}
+                    title={g.tip || g.text}
                     className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
                   >
                     <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />

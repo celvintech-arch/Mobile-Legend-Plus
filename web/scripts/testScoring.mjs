@@ -274,7 +274,9 @@ assert.ok(s10.ready && s10.bothPicked)
 assert.equal(s10.bluePct + s10.redPct, 100, 'Persentase prediksi harus berjumlah 100')
 assert.ok(['S', 'A', 'B', 'C'].includes(s10.blueGrade), `Grade biru tidak valid: ${s10.blueGrade}`)
 assert.ok(s10.blueGaps.some((g) => g.text.includes('Magic')), 'Gap kurang magic damage harus terdeteksi')
-console.log(`PASS [10] Prediksi Draft: Blue ${s10.bluePct}% (${s10.blueGrade}) vs Red ${s10.redPct}% (${s10.redGrade}) | Gaps: ${s10.blueGaps.map((g) => g.text).join(', ')}`)
+assert.ok(s10.redGaps.some((g) => g.text.includes('Frontliner')), 'Gap tanpa frontliner musuh harus terdeteksi')
+assert.ok(s10.blueGaps.length >= 2 && s10.blueGaps.every((g) => typeof g.tip === 'string' && g.tip.length > 0), 'Setiap chip gap harus memiliki tooltip tip')
+console.log(`PASS [10] Prediksi Draft: Blue ${s10.bluePct}% (${s10.blueGrade}) vs Red ${s10.redPct}% (${s10.redGrade}) | Blue Gaps (${s10.blueGaps.length}): ${s10.blueGaps.map((g) => g.text).join(', ')} | Red Gaps (${s10.redGaps.length}): ${s10.redGaps.map((g) => g.text).join(', ')}`)
 
 // Skenario 11: Share Draft URL roundtrip & validasi slug
 const validSlugs = new Set(HEROES.map((h) => h.slug))
