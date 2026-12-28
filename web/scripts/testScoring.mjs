@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import {
+  computeDraftPrediction,
   computeTeamProfile,
   detectDraftPhase,
   getDraftRecommendations,
   getSmartBanRecommendations,
 } from '../src/lib/scoring.js'
 import { getAdaptiveBuildAdvice } from '../src/lib/adaptiveBuild.js'
+import { buildDraftShareUrl, parseDraftFromSearch } from '../src/lib/draftShare.js'
+import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from '../src/lib/draftSimulator.js'
+import { computeHistoryStats } from '../src/lib/draftHistory.js'
 
 // Dataset uji mengacu pada 12 hero seed di supabase/schema.sql
 const HEROES = [
@@ -255,4 +259,82 @@ const banRecs = getSmartBanRecommendations({
 assert.ok(banRecs.length === 3 && banRecs[0].hero.slug === 'fanny', `Smart Ban gagal: ${banRecs.map((b) => b.hero.slug)}`)
 console.log(`PASS [Bonus] Smart Ban Top 3: ${banRecs.map((b) => `${b.hero.name} (${b.score})`).join(', ')}`)
 
-console.log('\nSEMUA 9 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 10: computeDraftPrediction + Draft Grade + Gap Chips
+const s10 = computeDraftPrediction({
+  allyPickSlugs: ['khufra', 'brody', 'ling'],
+  enemyPickSlugs: ['estes', 'fanny', 'ling'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  rankTier: 'all',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+})
+assert.ok(s10.ready && s10.bothPicked)
+assert.equal(s10.bluePct + s10.redPct, 100, 'Persentase prediksi harus berjumlah 100')
+assert.ok(['S', 'A', 'B', 'C'].includes(s10.blueGrade), `Grade biru tidak valid: ${s10.blueGrade}`)
+assert.ok(s10.blueGaps.some((g) => g.text.includes('Magic')), 'Gap kurang magic damage harus terdeteksi')
+console.log(`PASS [10] Prediksi Draft: Blue ${s10.bluePct}% (${s10.blueGrade}) vs Red ${s10.redPct}% (${s10.redGrade}) | Gaps: ${s10.blueGaps.map((g) => g.text).join(', ')}`)
+
+// Skenario 11: Share Draft URL roundtrip & validasi slug
+const validSlugs = new Set(HEROES.map((h) => h.slug))
+const shareUrl = buildDraftShareUrl({
+  baseUrl: 'https://mlplus.example/',
+  rankTier: 'mythic',
+  draft: {
+    allyBans: ['fanny', null, null, null, null],
+    enemyBans: ['ling', null, null, null, null],
+    allyPicks: ['khufra', 'xavier', null, null, null],
+    enemyPicks: ['estes', null, null, null, null],
+  },
+})
+const parsedShare = parseDraftFromSearch(new URL(shareUrl).search + '&ep=estes,hero-tidak-ada', validSlugs)
+assert.equal(parsedShare.rankTier, 'mythic')
+assert.equal(parsedShare.draft.allyPicks[0], 'khufra')
+assert.equal(parsedShare.draft.allyPicks[1], 'xavier')
+assert.equal(parsedShare.draft.allyBans[0], 'fanny')
+assert.equal(parsedShare.draft.enemyPicks[1], null, 'Slug asing harus dibuang')
+console.log(`PASS [11] Share URL roundtrip & sanitasi slug OK (${new URL(shareUrl).search})`)
+
+// Skenario 12: Draft Simulator Ranked & MPL + Bot perspective
+assert.equal(DRAFT_FORMATS.ranked.steps.length, 20)
+assert.equal(DRAFT_FORMATS.mpl.steps.length, 20)
+const simDraft = {
+  allyBans: [null, null, null, null, null],
+  enemyBans: [null, null, null, null, null],
+  allyPicks: ['fanny', null, null, null, null],
+  enemyPicks: [null, null, null, null, null],
+}
+const firstBanStep = getNextSimStep('mpl', simDraft)
+assert.equal(firstBanStep.stepNumber, 1)
+assert.equal(firstBanStep.group, 'allyBans')
+const botPick = chooseBotHero({
+  step: { group: 'enemyPicks', index: 0, side: 'enemy', type: 'pick', label: 'Pick Merah 1' },
+  draft: simDraft,
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  rankTier: 'all',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+  rng: () => 0,
+})
+assert.ok(botPick && botPick !== 'fanny', `Bot harus memilih hero valid non-duplikat (got ${botPick})`)
+console.log(`PASS [12] Simulator (Ranked 20 / MPL 20) & Bot counter pick vs Fanny -> ${botPick}`)
+
+// Skenario 13: Statistik pribadi dari riwayat draft
+const hStats = computeHistoryStats([
+  { result: 'win', allyPicks: ['khufra', 'xavier'], enemyPicks: ['fanny', 'estes'] },
+  { result: 'win', allyPicks: ['khufra', 'karrie'], enemyPicks: ['ling'] },
+  { result: 'loss', allyPicks: ['xavier'], enemyPicks: ['fanny'] },
+  { result: 'pending', allyPicks: ['tigreal'], enemyPicks: ['brody'] },
+])
+assert.equal(hStats.total, 4)
+assert.equal(hStats.finished, 3)
+assert.equal(hStats.winRate, 67)
+assert.equal(hStats.topAllies[0].slug, 'khufra')
+assert.equal(hStats.topAllies[0].winRate, 100)
+assert.equal(hStats.toughestEnemies[0].slug, 'fanny')
+console.log(`PASS [13] History Stats: ${hStats.wins}W/${hStats.losses}L (${hStats.winRate}%) | Top: ${hStats.topAllies[0].slug} | Musuh tersulit: ${hStats.toughestEnemies[0].slug}`)
+
+console.log('\nSEMUA 13 SKENARIO (+ BONUS SMART BAN) LULUS!')

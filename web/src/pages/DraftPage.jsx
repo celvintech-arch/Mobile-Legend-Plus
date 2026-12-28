@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
-import { ArrowLeftRight, Ban, BookmarkPlus, Copy, Play, Plus, RotateCcw, Star } from 'lucide-react'
+import { ArrowLeftRight, Ban, BookmarkPlus, Bot, Copy, Link2, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
 import { RecommendationPanel } from '../components/RecommendationPanel'
@@ -195,10 +196,21 @@ export function DraftPage({
   onQuickBan,
   onSwapSides,
   onCopyDraft,
+  onCopyShareLink,
   onSaveDraft,
   onResetDraft,
   onGoToHeroPool,
   activePatch,
+  simConfig,
+  simStep,
+  simSecondsLeft,
+  isBotThinking,
+  onToggleSim,
+  onChangeSimConfig,
+  onToggleSimPause,
+  onSkipSimTurn,
+  onRestartSim,
+  onExitSim,
 }) {
   const filledCounts = useMemo(() => {
     const allyPicks = draft.allyPicks.filter(Boolean).length
@@ -207,7 +219,17 @@ export function DraftPage({
     return { allyPicks, enemyPicks, bans, total: allyPicks + enemyPicks + bans }
   }, [draft])
 
-  const nextStep = useMemo(() => getNextDraftStep(draft), [draft])
+  const nextStep = useMemo(() => {
+    if (simConfig?.enabled && simStep) {
+      return {
+        group: simStep.group,
+        index: simStep.index,
+        label: simStep.label,
+        tone: simStep.type === 'ban' ? 'ban' : simStep.side,
+      }
+    }
+    return getNextDraftStep(draft)
+  }, [simConfig?.enabled, simStep, draft])
   const hasHeroPool = heroPoolSlugs.size > 0
 
   return (
@@ -245,6 +267,20 @@ export function DraftPage({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={onToggleSim}
+            title="Mode Latihan Simulasi Draft vs Bot"
+            aria-pressed={Boolean(simConfig?.enabled)}
+            className={`press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
+              simConfig?.enabled
+                ? 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]'
+                : 'border-[#2F3644] bg-[#15181E] text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455]'
+            }`}
+          >
+            <Bot className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Simulasi</span>
+          </button>
+          <button
+            type="button"
             onClick={onSwapSides}
             disabled={filledCounts.total === 0}
             title="Tukar sisi Tim ↔ Musuh"
@@ -256,6 +292,17 @@ export function DraftPage({
           </button>
           <button
             type="button"
+            onClick={onCopyShareLink}
+            disabled={filledCounts.total === 0}
+            title="Salin link URL draft untuk teman mabar"
+            aria-label="Salin link draft"
+            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#4D93F6] hover:text-[#4D93F6] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden md:inline">Link</span>
+          </button>
+          <button
+            type="button"
             onClick={onCopyDraft}
             disabled={filledCounts.allyPicks + filledCounts.enemyPicks === 0}
             title="Salin ringkasan draft untuk WhatsApp/Discord"
@@ -263,7 +310,7 @@ export function DraftPage({
             className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Copy className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Salin</span>
+            <span className="hidden md:inline">Salin</span>
           </button>
           <button
             type="button"
@@ -285,6 +332,21 @@ export function DraftPage({
           </button>
         </div>
       </div>
+
+      {simConfig?.enabled && (
+        <DraftSimulatorBar
+          simConfig={simConfig}
+          currentStep={simStep}
+          secondsLeft={simSecondsLeft}
+          isBotThinking={isBotThinking}
+          onChangeConfig={onChangeSimConfig}
+          onTogglePause={onToggleSimPause}
+          onSkipBot={onSkipSimTurn}
+          onOpenCurrentStep={() => nextStep && onOpenSlot(nextStep)}
+          onRestart={onRestartSim}
+          onExit={onExitSim}
+        />
+      )}
 
       {/* Desktop 3-Column Broadcast Layout: BLUE SIDE | COMMAND CENTER | RED SIDE */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] xl:grid-cols-[290px_minmax(0,1fr)_290px]">
@@ -441,6 +503,10 @@ export function DraftPage({
             enemyPickSlugs={draft.enemyPicks}
             heroes={heroes}
             heroTags={heroTags}
+            heroStats={heroStats}
+            heroMatchups={heroMatchups}
+            rankTier={rankTier}
+            activePatch={activePatch}
           />
         </div>
 

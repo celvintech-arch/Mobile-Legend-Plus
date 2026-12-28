@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
+import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
+import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from './lib/draftSimulator'
 import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
@@ -44,6 +46,15 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
+  const [simConfig, setSimConfig] = useState({
+    enabled: false,
+    formatId: 'ranked',
+    playerSide: 'ally',
+    paused: false,
+  })
+  const [simSecondsLeft, setSimSecondsLeft] = useState(DRAFT_FORMATS.ranked.secondsPerTurn)
+  const [isBotThinking, setIsBotThinking] = useState(false)
+  const hydratedFromUrlRef = useRef(false)
 
   const fetchMeta = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setIsRefreshing(true)
@@ -89,6 +100,93 @@ export default function App() {
     for (const h of heroes) map.set(h.slug, h)
     return map
   }, [heroes])
+
+  // Muat draft dari tautan URL (?ap=...&ep=...&ab=...&eb=...&rt=...) satu kali saat data hero siap
+  useEffect(() => {
+    if (hydratedFromUrlRef.current || heroesBySlug.size === 0) return
+    hydratedFromUrlRef.current = true
+    if (typeof window === 'undefined' || !window.location.search) return
+    const parsed = parseDraftFromSearch(window.location.search, heroesBySlug)
+    if (!parsed) return
+    setDraft(parsed.draft)
+    if (parsed.rankTier) setRankTier(parsed.rankTier)
+    setToast('Draft dari tautan berhasil dimuat.')
+  }, [heroesBySlug])
+
+  const simStep = useMemo(() => {
+    if (!simConfig.enabled) return null
+    return getNextSimStep(simConfig.formatId, draft)
+  }, [simConfig.enabled, simConfig.formatId, draft])
+
+  const simStepKey = simStep ? `${simConfig.formatId}:${simStep.stepNumber}` : null
+
+  const applySimChoice = useCallback(
+    (step) => {
+      if (!step || heroes.length === 0) return
+      const slug = chooseBotHero({
+        step,
+        draft,
+        heroes,
+        heroTags: meta?.heroTags || [],
+        heroStats: meta?.heroStats || [],
+        heroMatchups: meta?.heroMatchups || [],
+        rankTier,
+        activePatch: meta?.patch,
+        heroPool,
+      })
+      if (!slug) return
+      setDraft((prev) => {
+        if (prev[step.group][step.index]) return prev
+        const nextList = [...prev[step.group]]
+        nextList[step.index] = slug
+        return { ...prev, [step.group]: nextList }
+      })
+      setPickerTarget(null)
+    },
+    [draft, heroes, meta, rankTier, heroPool]
+  )
+
+  // Reset countdown setiap kali giliran simulasi berpindah
+  useEffect(() => {
+    if (!simConfig.enabled || !simStepKey) return
+    const fmt = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
+    setSimSecondsLeft(fmt.secondsPerTurn)
+  }, [simConfig.enabled, simConfig.formatId, simStepKey])
+
+  // Jalankan langkah Bot otomatis setelah jeda singkat
+  useEffect(() => {
+    if (!simConfig.enabled || !simStep || simConfig.paused) {
+      setIsBotThinking(false)
+      return undefined
+    }
+    const isBotTurn = simConfig.playerSide !== 'both' && simStep.side !== simConfig.playerSide
+    if (!isBotTurn) {
+      setIsBotThinking(false)
+      return undefined
+    }
+    setIsBotThinking(true)
+    const timer = setTimeout(() => {
+      applySimChoice(simStep)
+      setIsBotThinking(false)
+    }, 850)
+    return () => clearTimeout(timer)
+  }, [simConfig.enabled, simConfig.paused, simConfig.playerSide, simStep, applySimChoice])
+
+  // Timer 30 detik per giliran simulasi
+  useEffect(() => {
+    if (!simConfig.enabled || !simStep || simConfig.paused) return undefined
+    const interval = setInterval(() => {
+      setSimSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [simConfig.enabled, simStep, simConfig.paused])
+
+  // Auto-pick ketika waktu habis pada giliran pemain
+  useEffect(() => {
+    if (!simConfig.enabled || !simStep || simConfig.paused || simSecondsLeft > 0) return
+    applySimChoice(simStep)
+    setToast(`Waktu habis — otomatis memilih untuk ${simStep.label}.`)
+  }, [simConfig.enabled, simConfig.paused, simStep, simSecondsLeft, applySimChoice])
 
   const statsByHeroId = useMemo(() => {
     const map = new Map()
@@ -216,6 +314,41 @@ export default function App() {
     } catch {
       setToast('Gagal menyalin otomatis. Izinkan akses clipboard browser.')
     }
+  }
+
+  async function handleCopyShareLink() {
+    const shareUrl = buildDraftShareUrl({ draft, rankTier })
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setToast('Tautan draft disalin! Bagikan ke teman mabar.')
+    } catch {
+      setToast('Gagal menyalin tautan otomatis. Izinkan akses clipboard.')
+    }
+  }
+
+  function handleToggleSim() {
+    setSimConfig((prev) => {
+      if (prev.enabled) return { ...prev, enabled: false, paused: false }
+      return { ...prev, enabled: true, paused: false }
+    })
+  }
+
+  function handleChangeSimConfig(partial) {
+    setSimConfig((prev) => ({ ...prev, ...partial, paused: false }))
+  }
+
+  function handleRestartSim() {
+    setDraft(createEmptyDraft())
+    setPickerTarget(null)
+    const fmt = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
+    setSimSecondsLeft(fmt.secondsPerTurn)
+    setSimConfig((prev) => ({ ...prev, enabled: true, paused: false }))
+    setToast('Simulasi draft dimulai ulang.')
+  }
+
+  function handleExitSim() {
+    setSimConfig((prev) => ({ ...prev, enabled: false, paused: false }))
+    setIsBotThinking(false)
   }
 
   function handleUpdateHistoryResult(id, result) {
@@ -360,10 +493,21 @@ export default function App() {
                 onQuickBan={handleQuickBan}
                 onSwapSides={handleSwapSides}
                 onCopyDraft={handleCopyDraft}
+                onCopyShareLink={handleCopyShareLink}
                 onSaveDraft={handleSaveDraft}
                 onResetDraft={() => setDraft(createEmptyDraft())}
                 onGoToHeroPool={() => setActiveTab('pool')}
                 activePatch={meta?.patch}
+                simConfig={simConfig}
+                simStep={simStep}
+                simSecondsLeft={simSecondsLeft}
+                isBotThinking={isBotThinking}
+                onToggleSim={handleToggleSim}
+                onChangeSimConfig={handleChangeSimConfig}
+                onToggleSimPause={() => setSimConfig((prev) => ({ ...prev, paused: !prev.paused }))}
+                onSkipSimTurn={() => applySimChoice(simStep)}
+                onRestartSim={handleRestartSim}
+                onExitSim={handleExitSim}
               />
             )}
 

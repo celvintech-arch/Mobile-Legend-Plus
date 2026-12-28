@@ -13,6 +13,7 @@
 #     - API_FALLBACK_URL     : Default https://arena.fastapicloud.dev/api
 #     - MIN_HERO_COUNT       : Default 100
 #     - SYNC_RANK_TIERS      : Default all,epic,legend,mythic,honor,glory,immortal
+#     - SYNC_COMPATIBILITY   : Default false (set true untuk tarik synergy /compatibility ~134 req)
 # ============================================================================
 
 name: Daily MLBB Data Sync
@@ -34,6 +35,11 @@ on:
       dry_run:
         description: 'Dry run (validasi saja, tidak menulis ke Supabase)'
         required: true
+        default: false
+        type: boolean
+      sync_compatibility:
+        description: 'Tarik data synergy otomatis (/compatibility, ~134 request ekstra)'
+        required: false
         default: false
         type: boolean
 
@@ -72,6 +78,7 @@ jobs:
           API_FALLBACK_URL: ${{ vars.API_FALLBACK_URL }}
           MIN_HERO_COUNT: ${{ vars.MIN_HERO_COUNT }}
           SYNC_RANK_TIERS: ${{ vars.SYNC_RANK_TIERS }}
+          SYNC_COMPATIBILITY: ${{ inputs.sync_compatibility == true && 'true' || vars.SYNC_COMPATIBILITY || 'false' }}
           INPUT_SOURCE: ${{ inputs.source || 'live' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |

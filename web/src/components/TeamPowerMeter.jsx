@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { computeTeamProfile } from '../lib/scoring'
+import { AlertTriangle } from 'lucide-react'
+import { computeDraftPrediction } from '../lib/scoring'
 
 const METRICS = [
   { key: 'early', label: 'Early' },
@@ -9,23 +10,103 @@ const METRICS = [
   { key: 'sustain', label: 'Sustain' },
 ]
 
-export function TeamPowerMeter({ allyPickSlugs, enemyPickSlugs, heroes, heroTags }) {
-  const ally = useMemo(
-    () => computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags }),
-    [allyPickSlugs, heroes, heroTags]
-  )
-  const enemy = useMemo(
-    () => computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags }),
-    [enemyPickSlugs, heroes, heroTags]
+const GRADE_STYLE = {
+  S: 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]',
+  A: 'border-[#4CC38A] bg-[#4CC38A]/15 text-[#7DE0AE]',
+  B: 'border-[#4D93F6] bg-[#4D93F6]/15 text-[#9CC0F8]',
+  C: 'border-[#E05263] bg-[#E05263]/15 text-[#F08A95]',
+  '-': 'border-[#2F3644] bg-[#12151B] text-[#676E7D]',
+}
+
+const GAP_STYLE = {
+  danger: 'border-[#562A32] bg-[#241316] text-[#F4A6AF]',
+  warn: 'border-[#5B4922] bg-[#211A0E] text-[#E6C77A]',
+  info: 'border-[#2D3D56] bg-[#131B26] text-[#A2C1F0]',
+}
+
+export function TeamPowerMeter({
+  allyPickSlugs,
+  enemyPickSlugs,
+  heroes,
+  heroTags,
+  heroStats = [],
+  heroMatchups = [],
+  rankTier = 'all',
+  activePatch = null,
+}) {
+  const prediction = useMemo(
+    () =>
+      computeDraftPrediction({
+        allyPickSlugs,
+        enemyPickSlugs,
+        heroes,
+        heroTags,
+        heroStats,
+        heroMatchups,
+        rankTier,
+        activePatch,
+      }),
+    [allyPickSlugs, enemyPickSlugs, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch]
   )
 
-  if (ally.count === 0 && enemy.count === 0) return null
+  if (!prediction.ready) return null
+
+  const { allyProfile: ally, enemyProfile: enemy } = prediction
 
   return (
     <section
-      aria-label="Perbandingan Kekuatan Tim"
-      className="space-y-2.5 rounded-md border border-[#262B36] bg-[#15181E] p-3"
+      aria-label="Prediksi Draft dan Perbandingan Kekuatan Tim"
+      className="space-y-3 rounded-md border border-[#262B36] bg-[#15181E] p-3"
     >
+      {/* Estimasi Keunggulan Draft & Grade S/A/B/C */}
+      <div className="space-y-1.5 border-b border-[#232732] pb-2.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`font-display inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.blueGrade] || GRADE_STYLE['-']}`}
+              title={ally.count > 0 ? `Skor Tim Biru: ${prediction.blueScore}` : 'Belum ada pick tim'}
+            >
+              {prediction.blueGrade}
+            </span>
+            <span className="font-display text-sm font-bold text-[#4D93F6]">{prediction.bluePct}%</span>
+          </div>
+
+          <span className="text-center text-[10px] font-bold uppercase tracking-wider text-[#C4CAD4]">
+            {prediction.advantageLabel}
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <span className="font-display text-sm font-bold text-[#E05263]">{prediction.redPct}%</span>
+            <span
+              className={`font-display inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.redGrade] || GRADE_STYLE['-']}`}
+              title={enemy.count > 0 ? `Skor Tim Merah: ${prediction.redScore}` : 'Belum ada pick musuh'}
+            >
+              {prediction.redGrade}
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="flex h-2 w-full overflow-hidden rounded-sm bg-[#232732]"
+          role="img"
+          aria-label={`Estimasi draft: Tim Biru ${prediction.bluePct} persen, Musuh Merah ${prediction.redPct} persen`}
+        >
+          <div
+            className="h-full bg-[#4D93F6] transition-all duration-300"
+            style={{ width: `${prediction.bluePct}%` }}
+          />
+          <div className="h-full w-[2px] shrink-0 bg-[#0E1013]" />
+          <div
+            className="h-full bg-[#E05263] transition-all duration-300"
+            style={{ width: `${prediction.redPct}%` }}
+          />
+        </div>
+        <p className="text-center text-[10px] text-[#676E7D]">
+          Estimasi berbasis statistik WR, counter, synergy &amp; komposisi (bukan jaminan menang)
+        </p>
+      </div>
+
+      {/* Power Meter Header + Bars */}
       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
         <span className="text-[#4D93F6] tabular-nums">
           Tim · {ally.count > 0 ? `M${ally.magicPct}% / P${ally.physicalPct}%` : '-'}
@@ -42,7 +123,6 @@ export function TeamPowerMeter({ allyPickSlugs, enemyPickSlugs, heroes, heroTags
           const ev = enemy[m.key]
           return (
             <div key={m.key} className="grid grid-cols-[1fr_64px_1fr] items-center gap-2 text-[10px] tabular-nums">
-              {/* Blue bar grows right-to-left */}
               <div className="flex items-center gap-1.5">
                 <span className={`w-6 text-left font-bold ${av > ev ? 'text-[#4D93F6]' : 'text-[#9A9FA9]'}`}>
                   {av}
@@ -59,7 +139,6 @@ export function TeamPowerMeter({ allyPickSlugs, enemyPickSlugs, heroes, heroTags
                 {m.label}
               </span>
 
-              {/* Red bar grows left-to-right */}
               <div className="flex items-center gap-1.5">
                 <div className="flex h-2 flex-1 overflow-hidden rounded-sm bg-[#232732]">
                   <div
@@ -75,6 +154,55 @@ export function TeamPowerMeter({ allyPickSlugs, enemyPickSlugs, heroes, heroTags
           )
         })}
       </div>
+
+      {/* Checklist Kekurangan Komposisi Tim */}
+      {(prediction.blueGaps.length > 0 || prediction.redGaps.length > 0) && (
+        <div className="grid grid-cols-1 gap-2 border-t border-[#232732] pt-2.5 sm:grid-cols-2">
+          <div className="space-y-1">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#4D93F6]">
+              Celah Tim Kamu
+            </span>
+            {prediction.blueGaps.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {prediction.blueGaps.map((g) => (
+                  <span
+                    key={`bg-${g.text}`}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
+                  >
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    {g.text}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-[10px] text-[#4CC38A]">Komposisi seimbang</span>
+            )}
+          </div>
+
+          <div className="space-y-1 sm:text-right">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#E05263]">
+              Celah Musuh
+            </span>
+            {prediction.redGaps.length > 0 ? (
+              <div className="flex flex-wrap gap-1 sm:justify-end">
+                {prediction.redGaps.map((g) => (
+                  <span
+                    key={`rg-${g.text}`}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
+                  >
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    {g.text}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-[10px] text-[#9A9FA9]">
+                {enemy.count > 0 ? 'Komposisi rapi' : 'Menunggu pick'}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

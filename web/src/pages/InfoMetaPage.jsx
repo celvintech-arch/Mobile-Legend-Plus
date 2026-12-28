@@ -154,7 +154,52 @@ export function InfoMetaPage({
             Belum ada draft tersimpan. Tekan <strong className="text-[#ECEEF2]">Simpan</strong> di halaman Draft 5v5.
           </p>
         ) : (
-          <ul className="divide-y divide-[#232732]">
+          <>
+            {historyStats.finished > 0 && (
+              <div className="grid grid-cols-1 gap-2.5 border-b border-[#232732] bg-[#12151B] px-4 py-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#4CC38A]">
+                    Hero Andalan (W/L)
+                  </span>
+                  {historyStats.topAllies.length > 0 ? (
+                    <ul className="space-y-1 text-[11px]">
+                      {historyStats.topAllies.map((h) => (
+                        <li key={`ha-${h.slug}`} className="flex items-center justify-between gap-2 tabular-nums">
+                          <span className="truncate text-[#ECEEF2]">{heroesBySlug.get(h.slug)?.name || h.slug}</span>
+                          <span className={h.winRate >= 50 ? 'text-[#4CC38A]' : 'text-[#F08A95]'}>
+                            {h.wins}W-{h.losses}L ({h.winRate}%)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="text-[11px] text-[#676E7D]">-</span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#E05263]">
+                    Musuh Tersulit
+                  </span>
+                  {historyStats.toughestEnemies.length > 0 ? (
+                    <ul className="space-y-1 text-[11px]">
+                      {historyStats.toughestEnemies.map((h) => (
+                        <li key={`he-${h.slug}`} className="flex items-center justify-between gap-2 tabular-nums">
+                          <span className="truncate text-[#ECEEF2]">{heroesBySlug.get(h.slug)?.name || h.slug}</span>
+                          <span className={h.winRate < 50 ? 'text-[#F08A95]' : 'text-[#9A9FA9]'}>
+                            {h.wins}W-{h.losses}L ({h.winRate}%)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="text-[11px] text-[#676E7D]">-</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <ul className="divide-y divide-[#232732]">
             {draftHistory.slice(0, 12).map((entry) => {
               const allyNames = entry.allyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
               const enemyNames = entry.enemyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
@@ -204,7 +249,8 @@ export function InfoMetaPage({
                 </li>
               )
             })}
-          </ul>
+            </ul>
+          </>
         )}
       </section>
     </div>

@@ -752,3 +752,219 @@ export function computeTeamProfile({ heroSlugs = [], heroes = [], heroTags = [] 
     physicalPct,
   }
 }
+
+function scoreToGrade(score) {
+  if (score >= 68) return 'S'
+  if (score >= 56) return 'A'
+  if (score >= 44) return 'B'
+  return 'C'
+}
+
+function evaluateCompositionGaps(team, profile, tagMap, oppProfile) {
+  const gaps = []
+  const n = team.length
+  if (n === 0) return gaps
+
+  const hasAntiHealHero = team.some((h) => hasAnyTag(getHeroTags(tagMap, h.id), ['anti_heal']) > 0)
+  const hasWaveClear = team.some((h) => hasAnyTag(getHeroTags(tagMap, h.id), ['wave_clear', 'split_push']) > 0)
+
+  if (n >= 2 && profile.magicPct === 0) {
+    gaps.push({ tone: 'warn', text: 'Kurang Magic Dmg' })
+  } else if (n >= 2 && profile.physicalPct === 0) {
+    gaps.push({ tone: 'warn', text: 'Kurang Physical Dmg' })
+  }
+  if (n >= 3 && profile.frontline < 30) {
+    gaps.push({ tone: 'warn', text: 'Tanpa Frontliner' })
+  }
+  if (n >= 3 && profile.cc < 30) {
+    gaps.push({ tone: 'warn', text: 'Minim Hard CC' })
+  }
+  if (n >= 4 && !hasWaveClear) {
+    gaps.push({ tone: 'info', text: 'Wave Clear tipis' })
+  }
+  if (oppProfile && oppProfile.count >= 2 && oppProfile.sustain >= 48 && !hasAntiHealHero) {
+    gaps.push({ tone: 'danger', text: 'Musuh Berat Regen' })
+  }
+
+  return gaps.slice(0, 4)
+}
+
+function evaluateSideScore({
+  team,
+  opponents,
+  profile,
+  tagMap,
+  matchupIndex,
+  statMap,
+  activePatch,
+}) {
+  if (team.length === 0) {
+    return { total: 0, meta: 50, counter: 50, synergy: 50, balance: 50 }
+  }
+
+  let metaSum = 0
+  let counterSum = 0
+  let synergySum = 0
+
+  for (const hero of team) {
+    const stat = statMap.get(hero.id) || null
+    const m = computeMetaScore(stat)
+    metaSum += m.score
+
+    if (opponents.length > 0) {
+      const c = computeCounterScore(hero, opponents, tagMap, matchupIndex)
+      counterSum += c.score
+    } else {
+      counterSum += 50
+    }
+
+    const allies = team.filter((a) => a.id !== hero.id)
+    if (allies.length > 0) {
+      const y = computeSynergyScore(hero, allies, tagMap, matchupIndex)
+      synergySum += y.score
+    } else {
+      synergySum += 50
+    }
+  }
+
+  const n = team.length
+  const metaAvg = metaSum / n
+  const counterAvg = counterSum / n
+  const synergyAvg = synergySum / n
+
+  // Skor balance komposisi tim (skala 0..100)
+  let balance = 50
+  if (n >= 2) {
+    if (profile.magicPct >= 20 && profile.physicalPct >= 20) balance += 16
+    else balance -= 12
+  }
+  if (profile.frontline >= 35) balance += 12
+  else if (n >= 3) balance -= 10
+
+  if (profile.cc >= 35) balance += 10
+  else if (n >= 3) balance -= 8
+
+  if (profile.sustain >= 30) balance += 6
+  if (profile.early >= 35 && profile.late >= 35) balance += 6
+  balance = clamp(balance, 10, 100)
+
+  const total =
+    opponents.length > 0
+      ? 0.34 * metaAvg + 0.32 * counterAvg + 0.16 * synergyAvg + 0.18 * balance
+      : 0.48 * metaAvg + 0.24 * synergyAvg + 0.28 * balance
+
+  return {
+    total: Number(total.toFixed(1)),
+    meta: Math.round(metaAvg),
+    counter: Math.round(counterAvg),
+    synergy: Math.round(synergyAvg),
+    balance: Math.round(balance),
+  }
+}
+
+/**
+ * Prediksi keunggulan draft (Tim Biru vs Musuh Merah), Draft Grade (S/A/B/C),
+ * dan daftar kekurangan komposisi masing-masing tim.
+ */
+export function computeDraftPrediction({
+  allyPickSlugs = [],
+  enemyPickSlugs = [],
+  heroes = [],
+  heroTags = [],
+  heroStats = [],
+  heroMatchups = [],
+  rankTier = 'all',
+  activePatch = null,
+}) {
+  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const allyTeam = (allyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
+  const enemyTeam = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
+
+  const allyProfile = computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags })
+  const enemyProfile = computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags })
+
+  if (allyTeam.length === 0 && enemyTeam.length === 0) {
+    return {
+      ready: false,
+      bluePct: 50,
+      redPct: 50,
+      blueScore: 0,
+      redScore: 0,
+      blueGrade: '-',
+      redGrade: '-',
+      advantageLabel: 'Belum ada pick',
+      blueGaps: [],
+      redGaps: [],
+      allyProfile,
+      enemyProfile,
+      blueBreakdown: null,
+      redBreakdown: null,
+    }
+  }
+
+  const tagMap = buildTagMap(heroTags)
+  const activeWindow = activePatch?.active_window || null
+  const statMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const matchupIndex = buildMatchupIndex(heroMatchups)
+
+  const blueBreakdown = evaluateSideScore({
+    team: allyTeam,
+    opponents: enemyTeam,
+    profile: allyProfile,
+    tagMap,
+    matchupIndex,
+    statMap,
+    activePatch,
+  })
+  const redBreakdown = evaluateSideScore({
+    team: enemyTeam,
+    opponents: allyTeam,
+    profile: enemyProfile,
+    tagMap,
+    matchupIndex,
+    statMap,
+    activePatch,
+  })
+
+  // Sigmoid ringan agar selisih poin terkonversi alami menjadi estimasi %
+  let bluePct = 50
+  if (allyTeam.length > 0 && enemyTeam.length > 0) {
+    const diff = blueBreakdown.total - redBreakdown.total
+    const logistic = 1 / (1 + Math.exp(-diff / 6.5))
+    bluePct = Math.round(clamp(logistic * 100, 18, 82))
+  } else if (allyTeam.length > 0) {
+    bluePct = Math.round(clamp(50 + (blueBreakdown.total - 50) * 0.45, 35, 70))
+  } else {
+    bluePct = Math.round(clamp(50 - (redBreakdown.total - 50) * 0.45, 30, 65))
+  }
+  const redPct = 100 - bluePct
+
+  const delta = bluePct - redPct
+  let advantageLabel = 'Seimbang'
+  if (allyTeam.length > 0 && enemyTeam.length > 0) {
+    if (delta >= 12) advantageLabel = 'Tim Biru Unggul Jauh'
+    else if (delta >= 4) advantageLabel = 'Tim Biru Sedikit Unggul'
+    else if (delta <= -12) advantageLabel = 'Musuh Merah Unggul Jauh'
+    else if (delta <= -4) advantageLabel = 'Musuh Merah Sedikit Unggul'
+  } else {
+    advantageLabel = 'Menunggu lawan'
+  }
+
+  return {
+    ready: allyTeam.length > 0 || enemyTeam.length > 0,
+    bothPicked: allyTeam.length > 0 && enemyTeam.length > 0,
+    bluePct,
+    redPct,
+    blueScore: blueBreakdown.total,
+    redScore: redBreakdown.total,
+    blueGrade: allyTeam.length > 0 ? scoreToGrade(blueBreakdown.total) : '-',
+    redGrade: enemyTeam.length > 0 ? scoreToGrade(redBreakdown.total) : '-',
+    advantageLabel,
+    blueGaps: evaluateCompositionGaps(allyTeam, allyProfile, tagMap, enemyProfile),
+    redGaps: evaluateCompositionGaps(enemyTeam, enemyProfile, tagMap, allyProfile),
+    allyProfile,
+    enemyProfile,
+    blueBreakdown,
+    redBreakdown,
+  }
+}
