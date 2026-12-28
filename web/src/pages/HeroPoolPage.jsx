@@ -1,35 +1,67 @@
 import { useMemo, useRef, useState } from 'react'
-import { Download, Search, Trash2, Upload, X } from 'lucide-react'
-import { STANDARD_LANES } from '../lib/dataCache'
+import {
+  Crosshair,
+  Download,
+  HeartHandshake,
+  Search,
+  Shield,
+  Sparkles,
+  Swords,
+  Trash2,
+  Upload,
+  X,
+  Zap,
+} from 'lucide-react'
+import { STANDARD_ROLES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
 import { HeroPortraitTile } from '../components/HeroPortraitTile'
-import { LaneIcon } from '../components/LaneIcon'
 
-export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, onClearPool }) {
-  const [activeLane, setActiveLane] = useState(STANDARD_LANES[0])
+const ROLE_META = {
+  Tank: { icon: Shield, color: 'text-[#9CC0F8]' },
+  Fighter: { icon: Swords, color: 'text-[#E6C27A]' },
+  Assassin: { icon: Zap, color: 'text-[#EC97A2]' },
+  Mage: { icon: Sparkles, color: 'text-[#C6B3F2]' },
+  Marksman: { icon: Crosshair, color: 'text-[#8CD5B2]' },
+  Support: { icon: HeartHandshake, color: 'text-[#8FD0DC]' },
+}
+
+export function HeroPoolPage({ heroes, heroPool, heroPoolSlugs, onToggleHero, onReplacePool, onClearPool }) {
+  const [activeRole, setActiveRole] = useState(STANDARD_ROLES[0])
   const [query, setQuery] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
   const [feedback, setFeedback] = useState(null)
   const fileInputRef = useRef(null)
 
-  const selectedInLane = useMemo(
-    () => new Set(heroPool[activeLane] || []),
-    [heroPool, activeLane]
-  )
+  const totalUnique = heroPoolSlugs.size
 
-  const totalUnique = useMemo(() => {
-    const s = new Set()
-    for (const lane of STANDARD_LANES) {
-      for (const slug of heroPool[lane] || []) s.add(slug)
+  const roleCounts = useMemo(() => {
+    const map = {}
+    for (const role of STANDARD_ROLES) {
+      map[role] = { total: 0, selected: 0 }
     }
-    return s.size
-  }, [heroPool])
+    for (const hero of heroes) {
+      const roles = Array.isArray(hero.roles) ? hero.roles : []
+      const isSelected = heroPoolSlugs.has(hero.slug)
+      for (const role of STANDARD_ROLES) {
+        if (roles.some((r) => r.toLowerCase() === role.toLowerCase())) {
+          map[role].total += 1
+          if (isSelected) map[role].selected += 1
+        }
+      }
+    }
+    return map
+  }, [heroes, heroPoolSlugs])
+
+  const selectedInRoleCount = roleCounts[activeRole]?.selected || 0
 
   const filteredHeroes = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const target = activeRole.toLowerCase()
     return heroes
       .filter((hero) => {
-        if (onlySelected && !selectedInLane.has(hero.slug)) return false
+        const roles = Array.isArray(hero.roles) ? hero.roles : []
+        if (!roles.some((r) => r.toLowerCase() === target)) return false
+        if (onlySelected && !heroPoolSlugs.has(hero.slug)) return false
         if (!q) return true
         return (
           hero.name.toLowerCase().includes(q) ||
@@ -38,15 +70,12 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
         )
       })
       .sort((a, b) => {
-        const aIsLane = a.lanes?.some((l) => l.toLowerCase() === activeLane.toLowerCase()) ? 0 : 1
-        const bIsLane = b.lanes?.some((l) => l.toLowerCase() === activeLane.toLowerCase()) ? 0 : 1
-        if (aIsLane !== bIsLane) return aIsLane - bIsLane
-        const aSel = selectedInLane.has(a.slug) ? 0 : 1
-        const bSel = selectedInLane.has(b.slug) ? 0 : 1
+        const aSel = heroPoolSlugs.has(a.slug) ? 0 : 1
+        const bSel = heroPoolSlugs.has(b.slug) ? 0 : 1
         if (aSel !== bSel) return aSel - bSel
         return a.name.localeCompare(b.name)
       })
-  }, [heroes, activeLane, query, onlySelected, selectedInLane])
+  }, [heroes, activeRole, query, onlySelected, heroPoolSlugs])
 
   function handleExport() {
     exportHeroPoolJson(heroPool)
@@ -77,7 +106,7 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
               Hero Pool Pribadi
             </h1>
             <p className="text-xs text-[#9A9FA9]">
-              Ketuk portrait untuk menandai hero andalan (<strong className="tabular-nums text-[#E2B455]">{totalUnique}</strong> hero tersimpan lokal).
+              Pilih berdasarkan role — ketuk portrait untuk menandai hero andalan (<strong className="tabular-nums text-[#E2B455]">{totalUnique}</strong> hero tersimpan lokal).
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -143,26 +172,31 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih lane hero pool">
-            {STANDARD_LANES.map((lane) => {
-              const count = (heroPool[lane] || []).length
-              const isActive = lane === activeLane
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih role hero pool">
+            {STANDARD_ROLES.map((role) => {
+              const { selected, total } = roleCounts[role] || { selected: 0, total: 0 }
+              const isActive = role === activeRole
+              const meta = ROLE_META[role]
+              const Icon = meta.icon
               return (
                 <button
-                  key={lane}
+                  key={role}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setActiveLane(lane)}
+                  onClick={() => setActiveRole(role)}
                   className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-3 text-xs font-semibold ${
                     isActive
                       ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
                       : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
                   }`}
                 >
-                  <LaneIcon lane={lane} className="h-3.5 w-3.5" />
-                  <span>{lane.replace(' Lane', '')}</span>
-                  <span className="font-display text-xs tabular-nums text-[#E2B455]">{count}</span>
+                  <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                  <span>{role}</span>
+                  <span className="font-display text-xs tabular-nums">
+                    <span className={selected > 0 ? 'text-[#E2B455]' : 'text-[#676E7D]'}>{selected}</span>
+                    <span className="text-[#565D6C]">/{total}</span>
+                  </span>
                 </button>
               )
             })}
@@ -174,8 +208,8 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Cari hero (${activeLane.replace(' Lane', '')})...`}
-              aria-label={`Cari hero untuk ${activeLane}`}
+              placeholder={`Cari hero ${activeRole}...`}
+              aria-label={`Cari hero ${activeRole}`}
               className="min-h-10 w-full rounded border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
             />
           </div>
@@ -190,7 +224,7 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
                 : 'border-[#2F3644] bg-[#15181E] text-[#9A9FA9]'
             }`}
           >
-            Terpilih ({selectedInLane.size})
+            Terpilih ({selectedInRoleCount})
           </button>
         </div>
       </div>
@@ -198,17 +232,17 @@ export function HeroPoolPage({ heroes, heroPool, onToggleHero, onReplacePool, on
       {/* Portrait Grid */}
       {filteredHeroes.length === 0 ? (
         <p className="rounded-md border border-[#262B36] bg-[#15181E] px-4 py-12 text-center text-xs text-[#9A9FA9]">
-          {onlySelected ? `Belum ada hero dicentang untuk ${activeLane}.` : 'Hero tidak ditemukan.'}
+          {onlySelected ? `Belum ada hero ${activeRole} ditandai.` : `Hero ${activeRole} tidak ditemukan.`}
         </p>
       ) : (
         <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-10">
           {filteredHeroes.map((hero) => (
             <HeroPortraitTile
-              key={`${activeLane}-${hero.slug}`}
+              key={`${activeRole}-${hero.slug}`}
               hero={hero}
-              selected={selectedInLane.has(hero.slug)}
+              selected={heroPoolSlugs.has(hero.slug)}
               showCheck
-              onClick={() => onToggleHero(activeLane, hero.slug)}
+              onClick={() => onToggleHero(hero, activeRole)}
             />
           ))}
         </div>

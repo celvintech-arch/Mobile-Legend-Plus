@@ -25,6 +25,15 @@ export const STANDARD_LANES = [
   'Roam',
 ]
 
+export const STANDARD_ROLES = [
+  'Tank',
+  'Fighter',
+  'Assassin',
+  'Mage',
+  'Marksman',
+  'Support',
+]
+
 export function readLocalCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY)

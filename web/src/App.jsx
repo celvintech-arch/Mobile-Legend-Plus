@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
-import { loadMetaBundle, readLocalCache } from './lib/dataCache'
+import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
 import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
@@ -226,12 +226,41 @@ export default function App() {
     setDraftHistory((prev) => prev.filter((e) => e.id !== id))
   }
 
-  function handleTogglePoolHero(lane, slug) {
+  const ROLE_DEFAULT_LANE = {
+    Tank: 'Roam',
+    Fighter: 'EXP Lane',
+    Assassin: 'Jungle',
+    Mage: 'Mid Lane',
+    Marksman: 'Gold Lane',
+    Support: 'Roam',
+  }
+
+  function handleTogglePoolHero(hero, activeRole) {
+    const slug = hero?.slug
+    if (!slug) return
     setHeroPool((prev) => {
-      const current = new Set(prev[lane] || [])
-      if (current.has(slug)) current.delete(slug)
-      else current.add(slug)
-      return { ...prev, [lane]: [...current] }
+      const existsAnywhere = STANDARD_LANES.some((lane) => (prev[lane] || []).includes(slug))
+      if (existsAnywhere) {
+        const next = { ...prev }
+        for (const lane of STANDARD_LANES) {
+          if ((next[lane] || []).includes(slug)) {
+            next[lane] = next[lane].filter((s) => s !== slug)
+          }
+        }
+        return next
+      }
+
+      const heroLanes = Array.isArray(hero.lanes) ? hero.lanes : []
+      const targetLane =
+        heroLanes.find((l) => STANDARD_LANES.includes(l)) ||
+        ROLE_DEFAULT_LANE[activeRole] ||
+        ROLE_DEFAULT_LANE[hero.roles?.[0]] ||
+        'EXP Lane'
+
+      return {
+        ...prev,
+        [targetLane]: [...new Set([...(prev[targetLane] || []), slug])],
+      }
     })
   }
 
@@ -353,6 +382,7 @@ export default function App() {
               <HeroPoolPage
                 heroes={heroes}
                 heroPool={heroPool}
+                heroPoolSlugs={heroPoolSlugs}
                 onToggleHero={handleTogglePoolHero}
                 onReplacePool={setHeroPool}
                 onClearPool={() => setHeroPool(createEmptyPool())}
