@@ -72,7 +72,7 @@ export function TeamPowerMeter({
             <span
               key={`bg-${prediction.blueGrade}`}
               className={`font-display anim-grade-pop inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.blueGrade] || GRADE_STYLE['-']}`}
-              title={ally.count > 0 ? `Skor Tim Biru: ${prediction.blueScore}` : 'Belum ada pick tim'}
+              title={ally.count > 0 ? `Skor Tim: ${prediction.blueScore}` : 'Belum ada pick tim'}
             >
               {prediction.blueGrade}
             </span>
@@ -88,7 +88,7 @@ export function TeamPowerMeter({
             <span
               key={`rg-${prediction.redGrade}`}
               className={`font-display anim-grade-pop inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.redGrade] || GRADE_STYLE['-']}`}
-              title={enemy.count > 0 ? `Skor Tim Merah: ${prediction.redScore}` : 'Belum ada pick musuh'}
+              title={enemy.count > 0 ? `Skor Musuh: ${prediction.redScore}` : 'Belum ada pick musuh'}
             >
               {prediction.redGrade}
             </span>
@@ -98,7 +98,7 @@ export function TeamPowerMeter({
         <div
           className="flex h-2 w-full overflow-hidden rounded-sm bg-[#232732]"
           role="img"
-          aria-label={`Estimasi draft: Tim Biru ${prediction.bluePct} persen, Musuh Merah ${prediction.redPct} persen`}
+          aria-label={`Estimasi draft: Tim ${prediction.bluePct} persen, Musuh ${prediction.redPct} persen`}
         >
           <div
             className="meter-bar h-full bg-[#4D93F6]"

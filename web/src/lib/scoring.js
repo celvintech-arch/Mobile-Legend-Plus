@@ -1070,10 +1070,10 @@ export function computeDraftPrediction({
   const delta = bluePct - redPct
   let advantageLabel = 'Seimbang'
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    if (delta >= 12) advantageLabel = 'Tim Biru Unggul Jauh'
-    else if (delta >= 4) advantageLabel = 'Tim Biru Sedikit Unggul'
-    else if (delta <= -12) advantageLabel = 'Musuh Merah Unggul Jauh'
-    else if (delta <= -4) advantageLabel = 'Musuh Merah Sedikit Unggul'
+    if (delta >= 12) advantageLabel = 'Tim Unggul Jauh'
+    else if (delta >= 4) advantageLabel = 'Tim Sedikit Unggul'
+    else if (delta <= -12) advantageLabel = 'Musuh Unggul Jauh'
+    else if (delta <= -4) advantageLabel = 'Musuh Sedikit Unggul'
   } else {
     advantageLabel = 'Menunggu lawan'
   }

@@ -418,7 +418,7 @@ export function DraftPage({
         <aside aria-label="Pick Tim (Blue Side)" className="hidden lg:flex lg:flex-col lg:gap-2">
           <div className="flex items-center justify-between border-b-2 border-[#4D93F6] pb-1">
             <h1 className="font-display text-lg font-bold uppercase tracking-wider text-white">
-              Blue · Tim
+              Tim
             </h1>
             <span className="font-display text-base font-bold text-[#4D93F6] tabular-nums">
               {filledCounts.allyPicks}/5
@@ -496,7 +496,7 @@ export function DraftPage({
               {filledCounts.enemyPicks}/5
             </span>
             <span className="font-display text-lg font-bold uppercase tracking-wider text-white">
-              Musuh · Red
+              Musuh
             </span>
           </div>
           <div className={`grid ${banGridClass} gap-1`}>
