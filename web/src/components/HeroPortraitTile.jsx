@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Star } from 'lucide-react'
 import { LaneIcon } from './LaneIcon'
+import { computeTierLabel } from './TierBadge'
 
 const ROLE_BG = {
   tank: 'from-[#1D314F] to-[#111926]',
@@ -23,6 +24,7 @@ export function HeroPortraitTile({
   disabled = false,
   inPool = false,
   showCheck = false,
+  tierStat = undefined,
   onClick,
 }) {
   const [imgFailed, setImgFailed] = useState(false)
@@ -69,14 +71,28 @@ export function HeroPortraitTile({
         </div>
       )}
 
-      {/* Top micro lane icon */}
-      {primaryLane && (
-        <span
-          className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/65 text-[#D8DCE3]"
-          title={primaryLane}
-        >
-          <LaneIcon lane={primaryLane} className="h-3 w-3" />
-        </span>
+      {/* Top-left tier badge (picker) or micro lane icon */}
+      {tierStat !== undefined ? (
+        (() => {
+          const { tier, style } = computeTierLabel(tierStat)
+          return (
+            <span
+              className={`font-display absolute left-1 top-1 inline-flex h-4.5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-bold leading-none shadow ${style}`}
+              title={`Tier ${tier}`}
+            >
+              {tier}
+            </span>
+          )
+        })()
+      ) : (
+        primaryLane && (
+          <span
+            className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/65 text-[#D8DCE3]"
+            title={primaryLane}
+          >
+            <LaneIcon lane={primaryLane} className="h-3 w-3" />
+          </span>
+        )
       )}
 
       {/* Top-right pool star or check */}

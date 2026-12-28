@@ -595,6 +595,7 @@ export default function App() {
         slotLabel={pickerTarget?.label || ''}
         slotTone={pickerTarget?.tone || 'ally'}
         heroes={heroes}
+        statsByHeroId={statsByHeroId}
         usedSlugs={usedSlugs}
         heroPoolSlugs={heroPoolSlugs}
         currentHeroSlug={currentPickerSlug}

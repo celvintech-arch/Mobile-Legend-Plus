@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { ArrowUpDown, Search, Star } from 'lucide-react'
-import { ACTIVE_RANK_TIERS, STANDARD_LANES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { ACTIVE_RANK_TIERS, STANDARD_ROLES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
-import { TierBadge } from '../components/TierBadge'
+import { ROLE_META } from '../components/RoleMeta'
+import { computeTierPower, TierBadge } from '../components/TierBadge'
 
 const SORT_OPTIONS = [
+  { id: 'tier', label: 'Tier (S+ → C)' },
   { id: 'win_rate', label: 'Win Rate' },
   { id: 'ban_rate', label: 'Ban Rate' },
   { id: 'pick_rate', label: 'Pick Rate' },
@@ -20,17 +22,17 @@ export function TierListPage({
   onRankTierChange,
   onSelectHeroDetail,
 }) {
-  const [laneFilter, setLaneFilter] = useState('ALL')
-  const [sortBy, setSortBy] = useState('win_rate')
+  const [roleFilter, setRoleFilter] = useState('ALL')
+  const [sortBy, setSortBy] = useState('tier')
   const [query, setQuery] = useState('')
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return heroes
       .filter((hero) => {
-        if (laneFilter !== 'ALL') {
-          const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
-          if (!lanes.some((l) => l.toLowerCase() === laneFilter.toLowerCase())) return false
+        if (roleFilter !== 'ALL') {
+          const roles = Array.isArray(hero.roles) ? hero.roles : []
+          if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
         }
         if (!q) return true
         return (
@@ -41,6 +43,7 @@ export function TierListPage({
       })
       .map((hero) => {
         const stat = statsByHeroId.get(hero.id) || null
+        const tierPower = computeTierPower(stat)
         const wr = stat?.win_rate != null ? Number(stat.win_rate) : -1
         const pr = stat?.pick_rate != null ? Number(stat.pick_rate) : -1
         const br = stat?.ban_rate != null ? Number(stat.ban_rate) : -1
@@ -49,21 +52,23 @@ export function TierListPage({
           (trendBan >= 2 && trendBan > -900) ||
           (wr >= 53 && pr >= 0.3 && pr < 2.2)
 
-        return { hero, stat, wr, pr, br, trendBan, isHiddenOp }
+        return { hero, stat, tierPower, wr, pr, br, trendBan, isHiddenOp }
       })
       .sort((a, b) => {
         const field =
-          sortBy === 'ban_rate'
-            ? 'br'
-            : sortBy === 'pick_rate'
-              ? 'pr'
-              : sortBy === 'trend_delta_ban'
-                ? 'trendBan'
-                : 'wr'
+          sortBy === 'tier'
+            ? 'tierPower'
+            : sortBy === 'ban_rate'
+              ? 'br'
+              : sortBy === 'pick_rate'
+                ? 'pr'
+                : sortBy === 'trend_delta_ban'
+                  ? 'trendBan'
+                  : 'wr'
         if (b[field] !== a[field]) return b[field] - a[field]
         return a.hero.name.localeCompare(b.hero.name)
       })
-  }, [heroes, statsByHeroId, laneFilter, sortBy, query])
+  }, [heroes, statsByHeroId, roleFilter, sortBy, query])
 
   return (
     <div className="anim-tab space-y-3">
@@ -93,24 +98,26 @@ export function TierListPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 overflow-x-auto">
-            {['ALL', ...STANDARD_LANES].map((lane) => {
-              const active = laneFilter === lane
+          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role tier list">
+            {['ALL', ...STANDARD_ROLES].map((role) => {
+              const active = roleFilter === role
+              const meta = ROLE_META[role] || ROLE_META.ALL
+              const Icon = meta.icon
               return (
                 <button
-                  key={lane}
+                  key={role}
                   type="button"
-                  onClick={() => setLaneFilter(lane)}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setRoleFilter(role)}
                   className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
                     active
                       ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
                       : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
                   }`}
                 >
-                  <LaneIcon lane={lane} className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
-                    {lane === 'ALL' ? 'Semua' : lane.replace(' Lane', '')}
-                  </span>
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                  <span>{role === 'ALL' ? 'Semua' : role}</span>
                 </button>
               )
             })}

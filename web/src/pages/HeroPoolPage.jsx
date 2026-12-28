@@ -1,29 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import {
-  Crosshair,
-  Download,
-  HeartHandshake,
-  Search,
-  Shield,
-  Sparkles,
-  Swords,
-  Trash2,
-  Upload,
-  X,
-  Zap,
-} from 'lucide-react'
+import { Download, Search, Trash2, Upload, X } from 'lucide-react'
 import { STANDARD_ROLES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
 import { HeroPortraitTile } from '../components/HeroPortraitTile'
-
-const ROLE_META = {
-  Tank: { icon: Shield, color: 'text-[#9CC0F8]' },
-  Fighter: { icon: Swords, color: 'text-[#E6C27A]' },
-  Assassin: { icon: Zap, color: 'text-[#EC97A2]' },
-  Mage: { icon: Sparkles, color: 'text-[#C6B3F2]' },
-  Marksman: { icon: Crosshair, color: 'text-[#8CD5B2]' },
-  Support: { icon: HeartHandshake, color: 'text-[#8FD0DC]' },
-}
+import { ROLE_META } from '../components/RoleMeta'
 
 export function HeroPoolPage({ heroes, heroPool, heroPoolSlugs, onToggleHero, onReplacePool, onClearPool }) {
   const [activeRole, setActiveRole] = useState(STANDARD_ROLES[0])

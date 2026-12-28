@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { STANDARD_LANES } from '../lib/dataCache'
+import { STANDARD_ROLES } from '../lib/dataCache'
 import { HeroPortraitTile } from './HeroPortraitTile'
-import { LaneIcon } from './LaneIcon'
+import { ROLE_META } from './RoleMeta'
+import { computeTierPower } from './TierBadge'
 
 export function HeroPickerModal({
   isOpen,
   slotLabel,
   slotTone = 'ally',
   heroes,
+  statsByHeroId = null,
   usedSlugs,
   heroPoolSlugs,
   currentHeroSlug,
@@ -17,14 +19,14 @@ export function HeroPickerModal({
   onClose,
 }) {
   const [query, setQuery] = useState('')
-  const [laneFilter, setLaneFilter] = useState('ALL')
+  const [roleFilter, setRoleFilter] = useState('ALL')
   const [damageFilter, setDamageFilter] = useState('ALL')
   const searchInputRef = useRef(null)
 
   useEffect(() => {
     if (isOpen) {
       setQuery('')
-      setLaneFilter('ALL')
+      setRoleFilter('ALL')
       setDamageFilter('ALL')
       const timer = setTimeout(() => searchInputRef.current?.focus(), 40)
       return () => clearTimeout(timer)
@@ -44,9 +46,9 @@ export function HeroPickerModal({
     const q = query.trim().toLowerCase()
     return heroes
       .filter((hero) => {
-        if (laneFilter !== 'ALL') {
-          const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
-          if (!lanes.some((l) => l.toLowerCase() === laneFilter.toLowerCase())) return false
+        if (roleFilter !== 'ALL') {
+          const roles = Array.isArray(hero.roles) ? hero.roles : []
+          if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
         }
         if (damageFilter !== 'ALL') {
           const dt = (hero.damage_type || '').toLowerCase()
@@ -64,12 +66,15 @@ export function HeroPickerModal({
         )
       })
       .sort((a, b) => {
+        const aPower = computeTierPower(statsByHeroId?.get(a.id) || null)
+        const bPower = computeTierPower(statsByHeroId?.get(b.id) || null)
+        if (bPower !== aPower) return bPower - aPower
         const aInPool = heroPoolSlugs.has(a.slug) ? 0 : 1
         const bInPool = heroPoolSlugs.has(b.slug) ? 0 : 1
         if (aInPool !== bInPool) return aInPool - bInPool
         return a.name.localeCompare(b.name)
       })
-  }, [heroes, query, laneFilter, damageFilter, heroPoolSlugs])
+  }, [heroes, statsByHeroId, query, roleFilter, damageFilter, heroPoolSlugs])
 
   if (!isOpen) return null
 
@@ -138,25 +143,27 @@ export function HeroPickerModal({
             )}
           </div>
 
-          <div className="flex gap-1 overflow-x-auto">
-            {['ALL', ...STANDARD_LANES].map((lane) => {
-              const active = laneFilter === lane
+          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role hero">
+            {['ALL', ...STANDARD_ROLES].map((role) => {
+              const active = roleFilter === role
+              const meta = ROLE_META[role] || ROLE_META.ALL
+              const Icon = meta.icon
               return (
                 <button
-                  key={lane}
+                  key={role}
                   type="button"
-                  title={lane === 'ALL' ? 'Semua Lane' : lane}
-                  onClick={() => setLaneFilter(lane)}
+                  role="tab"
+                  aria-selected={active}
+                  title={role === 'ALL' ? 'Semua Role' : role}
+                  onClick={() => setRoleFilter(role)}
                   className={`press-tactile inline-flex h-10 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
                     active
                       ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
                       : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
                   }`}
                 >
-                  <LaneIcon lane={lane} className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
-                    {lane === 'ALL' ? 'All' : lane.replace(' Lane', '')}
-                  </span>
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                  <span>{role === 'ALL' ? 'All' : role}</span>
                 </button>
               )
             })}
@@ -202,7 +209,7 @@ export function HeroPickerModal({
                 type="button"
                 onClick={() => {
                   setQuery('')
-                  setLaneFilter('ALL')
+                  setRoleFilter('ALL')
                   setDamageFilter('ALL')
                 }}
                 className="press-tactile min-h-10 rounded border border-[#2F3644] bg-[#1D212A] px-4 text-xs font-semibold text-[#ECEEF2]"
@@ -222,6 +229,7 @@ export function HeroPickerModal({
                     selected={isCurrent}
                     disabled={isDisabled}
                     inPool={heroPoolSlugs.has(hero.slug)}
+                    tierStat={statsByHeroId ? statsByHeroId.get(hero.id) || null : undefined}
                     onClick={() => onSelect(hero.slug)}
                   />
                 )
