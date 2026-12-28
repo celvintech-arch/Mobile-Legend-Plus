@@ -164,13 +164,11 @@ export function RecommendationPanel({
           })}
         </div>
 
-        <span
-          className={`font-display hidden text-xs font-bold uppercase tracking-widest sm:inline ${
-            isDraftComplete ? 'text-[#4CC38A]' : 'text-[#E2B455]'
-          }`}
-        >
-          {isDraftComplete ? 'Siap Tanding' : pickResult.phaseLabel}
-        </span>
+        {isDraftComplete && (
+          <span className="font-display hidden text-xs font-bold uppercase tracking-widest text-[#4CC38A] sm:inline">
+            Siap Tanding
+          </span>
+        )}
       </div>
 
       {/* Sub-tab: Rekomendasi Pick */}
