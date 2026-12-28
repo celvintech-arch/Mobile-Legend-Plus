@@ -371,7 +371,6 @@ function computeBalanceScore(hero, allies, tagMap, targetLane) {
   // Bonus fleksibilitas untuk First Pick
   if (allies.length === 0 && ((hero.lanes || []).length >= 2 || hasAnyTag(heroTags, ['flex']) > 0)) {
     score += 8
-    reasons.push({ priority: 52, text: 'Fleksibel lintas lane' })
   }
 
   return { score: clamp(score), reasons }
@@ -410,8 +409,6 @@ function computeMetaScore(stat) {
   const isTrendingUp = trendBan >= 2 || trendPick >= 0.35
   if (isTrendingUp) {
     reasons.push({ priority: 66, text: 'Tren meta sedang naik' })
-  } else if (wr >= 53 && !isLowSample) {
-    reasons.push({ priority: 58, text: `Win rate tinggi (${wr.toFixed(1)}%)` })
   } else if (br >= 30) {
     reasons.push({ priority: 56, text: `Prioritas meta (Ban ${br.toFixed(0)}%)` })
   }
@@ -528,13 +525,6 @@ export function getDraftRecommendations({
       ...comfort.reasons,
     ]
     const reasons = dedupReasons(allReasons, 3)
-    if (reasons.length === 0) {
-      reasons.push(
-        stat?.win_rate != null
-          ? `WR ${Number(stat.win_rate).toFixed(1)}% di tier ${rankTier}`
-          : 'Opsi fleksibel'
-      )
-    }
 
     const badges = []
     if (counter.score >= 64) badges.push('Strong Counter')

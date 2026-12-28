@@ -302,14 +302,14 @@ export function RecommendationPanel({
                           </div>
                         )}
                       </div>
-                    ) : (
+                    ) : rec.reasons.length > 0 ? (
                       <p className="truncate text-[11px] text-[#9A9FA9]">{rec.reasons.join(' · ')}</p>
-                    )}
+                    ) : null}
 
                     {/* Compact Score Bar */}
                     <div className="h-1 w-full max-w-[180px] overflow-hidden rounded-full bg-[#242934]">
                       <div
-                        className={`h-full transition-all ${idx === 0 ? 'bg-[#E2B455]' : 'bg-[#4D93F6]'}`}
+                        className={`meter-bar h-full ${idx === 0 ? 'bg-[#E2B455]' : 'bg-[#4D93F6]'}`}
                         style={{ width: `${barWidth}%` }}
                       />
                     </div>
