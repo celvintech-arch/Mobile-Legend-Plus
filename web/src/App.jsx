@@ -384,8 +384,11 @@ export default function App() {
       }
 
       const heroLanes = Array.isArray(hero.lanes) ? hero.lanes : []
+      const matchedLane = heroLanes
+        .map((l) => STANDARD_LANES.find((std) => std.toLowerCase() === String(l).trim().toLowerCase()))
+        .find(Boolean)
       const targetLane =
-        heroLanes.find((l) => STANDARD_LANES.includes(l)) ||
+        matchedLane ||
         ROLE_DEFAULT_LANE[activeRole] ||
         ROLE_DEFAULT_LANE[hero.roles?.[0]] ||
         'EXP Lane'
