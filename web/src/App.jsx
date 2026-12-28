@@ -353,26 +353,39 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-[#0E1013] text-[#ECEEF2]">
-      {/* Solid Tactical Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#262B36] bg-[#111318]">
-        <div className="mx-auto flex h-12 w-full max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5 lg:px-6">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[#E2B455]/60 bg-[#1C1810] text-[#E2B455]">
-              <Shield className="h-4 w-4" aria-hidden="true" />
+      {/* Esports Broadcast Top Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#101319]/92 backdrop-blur-md">
+        <div
+          aria-hidden="true"
+          className="h-[2px] w-full bg-gradient-to-r from-[#4D93F6]/65 via-[#E2B455]/85 to-[#E05263]/65"
+        />
+        <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5 lg:px-6">
+          {/* Brand Logo */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('draft')}
+            className="press-tactile flex min-w-0 items-center gap-2.5 text-left focus:outline-none"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#2B2212] to-[#14110B] text-[#E2B455] ring-1 ring-[#E2B455]/50 shadow-sm">
+              <Shield className="h-4.5 w-4.5" aria-hidden="true" />
             </span>
-            <span className="font-display truncate text-base font-bold uppercase tracking-wider text-white">
-              Mobile Legends Plus
-            </span>
-            {meta?.patch?.id && (
-              <span className="hidden text-[11px] font-medium text-[#9A9FA9] tabular-nums sm:inline">
-                v{meta.patch.id} · {meta.patch.active_window}
+            <span className="min-w-0">
+              <span className="font-display block truncate text-[17px] font-bold uppercase leading-none tracking-wider text-white">
+                Mobile Legends <span className="text-[#E2B455]">Plus</span>
               </span>
-            )}
-          </div>
+              <span className="mt-0.5 hidden text-[9px] font-semibold uppercase tracking-[0.16em] text-[#6F7685] sm:block">
+                Draft &amp; Strategy Companion
+              </span>
+            </span>
+          </button>
 
-          {/* Desktop Inline Tabs */}
-          <nav aria-label="Navigasi utama" className="hidden h-full items-stretch sm:flex">
+          {/* Desktop Segmented Pill Navigation */}
+          <nav
+            aria-label="Navigasi utama"
+            className="hidden items-center gap-0.5 rounded-lg bg-[#090B0E] p-1 ring-1 ring-white/[0.06] sm:flex"
+          >
             {TABS.map((tab) => {
+              const Icon = tab.icon
               const isActive = activeTab === tab.id
               return (
                 <button
@@ -380,20 +393,35 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative inline-flex items-center px-3.5 text-xs font-semibold tracking-wide transition-colors ${
-                    isActive ? 'text-[#ECEEF2]' : 'text-[#9A9FA9] hover:text-[#ECEEF2]'
+                  className={`press-tactile inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold tracking-wide transition-colors ${
+                    isActive
+                      ? 'bg-[#1B2029] text-white shadow-sm ring-1 ring-[#E2B455]/45'
+                      : 'text-[#8F96A3] hover:bg-white/[0.04] hover:text-[#ECEEF2]'
                   }`}
                 >
-                  {tab.label}
-                  {isActive && (
-                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E2B455]" aria-hidden="true" />
+                  <Icon
+                    className={`h-3.5 w-3.5 ${isActive ? 'text-[#E2B455]' : 'text-[#6D7484]'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                  {tab.id === 'pool' && heroPoolSlugs.size > 0 && (
+                    <span className="rounded bg-[#E2B455]/18 px-1.5 py-px text-[10px] font-bold leading-none text-[#F1D28A] tabular-nums">
+                      {heroPoolSlugs.size}
+                    </span>
                   )}
                 </button>
               )
             })}
           </nav>
 
-          <div className="shrink-0">
+          {/* Right Status Cluster */}
+          <div className="flex shrink-0 items-center gap-2">
+            {meta?.patch?.id && (
+              <span className="hidden items-center gap-1.5 rounded-md bg-[#171B22] px-2.5 py-1 text-[11px] font-semibold text-[#A5ACB8] ring-1 ring-white/[0.06] tabular-nums md:inline-flex">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6D7484]">Patch</span>
+                <span className="text-[#ECEEF2]">{meta.patch.id}</span>
+              </span>
+            )}
             {meta?.patch && (
               <StatusBadge status={meta.patch.data_status} isOffline={dataSource === 'cache_offline'} />
             )}
@@ -537,12 +565,12 @@ export default function App() {
         {toastText}
       </div>
 
-      {/* Solid Mobile Bottom Navigation */}
+      {/* Frosted Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi bawah mobile"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#262B36] bg-[#111318] pb-safe sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#101319]/95 pb-safe backdrop-blur-md sm:hidden"
       >
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-4 px-1 pt-1">
           {TABS.map((tab) => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -552,14 +580,22 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-[#E2B455]' : 'text-[#9A9FA9]'
+                className={`press-tactile flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold tracking-wide transition-colors ${
+                  isActive ? 'text-[#F1D28A]' : 'text-[#8F96A3]'
                 }`}
               >
-                {isActive && (
-                  <span className="absolute inset-x-4 top-0 h-[2px] bg-[#E2B455]" aria-hidden="true" />
-                )}
-                <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                <span
+                  className={`relative flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                    isActive ? 'bg-[#E2B455]/18' : ''
+                  }`}
+                >
+                  <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                  {tab.id === 'pool' && heroPoolSlugs.size > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#E2B455] px-1 text-[8px] font-bold leading-none text-[#0E1013] tabular-nums">
+                      {heroPoolSlugs.size}
+                    </span>
+                  )}
+                </span>
                 <span>{tab.label}</span>
               </button>
             )

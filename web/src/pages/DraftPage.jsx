@@ -311,7 +311,7 @@ export function DraftPage({
       {!isDraftComplete && (filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
         <div
           aria-label="Ringkasan pick aktif"
-          className="sticky top-12 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318]/95 px-3 py-1.5 backdrop-blur-sm lg:hidden"
+          className="sticky top-[58px] z-20 -mx-3 flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318]/95 px-3 py-1.5 backdrop-blur-sm lg:hidden"
         >
           <div className="flex items-center gap-0.5">
             {draft.allyPicks.map((slug, i) => {
