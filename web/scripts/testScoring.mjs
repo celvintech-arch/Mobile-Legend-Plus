@@ -10,6 +10,7 @@ import { getAdaptiveBuildAdvice } from '../src/lib/adaptiveBuild.js'
 import { buildDraftShareUrl, parseDraftFromSearch } from '../src/lib/draftShare.js'
 import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from '../src/lib/draftSimulator.js'
 import { computeHistoryStats } from '../src/lib/draftHistory.js'
+import { computeGameplan } from '../src/lib/gameplan.js'
 
 // Dataset uji mengacu pada 12 hero seed di supabase/schema.sql
 const HEROES = [
@@ -339,4 +340,16 @@ assert.equal(hStats.topAllies[0].winRate, 100)
 assert.equal(hStats.toughestEnemies[0].slug, 'fanny')
 console.log(`PASS [13] History Stats: ${hStats.wins}W/${hStats.losses}L (${hStats.winRate}%) | Top: ${hStats.topAllies[0].slug} | Musuh tersulit: ${hStats.toughestEnemies[0].slug}`)
 
-console.log('\nSEMUA 13 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 14: Gameplan vs Musuh (tempo, 3 fase, prioritas target, disiplin)
+const gp = computeGameplan({
+  allyPickSlugs: ['khufra', 'brody', 'xavier'],
+  enemyPickSlugs: ['estes', 'fanny', 'tigreal'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+})
+assert.ok(gp.ready && gp.tempo && gp.phases.length === 3)
+assert.ok(gp.targets.some((t) => t.hero.slug === 'estes'), 'Estes harus masuk prioritas target sustain')
+assert.ok(gp.dosAndDonts.some((r) => r.text.includes('Estes') || r.text.includes('Anti-Heal')), 'Checklist disiplin harus menyebut anti-heal vs Estes')
+console.log(`PASS [14] Gameplan: ${gp.tempo.badge} | Target: ${gp.targets.map((t) => t.hero.name).join(', ')} | Rules: ${gp.dosAndDonts.length}`)
+
+console.log('\nSEMUA 14 SKENARIO (+ BONUS SMART BAN) LULUS!')

@@ -6,6 +6,7 @@ import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './l
 import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
 import { chooseBotHero, DRAFT_FORMATS, getNextSimStep } from './lib/draftSimulator'
 import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
+import { computeGameplan } from './lib/gameplan'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
 import { StatusBadge } from './components/StatusBadge'
@@ -306,6 +307,15 @@ export default function App() {
         const itemNames = f.items.slice(0, 3).map((i) => i.name).join(', ')
         lines.push(`- ${f.title}${itemNames ? `: ${itemNames}` : ''}`)
       }
+    }
+    const plan = computeGameplan({
+      allyPickSlugs: draft.allyPicks,
+      enemyPickSlugs: draft.enemyPicks,
+      heroes,
+      heroTags: meta?.heroTags || [],
+    })
+    if (plan.ready && plan.tempo) {
+      lines.push(`Gameplan: ${plan.tempo.badge} — ${plan.tempo.summary}`)
     }
 
     try {
