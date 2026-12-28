@@ -332,7 +332,7 @@ export default function App() {
     })
 
     const lines = [
-      `ML+ Draft Desk (Patch ${meta?.patch?.id || '-'} · ${rankTier})`,
+      `Mobile Legends Plus (Patch ${meta?.patch?.id || '-'} · ${rankTier})`,
       `Tim   : ${allyPicks.join(', ') || '-'}`,
       `Musuh : ${enemyPicks.join(', ') || '-'}`,
     ]
@@ -458,7 +458,7 @@ export default function App() {
               <Shield className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="font-display truncate text-base font-bold uppercase tracking-wider text-white">
-              ML+ Draft Desk
+              Mobile Legends Plus
             </span>
             {meta?.patch?.id && (
               <span className="hidden text-[11px] font-medium text-[#9A9FA9] tabular-nums sm:inline">
