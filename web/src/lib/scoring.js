@@ -625,11 +625,6 @@ export function getSmartBanRecommendations({
     let score = banRate * 1.15 + Math.max(0, trendBan) * 3.5 + Math.max(0, wr - 50) * 1.5
     const reasons = []
 
-    if (banRate >= 20) {
-      reasons.push(`Ban rate tinggi (${banRate.toFixed(1)}%)`)
-    } else if (banRate >= 8) {
-      reasons.push(`Sering di-ban (${banRate.toFixed(1)}%)`)
-    }
     if (trendBan >= 2) {
       reasons.push(`Lonjakan ban (+${trendBan.toFixed(1)}%)`)
     }
@@ -655,10 +650,6 @@ export function getSmartBanRecommendations({
       reasons.unshift(
         `Ancaman bagi ${maxThreat.target.name}${maxThreat.isPicked ? ' (tim)' : ' (pool)'} (+${maxThreat.ds.toFixed(1)}%)`
       )
-    }
-
-    if (reasons.length === 0) {
-      reasons.push(`WR ${wr.toFixed(1)}% · ancaman meta umum`)
     }
 
     results.push({

@@ -444,7 +444,6 @@ export function RecommendationPanel({
                       <p className="truncate text-[11px] text-[#9A9FA9] tabular-nums">
                         Ban <strong className="text-[#F4A6AF]">{item.banRate.toFixed(1)}%</strong>
                         {item.stat?.win_rate != null ? ` · WR ${Number(item.stat.win_rate).toFixed(1)}%` : ''}
-                        {item.reasons[0] ? ` · ${item.reasons[0]}` : ''}
                       </p>
 
                       <div className="h-1 w-full max-w-[180px] overflow-hidden rounded-full bg-[#242934]">
