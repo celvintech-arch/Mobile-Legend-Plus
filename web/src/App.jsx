@@ -42,9 +42,11 @@ export default function App() {
 
   const [rankTier, setRankTier] = useState('all')
   const [draft, setDraft] = useState(() => createEmptyDraft())
+  const [undoStack, setUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
   const [toast, setToast] = useState(null)
+  const [toastText, setToastText] = useState('')
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [simConfig, setSimConfig] = useState({
@@ -84,6 +86,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return
+    setToastText(toast)
     const timer = setTimeout(() => setToast(null), 2400)
     return () => clearTimeout(timer)
   }, [toast])
@@ -223,9 +226,26 @@ export default function App() {
     ? draft[pickerTarget.group]?.[pickerTarget.index] || null
     : null
 
+  function commitDraft(updater) {
+    const next = typeof updater === 'function' ? updater(draft) : updater
+    if (next === draft) return
+    setUndoStack((stack) => [...stack.slice(-14), draft])
+    setDraft(next)
+  }
+
+  function handleUndoDraft() {
+    setUndoStack((stack) => {
+      if (stack.length === 0) return stack
+      const prevDraft = stack[stack.length - 1]
+      setDraft(prevDraft)
+      return stack.slice(0, -1)
+    })
+    setToast('Langkah draft terakhir diurungkan.')
+  }
+
   function handleSelectHero(slug) {
     if (!pickerTarget) return
-    setDraft((prev) => {
+    commitDraft((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = slug
       return { ...prev, [pickerTarget.group]: nextList }
@@ -235,7 +255,7 @@ export default function App() {
 
   function handleClearSlot() {
     if (!pickerTarget) return
-    setDraft((prev) => {
+    commitDraft((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = null
       return { ...prev, [pickerTarget.group]: nextList }
@@ -244,7 +264,7 @@ export default function App() {
   }
 
   function handleQuickPick(slug) {
-    setDraft((prev) => {
+    commitDraft((prev) => {
       const emptyIdx = prev.allyPicks.findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyPicks]
@@ -254,7 +274,7 @@ export default function App() {
   }
 
   function handleQuickBan(slug) {
-    setDraft((prev) => {
+    commitDraft((prev) => {
       const emptyIdx = prev.allyBans.findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyBans]
@@ -270,7 +290,7 @@ export default function App() {
   }
 
   function handleSwapSides() {
-    setDraft((prev) => ({
+    commitDraft((prev) => ({
       allyBans: [...prev.enemyBans],
       enemyBans: [...prev.allyBans],
       allyPicks: [...prev.enemyPicks],
@@ -463,9 +483,35 @@ export default function App() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] px-3 pb-20 pt-3 sm:px-5 sm:pb-10 lg:px-6 lg:pt-4">
         {isLoading && !meta ? (
-          <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 text-center">
-            <Loader2 className="h-7 w-7 animate-spin text-[#E2B455]" aria-hidden="true" />
-            <p className="text-xs text-[#9A9FA9]">Memuat data hero & patch...</p>
+          <div className="space-y-3" aria-busy="true" aria-label="Memuat data hero dan patch">
+            <div className="flex items-center justify-between border-b border-[#262B36] pb-2.5">
+              <div className="flex items-center gap-2">
+                <div className="skeleton-box h-10 w-28 rounded" />
+                <div className="skeleton-box h-10 w-24 rounded" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Loader2 className="h-4 w-4 animate-spin text-[#E2B455]" aria-hidden="true" />
+                <span className="text-xs text-[#9A9FA9]">Memuat data...</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] xl:grid-cols-[290px_minmax(0,1fr)_290px]">
+              <div className="hidden space-y-2 lg:block">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={`sl-${i}`} className="skeleton-box h-[78px] rounded-md" />
+                ))}
+              </div>
+              <div className="space-y-2 rounded-md border border-[#262B36] bg-[#15181E] p-3">
+                <div className="skeleton-box h-9 w-full rounded" />
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={`sc-${i}`} className="skeleton-box h-14 w-full rounded" />
+                ))}
+              </div>
+              <div className="hidden space-y-2 lg:block">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={`sr-${i}`} className="skeleton-box h-[78px] rounded-md" />
+                ))}
+              </div>
+            </div>
           </div>
         ) : error && !meta ? (
           <div className="mx-auto max-w-lg space-y-3 rounded-lg border border-[#562A32] bg-[#1D1316] p-5">
@@ -508,7 +554,9 @@ export default function App() {
                 onCopyDraft={handleCopyDraft}
                 onCopyShareLink={handleCopyShareLink}
                 onSaveDraft={handleSaveDraft}
-                onResetDraft={() => setDraft(createEmptyDraft())}
+                onUndoDraft={handleUndoDraft}
+                canUndo={undoStack.length > 0}
+                onResetDraft={() => commitDraft(createEmptyDraft())}
                 activePatch={meta?.patch}
                 simConfig={simConfig}
                 simStep={simStep}
@@ -562,15 +610,16 @@ export default function App() {
         )}
       </main>
 
-      {/* Toast */}
-      {toast && (
-        <div
-          role="status"
-          className="anim-sheet fixed bottom-18 left-1/2 z-50 -translate-x-1/2 rounded-md border border-[#4CC38A]/60 bg-[#15181E] px-3.5 py-2 text-xs font-medium text-[#ECEEF2] shadow-lg sm:bottom-6"
-        >
-          {toast}
-        </div>
-      )}
+      {/* Toast (symmetric enter/exit transition) */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={`toast-shell fixed bottom-18 left-1/2 z-50 rounded-md border border-[#4CC38A]/60 bg-[#15181E] px-3.5 py-2 text-xs font-medium text-[#ECEEF2] shadow-lg sm:bottom-6 ${
+          toast ? 'toast-visible' : 'toast-hidden'
+        }`}
+      >
+        {toastText}
+      </div>
 
       {/* Solid Mobile Bottom Navigation */}
       <nav

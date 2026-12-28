@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Ban, CheckCircle2, Compass, Crosshair, ShieldAlert, Star, Swords, XCircle, Zap } from 'lucide-react'
 import { STANDARD_ROLES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
@@ -36,10 +36,15 @@ export function RecommendationPanel({
   onQuickPick,
   onQuickBan,
   onSelectHeroDetail,
+  openPlanToken = 0,
 }) {
   const [subTab, setSubTab] = useState('pick')
   const [targetRole, setTargetRole] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
+
+  useEffect(() => {
+    if (openPlanToken > 0) setSubTab('plan')
+  }, [openPlanToken])
 
   const pickResult = useMemo(
     () =>
@@ -202,7 +207,8 @@ export function RecommendationPanel({
               return (
                 <li
                   key={rec.hero.slug}
-                  className="flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#1B1F28]"
+                  style={{ '--stagger-i': Math.min(idx, 6) }}
+                  className="anim-row-in flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#1B1F28]"
                 >
                   <span className={`font-display w-4 shrink-0 text-center text-base font-bold tabular-nums ${
                     idx === 0 ? 'text-[#E2B455]' : 'text-[#676E7D]'

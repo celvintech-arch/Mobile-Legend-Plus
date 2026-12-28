@@ -60,7 +60,7 @@ export function DraftSimulatorBar({
               <span
                 className={`inline-flex min-h-8 items-center gap-1 rounded border px-2 font-display text-sm font-bold tabular-nums ${
                   isUrgent
-                    ? 'border-[#E05263] bg-[#E05263]/20 text-[#F4A6AF]'
+                    ? 'anim-urgent-pulse border-[#E05263] bg-[#E05263]/20 text-[#F4A6AF]'
                     : 'border-[#3A3528] bg-[#111318] text-[#F1D28A]'
                 }`}
               >
@@ -149,7 +149,7 @@ export function DraftSimulatorBar({
       {currentStep && (
         <div className="h-1 w-full bg-[#242018]">
           <div
-            className={`h-full transition-all duration-300 ${
+            className={`meter-bar h-full ${
               isUrgent
                 ? 'bg-[#E05263]'
                 : currentStep.side === 'ally'

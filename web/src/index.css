@@ -114,16 +114,189 @@
   animation: tab-fade-in 140ms var(--ease-out) both;
 }
 
+/* A1: Hero Lock-In snap + brief border flash (opacity-only pseudo-element) */
+@keyframes hero-lock-in {
+  from {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lock-flash-out {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.anim-lock-in {
+  animation: hero-lock-in 190ms var(--ease-out) both;
+}
+
+.lock-flash-ally::after,
+.lock-flash-enemy::after,
+.lock-flash-ban::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: lock-flash-out 420ms var(--ease-out) both;
+}
+
+.lock-flash-ally::after {
+  box-shadow: inset 0 0 0 2px #7AB2FF, inset 0 0 18px rgba(77, 147, 246, 0.55);
+}
+
+.lock-flash-enemy::after {
+  box-shadow: inset 0 0 0 2px #FF7A8A, inset 0 0 18px rgba(224, 82, 99, 0.55);
+}
+
+.lock-flash-ban::after {
+  box-shadow: inset 0 0 0 2px #F4D27A, inset 0 0 16px rgba(226, 180, 85, 0.45);
+}
+
+/* A2: Active draft slot & urgent simulator timer pulse */
+@keyframes turn-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+.anim-turn-pulse {
+  animation: turn-pulse 1.6s ease-in-out infinite;
+}
+
+.anim-urgent-pulse {
+  animation: turn-pulse 0.72s ease-in-out infinite;
+}
+
+/* A3: Draft Grade pop & explicit bar transitions */
+@keyframes grade-pop {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-grade-pop {
+  animation: grade-pop 260ms var(--ease-out) both;
+}
+
+.meter-bar {
+  transition: width 320ms var(--ease-out);
+}
+
+/* A4: Subtle stagger entrance for recommendation & tier rows */
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-row-in {
+  animation: row-enter 190ms var(--ease-out) both;
+  animation-delay: calc(var(--stagger-i, 0) * 24ms);
+}
+
+/* A5: Desktop-only hover lift (no sticky tap hover on mobile) */
+@media (hover: hover) and (pointer: fine) {
+  .tile-hover {
+    transition: transform 150ms var(--ease-out), border-color 140ms var(--ease-out);
+  }
+  .tile-hover:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
+}
+
+/* A6: Symmetric toast enter/exit transition */
+.toast-shell {
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), visibility 220ms linear;
+}
+
+.toast-hidden {
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.toast-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+/* B4: Initial load skeleton shimmer */
+@keyframes shimmer-move {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-box {
+  position: relative;
+  overflow: hidden;
+  background-color: #181C24;
+}
+
+.skeleton-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+  animation: shimmer-move 1.3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-sheet,
   .anim-tab,
-  .anim-overlay {
+  .anim-overlay,
+  .anim-lock-in,
+  .anim-row-in,
+  .anim-grade-pop {
     animation: tab-fade-in 120ms linear both;
   }
-  .press-tactile {
-    transition: background-color 120ms linear, border-color 120ms linear, color 120ms linear;
+  .lock-flash-ally::after,
+  .lock-flash-enemy::after,
+  .lock-flash-ban::after,
+  .anim-turn-pulse,
+  .anim-urgent-pulse,
+  .skeleton-box::after {
+    animation: none;
   }
-  .press-tactile:active:not(:disabled) {
+  .press-tactile,
+  .toast-shell,
+  .meter-bar {
+    transition: background-color 120ms linear, border-color 120ms linear, color 120ms linear, opacity 120ms linear;
+  }
+  .press-tactile:active:not(:disabled),
+  .tile-hover:hover:not(:disabled) {
     transform: none;
   }
 }

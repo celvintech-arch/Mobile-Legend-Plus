@@ -171,7 +171,11 @@ export function TierListPage({
             {rows.map(({ hero, stat, wr, pr, br, trendBan, isHiddenOp }, idx) => {
               const wrBar = wr >= 0 ? Math.max(8, Math.min(100, (wr - 40) * 5)) : 0
               return (
-                <li key={hero.slug}>
+                <li
+                  key={hero.slug}
+                  style={idx < 10 ? { '--stagger-i': idx } : undefined}
+                  className={idx < 10 ? 'anim-row-in' : undefined}
+                >
                   <button
                     type="button"
                     onClick={() => onSelectHeroDetail(hero)}

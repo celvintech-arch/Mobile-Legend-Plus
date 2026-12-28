@@ -43,7 +43,7 @@ export function HeroPortraitTile({
       disabled={disabled}
       aria-pressed={showCheck ? selected : undefined}
       onClick={onClick}
-      className={`press-tactile group relative aspect-square w-full overflow-hidden rounded-md border text-left ${
+      className={`press-tactile tile-hover group relative aspect-square w-full overflow-hidden rounded-md border text-left ${
         selected
           ? 'border-[#E2B455] ring-2 ring-[#E2B455]/45'
           : disabled

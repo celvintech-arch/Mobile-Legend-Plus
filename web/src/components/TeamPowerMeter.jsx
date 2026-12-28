@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { AlertTriangle, X } from 'lucide-react'
 import { computeDraftPrediction } from '../lib/scoring'
 
 const METRICS = [
@@ -34,6 +34,8 @@ export function TeamPowerMeter({
   rankTier = 'all',
   activePatch = null,
 }) {
+  const [selectedGap, setSelectedGap] = useState(null)
+
   const prediction = useMemo(
     () =>
       computeDraftPrediction({
@@ -53,6 +55,11 @@ export function TeamPowerMeter({
 
   const { allyProfile: ally, enemyProfile: enemy } = prediction
 
+  function toggleGap(side, gap) {
+    const key = `${side}:${gap.text}`
+    setSelectedGap((prev) => (prev?.key === key ? null : { key, side, ...gap }))
+  }
+
   return (
     <section
       aria-label="Prediksi Draft dan Perbandingan Kekuatan Tim"
@@ -63,7 +70,8 @@ export function TeamPowerMeter({
         <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
           <div className="flex items-center gap-1.5">
             <span
-              className={`font-display inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.blueGrade] || GRADE_STYLE['-']}`}
+              key={`bg-${prediction.blueGrade}`}
+              className={`font-display anim-grade-pop inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.blueGrade] || GRADE_STYLE['-']}`}
               title={ally.count > 0 ? `Skor Tim Biru: ${prediction.blueScore}` : 'Belum ada pick tim'}
             >
               {prediction.blueGrade}
@@ -78,7 +86,8 @@ export function TeamPowerMeter({
           <div className="flex items-center gap-1.5">
             <span className="font-display text-sm font-bold text-[#E05263]">{prediction.redPct}%</span>
             <span
-              className={`font-display inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.redGrade] || GRADE_STYLE['-']}`}
+              key={`rg-${prediction.redGrade}`}
+              className={`font-display anim-grade-pop inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${GRADE_STYLE[prediction.redGrade] || GRADE_STYLE['-']}`}
               title={enemy.count > 0 ? `Skor Tim Merah: ${prediction.redScore}` : 'Belum ada pick musuh'}
             >
               {prediction.redGrade}
@@ -92,12 +101,12 @@ export function TeamPowerMeter({
           aria-label={`Estimasi draft: Tim Biru ${prediction.bluePct} persen, Musuh Merah ${prediction.redPct} persen`}
         >
           <div
-            className="h-full bg-[#4D93F6] transition-all duration-300"
+            className="meter-bar h-full bg-[#4D93F6]"
             style={{ width: `${prediction.bluePct}%` }}
           />
           <div className="h-full w-[2px] shrink-0 bg-[#0E1013]" />
           <div
-            className="h-full bg-[#E05263] transition-all duration-300"
+            className="meter-bar h-full bg-[#E05263]"
             style={{ width: `${prediction.redPct}%` }}
           />
         </div>
@@ -129,7 +138,7 @@ export function TeamPowerMeter({
                 </span>
                 <div className="flex h-2 flex-1 justify-end overflow-hidden rounded-sm bg-[#232732]">
                   <div
-                    className={`h-full transition-all duration-300 ${av >= ev ? 'bg-[#4D93F6]' : 'bg-[#314E7A]'}`}
+                    className={`meter-bar h-full ${av >= ev ? 'bg-[#4D93F6]' : 'bg-[#314E7A]'}`}
                     style={{ width: `${av}%` }}
                   />
                 </div>
@@ -142,7 +151,7 @@ export function TeamPowerMeter({
               <div className="flex items-center gap-1.5">
                 <div className="flex h-2 flex-1 overflow-hidden rounded-sm bg-[#232732]">
                   <div
-                    className={`h-full transition-all duration-300 ${ev >= av ? 'bg-[#E05263]' : 'bg-[#6F2D37]'}`}
+                    className={`meter-bar h-full ${ev >= av ? 'bg-[#E05263]' : 'bg-[#6F2D37]'}`}
                     style={{ width: `${ev}%` }}
                   />
                 </div>
@@ -155,56 +164,96 @@ export function TeamPowerMeter({
         })}
       </div>
 
-      {/* Checklist Kekurangan Komposisi Tim */}
+      {/* Checklist Kekurangan Komposisi Tim (Tap-to-Expand untuk HP) */}
       {(prediction.blueGaps.length > 0 || prediction.redGaps.length > 0 || ally.count >= 2 || enemy.count >= 2) && (
-        <div className="grid grid-cols-1 gap-2.5 border-t border-[#232732] pt-2.5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#4D93F6] tabular-nums">
-              Celah Tim Kamu{prediction.blueGaps.length > 0 ? ` (${prediction.blueGaps.length})` : ''}
-            </span>
-            {prediction.blueGaps.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {prediction.blueGaps.map((g) => (
-                  <span
-                    key={`bg-${g.text}`}
-                    title={g.tip || g.text}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
-                  >
-                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                    {g.text}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <span className="text-[10px] text-[#4CC38A]">
-                {ally.count > 0 ? 'Komposisi seimbang' : 'Menunggu pick'}
+        <div className="space-y-2 border-t border-[#232732] pt-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="block text-[9px] font-bold uppercase tracking-wider text-[#4D93F6] tabular-nums">
+                Celah Tim Kamu{prediction.blueGaps.length > 0 ? ` (${prediction.blueGaps.length})` : ''}
               </span>
-            )}
+              {prediction.blueGaps.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {prediction.blueGaps.map((g) => {
+                    const active = selectedGap?.key === `blue:${g.text}`
+                    return (
+                      <button
+                        key={`bg-${g.text}`}
+                        type="button"
+                        aria-expanded={active}
+                        onClick={() => toggleGap('blue', g)}
+                        title={g.tip || g.text}
+                        className={`press-tactile inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          GAP_STYLE[g.tone] || GAP_STYLE.warn
+                        } ${active ? 'ring-1 ring-[#E2B455]' : ''}`}
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                        {g.text}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <span className="text-[10px] text-[#4CC38A]">
+                  {ally.count > 0 ? 'Komposisi seimbang' : 'Menunggu pick'}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-1.5 sm:text-right">
+              <span className="block text-[9px] font-bold uppercase tracking-wider text-[#E05263] tabular-nums">
+                Celah Musuh{prediction.redGaps.length > 0 ? ` (${prediction.redGaps.length})` : ''}
+              </span>
+              {prediction.redGaps.length > 0 ? (
+                <div className="flex flex-wrap gap-1 sm:justify-end">
+                  {prediction.redGaps.map((g) => {
+                    const active = selectedGap?.key === `red:${g.text}`
+                    return (
+                      <button
+                        key={`rg-${g.text}`}
+                        type="button"
+                        aria-expanded={active}
+                        onClick={() => toggleGap('red', g)}
+                        title={g.tip || g.text}
+                        className={`press-tactile inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          GAP_STYLE[g.tone] || GAP_STYLE.warn
+                        } ${active ? 'ring-1 ring-[#E2B455]' : ''}`}
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                        {g.text}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <span className="text-[10px] text-[#9A9FA9]">
+                  {enemy.count > 0 ? 'Komposisi rapi' : 'Menunggu pick'}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="space-y-1.5 sm:text-right">
-            <span className="block text-[9px] font-bold uppercase tracking-wider text-[#E05263] tabular-nums">
-              Celah Musuh{prediction.redGaps.length > 0 ? ` (${prediction.redGaps.length})` : ''}
-            </span>
-            {prediction.redGaps.length > 0 ? (
-              <div className="flex flex-wrap gap-1 sm:justify-end">
-                {prediction.redGaps.map((g) => (
-                  <span
-                    key={`rg-${g.text}`}
-                    title={g.tip || g.text}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${GAP_STYLE[g.tone] || GAP_STYLE.warn}`}
-                  >
-                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                    {g.text}
-                  </span>
-                ))}
+          {selectedGap && (
+            <div
+              role="note"
+              className="anim-row-in flex items-start justify-between gap-2 rounded border border-[#2F3644] bg-[#111318] px-2.5 py-2 text-[11px] leading-snug text-[#ECEEF2]"
+            >
+              <div>
+                <span className={`font-bold ${selectedGap.side === 'blue' ? 'text-[#4D93F6]' : 'text-[#E05263]'}`}>
+                  {selectedGap.side === 'blue' ? 'Tim Kamu' : 'Musuh'} · {selectedGap.text}:
+                </span>{' '}
+                <span className="text-[#C4CAD4]">{selectedGap.tip}</span>
               </div>
-            ) : (
-              <span className="text-[10px] text-[#9A9FA9]">
-                {enemy.count > 0 ? 'Komposisi rapi' : 'Menunggu pick'}
-              </span>
-            )}
-          </div>
+              <button
+                type="button"
+                aria-label="Tutup saran celah"
+                onClick={() => setSelectedGap(null)}
+                className="flex h-5 w-5 shrink-0 items-center justify-center text-[#9A9FA9] hover:text-white"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

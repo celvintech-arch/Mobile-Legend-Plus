@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { ArrowLeftRight, Ban, BookmarkPlus, Bot, Copy, Link2, Play, Plus, RotateCcw, Star } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeftRight, Ban, BookmarkPlus, Bot, Compass, Copy, Link2, Play, Plus, RotateCcw, Star, Undo2 } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
@@ -42,19 +42,19 @@ function BanSlot({ slotIndex, side, hero, isNext, onClick }) {
       aria-label={`Ban ${sideLabel} ${slotIndex + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
       className={`press-tactile relative flex h-11 w-full items-center justify-center overflow-hidden rounded border ${
         hero
-          ? 'border-[#614C24] bg-[#1C1812]'
+          ? 'lock-flash-ban border-[#614C24] bg-[#1C1812]'
           : isNext
-            ? 'border-[#E2B455] bg-[#241E12] text-[#E2B455]'
+            ? 'anim-turn-pulse border-[#E2B455] bg-[#241E12] text-[#E2B455]'
             : 'border-[#272C37] bg-[#111318] text-[#5C6372] hover:border-[#3E4656]'
       }`}
     >
       {hero ? (
-        <>
+        <span key={hero.slug} className="anim-lock-in relative h-full w-full">
           <HeroAvatar hero={hero} size="sm" className="h-full w-full rounded-none border-0 opacity-60 grayscale-[65%]" />
           <span className="absolute inset-0 flex items-center justify-center bg-black/35" aria-hidden="true">
             <Ban className="h-3.5 w-3.5 text-[#E2B455]" />
           </span>
-        </>
+        </span>
       ) : (
         <span className="font-display text-[11px] font-bold tracking-wider tabular-nums">
           B{slotIndex + 1}
@@ -71,12 +71,12 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
 
   const borderClass = hero
     ? isAlly
-      ? 'border-[#3360A8]'
-      : 'border-[#9E3644]'
+      ? 'lock-flash-ally border-[#3360A8]'
+      : 'lock-flash-enemy border-[#9E3644]'
     : isNext
       ? isAlly
-        ? 'border-[#4D93F6] bg-[#131C2B]'
-        : 'border-[#E05263] bg-[#241317]'
+        ? 'anim-turn-pulse border-[#4D93F6] bg-[#131C2B]'
+        : 'anim-turn-pulse border-[#E05263] bg-[#241317]'
       : 'border-[#252A34] bg-[#12141A] hover:border-[#3D4555]'
 
   return (
@@ -116,13 +116,14 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
         {hero ? (
           hero.icon_url ? (
             <img
+              key={hero.slug}
               src={hero.icon_url}
               alt={hero.name}
               referrerPolicy="no-referrer"
-              className="h-full w-full object-cover object-top"
+              className="anim-lock-in h-full w-full object-cover object-top"
             />
           ) : (
-            <HeroAvatar hero={hero} size="lg" className="h-full w-full rounded-none border-0" />
+            <HeroAvatar key={hero.slug} hero={hero} size="lg" className="anim-lock-in h-full w-full rounded-none border-0" />
           )
         ) : (
           <div className={`flex h-full w-full items-center justify-center ${
@@ -199,6 +200,8 @@ export function DraftPage({
   onCopyShareLink,
   onSaveDraft,
   onResetDraft,
+  onUndoDraft,
+  canUndo = false,
   activePatch,
   simConfig,
   simStep,
@@ -211,6 +214,9 @@ export function DraftPage({
   onRestartSim,
   onExitSim,
 }) {
+  const [openPlanToken, setOpenPlanToken] = useState(0)
+  const panelRef = useRef(null)
+
   const filledCounts = useMemo(() => {
     const allyPicks = draft.allyPicks.filter(Boolean).length
     const enemyPicks = draft.enemyPicks.filter(Boolean).length
@@ -229,6 +235,20 @@ export function DraftPage({
     }
     return getNextDraftStep(draft)
   }, [simConfig?.enabled, simStep, draft])
+
+  // B5: Shortcut keyboard '/' untuk langsung membuka slot draft berikutnya
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (!nextStep) return
+      e.preventDefault()
+      onOpenSlot(nextStep)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [nextStep, onOpenSlot])
 
   return (
     <div className="anim-tab space-y-3">
@@ -321,12 +341,23 @@ export function DraftPage({
           </button>
           <button
             type="button"
+            onClick={onUndoDraft}
+            disabled={!canUndo}
+            title="Urungkan langkah draft terakhir"
+            aria-label="Urungkan langkah terakhir"
+            className="press-tactile inline-flex min-h-10 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden lg:inline">Undo</span>
+          </button>
+          <button
+            type="button"
             onClick={onResetDraft}
             disabled={filledCounts.total === 0}
             className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E05263] hover:text-[#E05263] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Reset</span>
+            <span className="hidden sm:inline">Reset</span>
           </button>
         </div>
       </div>
@@ -467,7 +498,26 @@ export function DraftPage({
         </aside>
 
         {/* CENTER: Command Center */}
-        <div className="min-w-0 space-y-3">
+        <div ref={panelRef} className="min-w-0 space-y-3">
+          {filledCounts.allyPicks === 5 && filledCounts.enemyPicks === 5 && (
+            <div className="anim-row-in flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#4CC38A]/55 bg-[#121E18] px-3 py-2 text-xs">
+              <span className="font-semibold text-[#A8E3C6]">
+                Draft 5v5 lengkap — siap bertanding!
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenPlanToken((n) => n + 1)
+                  panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                }}
+                className="press-tactile inline-flex min-h-8 items-center gap-1.5 rounded bg-[#4CC38A] px-2.5 text-[11px] font-bold text-[#0B1611]"
+              >
+                <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+                Lihat Gameplan
+              </button>
+            </div>
+          )}
+
           <RecommendationPanel
             heroes={heroes}
             heroTags={heroTags}
@@ -481,6 +531,7 @@ export function DraftPage({
             onQuickPick={onQuickPick}
             onQuickBan={onQuickBan}
             onSelectHeroDetail={onSelectHeroDetail}
+            openPlanToken={openPlanToken}
           />
 
           <TeamPowerMeter
