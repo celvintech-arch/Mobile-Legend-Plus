@@ -171,18 +171,22 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
   const heroTags = getHeroTags(tagMap, hero.id)
 
   for (const enemy of enemies) {
+    const directLabel = dsLabel => (dsLabel >= 3.5 ? 'Counter kuat' : 'Counter')
+
     // 1. Direct matchup: hero_id meng-counter target_hero_id (delta_score > 0)
     const direct = matchupIndex.bestByPair.get(`${hero.id}:${enemy.id}:counter`)
+    let directDelta = null
     if (direct) {
       const ds = Number(direct.delta_score) || 0
       const sourceMult = direct.source === 'manual' ? 1.15 : 1.0
       totalDelta += ds * 6.0 * sourceMult
       if (ds > 0) {
+        directDelta = ds
         reasons.push({
           priority: 100 + ds * sourceMult,
           text: `Counter ${enemy.name} (${ds > 0 ? '+' : ''}${ds.toFixed(2)}%)`,
         })
-        targetsById.set(enemy.id, { hero: enemy, delta: ds, label: `+${ds.toFixed(1)}%` })
+        targetsById.set(enemy.id, { hero: enemy, delta: ds, label: directLabel(ds), hasTagLabel: false })
       }
     }
 
@@ -193,7 +197,7 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
       totalDelta -= ds * 4.5
     }
 
-    // 2. Kecocokan tag mekanik
+    // 2. Kecocokan tag mekanik (selalu utamakan label mekanik di chip agar konsisten)
     const enemyTags = getHeroTags(tagMap, enemy.id)
     for (const rule of TAG_COUNTER_RULES) {
       const hw = hasAnyTag(heroTags, rule.heroTags)
@@ -205,8 +209,14 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
           priority: 70 + bonus,
           text: `${rule.label} vs ${enemy.name}`,
         })
-        if (!targetsById.has(enemy.id)) {
-          targetsById.set(enemy.id, { hero: enemy, delta: bonus / 10, label: rule.label })
+        const existing = targetsById.get(enemy.id)
+        if (!existing || !existing.hasTagLabel) {
+          targetsById.set(enemy.id, {
+            hero: enemy,
+            delta: directDelta != null ? Math.max(directDelta, bonus / 10) : bonus / 10,
+            label: rule.label,
+            hasTagLabel: true,
+          })
         }
       }
     }
@@ -232,15 +242,22 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
     const m1 = matchupIndex.bestByPair.get(`${hero.id}:${ally.id}:synergy`)
     const m2 = matchupIndex.bestByPair.get(`${ally.id}:${hero.id}:synergy`)
     const syn = m1 || m2
+    let synDelta = null
     if (syn) {
       const ds = Number(syn.delta_score) || 0
       totalDelta += ds * 6.0
       if (ds > 0) {
+        synDelta = ds
         reasons.push({
           priority: 85 + ds,
           text: `Sinergi ${ally.name} (+${ds.toFixed(1)})`,
         })
-        targetsById.set(ally.id, { hero: ally, delta: ds, label: `+${ds.toFixed(1)}` })
+        targetsById.set(ally.id, {
+          hero: ally,
+          delta: ds,
+          label: ds >= 3.5 ? 'Sinergi kuat' : 'Sinergi',
+          hasTagLabel: false,
+        })
       }
     }
 
@@ -255,8 +272,14 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
           priority: 45 + bonus,
           text: `${rule.label} bersama ${ally.name}`,
         })
-        if (!targetsById.has(ally.id)) {
-          targetsById.set(ally.id, { hero: ally, delta: bonus / 10, label: rule.label })
+        const existing = targetsById.get(ally.id)
+        if (!existing || !existing.hasTagLabel) {
+          targetsById.set(ally.id, {
+            hero: ally,
+            delta: synDelta != null ? Math.max(synDelta, bonus / 10) : bonus / 10,
+            label: rule.label,
+            hasTagLabel: true,
+          })
         }
       }
     }
