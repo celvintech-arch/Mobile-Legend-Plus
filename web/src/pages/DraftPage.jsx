@@ -4,6 +4,7 @@ import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
+import { QuickDraftBar } from '../components/QuickDraftBar'
 import { RecommendationPanel } from '../components/RecommendationPanel'
 import { TeamPowerMeter } from '../components/TeamPowerMeter'
 
@@ -195,6 +196,7 @@ export function DraftPage({
   onSelectHeroDetail,
   onQuickPick,
   onQuickBan,
+  onQuickFillSlot,
   onSwapSides,
   onCopyDraft,
   onCopyShareLink,
@@ -202,6 +204,7 @@ export function DraftPage({
   onResetDraft,
   onUndoDraft,
   canUndo = false,
+  usedSlugs = new Set(),
   activePatch,
   simConfig,
   simStep,
@@ -215,6 +218,7 @@ export function DraftPage({
   onExitSim,
 }) {
   const [openPlanToken, setOpenPlanToken] = useState(0)
+  const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
   const panelRef = useRef(null)
 
   const filledCounts = useMemo(() => {
@@ -236,19 +240,27 @@ export function DraftPage({
     return getNextDraftStep(draft)
   }, [simConfig?.enabled, simStep, draft])
 
-  // B5: Shortcut keyboard '/' untuk langsung membuka slot draft berikutnya
+  // B5: Shortcut keyboard '/' fokus langsung ke Mode Cepat, 'Ctrl+Z' untuk Undo
   useEffect(() => {
     function onKeyDown(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        const isTextField =
+          (e.target?.tagName || '').toLowerCase() === 'input' && String(e.target?.value || '').length > 0
+        if (!isTextField && canUndo && onUndoDraft) {
+          e.preventDefault()
+          onUndoDraft()
+        }
+        return
+      }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (!nextStep) return
       e.preventDefault()
-      onOpenSlot(nextStep)
+      setQuickFocusTrigger((n) => n + 1)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [nextStep, onOpenSlot])
+  }, [canUndo, onUndoDraft])
 
   return (
     <div className="anim-tab space-y-3">
@@ -374,6 +386,18 @@ export function DraftPage({
           onOpenCurrentStep={() => nextStep && onOpenSlot(nextStep)}
           onRestart={onRestartSim}
           onExit={onExitSim}
+        />
+      )}
+
+      {/* Mode Cepat: ketik beruntun + Enter / 1-tap tanpa buka-tutup modal */}
+      {!simConfig?.enabled && (
+        <QuickDraftBar
+          draft={draft}
+          heroes={heroes}
+          statsByHeroId={statsByHeroId}
+          usedSlugs={usedSlugs}
+          onQuickFillSlot={onQuickFillSlot}
+          focusTrigger={quickFocusTrigger}
         />
       )}
 

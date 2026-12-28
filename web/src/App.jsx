@@ -283,6 +283,18 @@ export default function App() {
     })
   }
 
+  function handleQuickFillSlot(group, slug) {
+    commitDraft((prev) => {
+      const list = prev[group]
+      if (!Array.isArray(list)) return prev
+      const emptyIdx = list.findIndex((s) => !s)
+      if (emptyIdx === -1) return prev
+      const nextList = [...list]
+      nextList[emptyIdx] = slug
+      return { ...prev, [group]: nextList }
+    })
+  }
+
   function handleSaveDraft() {
     const entry = createDraftHistoryEntry({ draft, rankTier, patchId: meta?.patch?.id })
     setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
@@ -550,6 +562,8 @@ export default function App() {
                 onSelectHeroDetail={setDetailHero}
                 onQuickPick={handleQuickPick}
                 onQuickBan={handleQuickBan}
+                onQuickFillSlot={handleQuickFillSlot}
+                usedSlugs={usedSlugs}
                 onSwapSides={handleSwapSides}
                 onCopyDraft={handleCopyDraft}
                 onCopyShareLink={handleCopyShareLink}
