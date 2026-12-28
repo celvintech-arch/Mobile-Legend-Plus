@@ -13,82 +13,93 @@ export function getBanLimitForRank(rankTier = 'all') {
   return 5
 }
 
+const SNAKE_PICKS_BLUE_FIRST = [
+  { group: 'allyPicks', index: 0, side: 'ally', type: 'pick', label: 'Pick Tim 1' },
+  { group: 'enemyPicks', index: 0, side: 'enemy', type: 'pick', label: 'Pick Musuh 1' },
+  { group: 'enemyPicks', index: 1, side: 'enemy', type: 'pick', label: 'Pick Musuh 2' },
+  { group: 'allyPicks', index: 1, side: 'ally', type: 'pick', label: 'Pick Tim 2' },
+  { group: 'allyPicks', index: 2, side: 'ally', type: 'pick', label: 'Pick Tim 3' },
+  { group: 'enemyPicks', index: 2, side: 'enemy', type: 'pick', label: 'Pick Musuh 3' },
+  { group: 'enemyPicks', index: 3, side: 'enemy', type: 'pick', label: 'Pick Musuh 4' },
+  { group: 'allyPicks', index: 3, side: 'ally', type: 'pick', label: 'Pick Tim 4' },
+  { group: 'allyPicks', index: 4, side: 'ally', type: 'pick', label: 'Pick Tim 5' },
+  { group: 'enemyPicks', index: 4, side: 'enemy', type: 'pick', label: 'Pick Musuh 5' },
+]
+
+// Epic (6 ban): 2 -> 2 -> 1 -> 1 -> lalu Pick
 const RANK_STEPS_EPIC_6BAN = [
-  // Ban Fase 1 (Tim saya 2 -> Musuh 2 -> Tim saya 1 -> Musuh 1)
   { group: 'allyBans', index: 0, side: 'ally', type: 'ban', label: 'Ban Tim 1' },
   { group: 'allyBans', index: 1, side: 'ally', type: 'ban', label: 'Ban Tim 2' },
   { group: 'enemyBans', index: 0, side: 'enemy', type: 'ban', label: 'Ban Musuh 1' },
   { group: 'enemyBans', index: 1, side: 'enemy', type: 'ban', label: 'Ban Musuh 2' },
   { group: 'allyBans', index: 2, side: 'ally', type: 'ban', label: 'Ban Tim 3' },
   { group: 'enemyBans', index: 2, side: 'enemy', type: 'ban', label: 'Ban Musuh 3' },
-  // Pick Snake Draft (1 - 2 - 2 - 2 - 2 - 1)
-  { group: 'allyPicks', index: 0, side: 'ally', type: 'pick', label: 'Pick Tim 1' },
-  { group: 'enemyPicks', index: 0, side: 'enemy', type: 'pick', label: 'Pick Musuh 1' },
-  { group: 'enemyPicks', index: 1, side: 'enemy', type: 'pick', label: 'Pick Musuh 2' },
-  { group: 'allyPicks', index: 1, side: 'ally', type: 'pick', label: 'Pick Tim 2' },
-  { group: 'allyPicks', index: 2, side: 'ally', type: 'pick', label: 'Pick Tim 3' },
-  { group: 'enemyPicks', index: 2, side: 'enemy', type: 'pick', label: 'Pick Musuh 3' },
-  { group: 'enemyPicks', index: 3, side: 'enemy', type: 'pick', label: 'Pick Musuh 4' },
-  { group: 'allyPicks', index: 3, side: 'ally', type: 'pick', label: 'Pick Tim 4' },
-  { group: 'allyPicks', index: 4, side: 'ally', type: 'pick', label: 'Pick Tim 5' },
-  { group: 'enemyPicks', index: 4, side: 'enemy', type: 'pick', label: 'Pick Musuh 5' },
+  ...SNAKE_PICKS_BLUE_FIRST,
 ]
 
+// Legend (8 ban): 2 -> 2 -> 2 -> 2 -> baru Pick (tanpa ban fase 2)
 const RANK_STEPS_LEGEND_8BAN = [
-  // Ban Fase 1 (Tim saya 2 -> Musuh 2 -> Tim saya 1 -> Musuh 1)
   { group: 'allyBans', index: 0, side: 'ally', type: 'ban', label: 'Ban Tim 1' },
   { group: 'allyBans', index: 1, side: 'ally', type: 'ban', label: 'Ban Tim 2' },
   { group: 'enemyBans', index: 0, side: 'enemy', type: 'ban', label: 'Ban Musuh 1' },
   { group: 'enemyBans', index: 1, side: 'enemy', type: 'ban', label: 'Ban Musuh 2' },
   { group: 'allyBans', index: 2, side: 'ally', type: 'ban', label: 'Ban Tim 3' },
-  { group: 'enemyBans', index: 2, side: 'enemy', type: 'ban', label: 'Ban Musuh 3' },
-  // Pick Fase 1
-  { group: 'allyPicks', index: 0, side: 'ally', type: 'pick', label: 'Pick Tim 1' },
-  { group: 'enemyPicks', index: 0, side: 'enemy', type: 'pick', label: 'Pick Musuh 1' },
-  { group: 'enemyPicks', index: 1, side: 'enemy', type: 'pick', label: 'Pick Musuh 2' },
-  { group: 'allyPicks', index: 1, side: 'ally', type: 'pick', label: 'Pick Tim 2' },
-  { group: 'allyPicks', index: 2, side: 'ally', type: 'pick', label: 'Pick Tim 3' },
-  { group: 'enemyPicks', index: 2, side: 'enemy', type: 'pick', label: 'Pick Musuh 3' },
-  // Ban Fase 2 (1 ban/tim)
-  { group: 'enemyBans', index: 3, side: 'enemy', type: 'ban', label: 'Ban Musuh 4' },
   { group: 'allyBans', index: 3, side: 'ally', type: 'ban', label: 'Ban Tim 4' },
-  // Pick Fase 2
-  { group: 'enemyPicks', index: 3, side: 'enemy', type: 'pick', label: 'Pick Musuh 4' },
-  { group: 'allyPicks', index: 3, side: 'ally', type: 'pick', label: 'Pick Tim 4' },
-  { group: 'allyPicks', index: 4, side: 'ally', type: 'pick', label: 'Pick Tim 5' },
-  { group: 'enemyPicks', index: 4, side: 'enemy', type: 'pick', label: 'Pick Musuh 5' },
+  { group: 'enemyBans', index: 2, side: 'enemy', type: 'ban', label: 'Ban Musuh 3' },
+  { group: 'enemyBans', index: 3, side: 'enemy', type: 'ban', label: 'Ban Musuh 4' },
+  ...SNAKE_PICKS_BLUE_FIRST,
 ]
 
+// Mythic+ Ranked (10 ban): seluruh ban dulu sebelum pick (3 -> 3 -> 2 -> 2 -> baru Pick)
 const RANK_STEPS_MYTHIC_10BAN = [
-  // Ban Fase 1 (Tim saya 2 -> Musuh 2 -> Tim saya 1 -> Musuh 1)
   { group: 'allyBans', index: 0, side: 'ally', type: 'ban', label: 'Ban Tim 1' },
   { group: 'allyBans', index: 1, side: 'ally', type: 'ban', label: 'Ban Tim 2' },
+  { group: 'allyBans', index: 2, side: 'ally', type: 'ban', label: 'Ban Tim 3' },
   { group: 'enemyBans', index: 0, side: 'enemy', type: 'ban', label: 'Ban Musuh 1' },
   { group: 'enemyBans', index: 1, side: 'enemy', type: 'ban', label: 'Ban Musuh 2' },
-  { group: 'allyBans', index: 2, side: 'ally', type: 'ban', label: 'Ban Tim 3' },
   { group: 'enemyBans', index: 2, side: 'enemy', type: 'ban', label: 'Ban Musuh 3' },
-  // Pick Fase 1
-  { group: 'allyPicks', index: 0, side: 'ally', type: 'pick', label: 'Pick Tim 1' },
-  { group: 'enemyPicks', index: 0, side: 'enemy', type: 'pick', label: 'Pick Musuh 1' },
-  { group: 'enemyPicks', index: 1, side: 'enemy', type: 'pick', label: 'Pick Musuh 2' },
-  { group: 'allyPicks', index: 1, side: 'ally', type: 'pick', label: 'Pick Tim 2' },
-  { group: 'allyPicks', index: 2, side: 'ally', type: 'pick', label: 'Pick Tim 3' },
-  { group: 'enemyPicks', index: 2, side: 'enemy', type: 'pick', label: 'Pick Musuh 3' },
-  // Ban Fase 2 (2 ban/tim)
+  { group: 'allyBans', index: 3, side: 'ally', type: 'ban', label: 'Ban Tim 4' },
+  { group: 'allyBans', index: 4, side: 'ally', type: 'ban', label: 'Ban Tim 5' },
+  { group: 'enemyBans', index: 3, side: 'enemy', type: 'ban', label: 'Ban Musuh 4' },
+  { group: 'enemyBans', index: 4, side: 'enemy', type: 'ban', label: 'Ban Musuh 5' },
+  ...SNAKE_PICKS_BLUE_FIRST,
+]
+
+// Khusus MPL / Turnamen: 2 fase ban (3/3 -> Pick 3/3 -> Ban 2/2 -> Pick 2/2)
+const TOURNAMENT_STEPS_MPL_10BAN = [
+  { group: 'allyBans', index: 0, side: 'ally', type: 'ban', label: 'Ban Tim 1' },
+  { group: 'allyBans', index: 1, side: 'ally', type: 'ban', label: 'Ban Tim 2' },
+  { group: 'allyBans', index: 2, side: 'ally', type: 'ban', label: 'Ban Tim 3' },
+  { group: 'enemyBans', index: 0, side: 'enemy', type: 'ban', label: 'Ban Musuh 1' },
+  { group: 'enemyBans', index: 1, side: 'enemy', type: 'ban', label: 'Ban Musuh 2' },
+  { group: 'enemyBans', index: 2, side: 'enemy', type: 'ban', label: 'Ban Musuh 3' },
+  ...SNAKE_PICKS_BLUE_FIRST.slice(0, 6),
   { group: 'enemyBans', index: 3, side: 'enemy', type: 'ban', label: 'Ban Musuh 4' },
   { group: 'enemyBans', index: 4, side: 'enemy', type: 'ban', label: 'Ban Musuh 5' },
   { group: 'allyBans', index: 3, side: 'ally', type: 'ban', label: 'Ban Tim 4' },
   { group: 'allyBans', index: 4, side: 'ally', type: 'ban', label: 'Ban Tim 5' },
-  // Pick Fase 2
-  { group: 'enemyPicks', index: 3, side: 'enemy', type: 'pick', label: 'Pick Musuh 4' },
-  { group: 'allyPicks', index: 3, side: 'ally', type: 'pick', label: 'Pick Tim 4' },
-  { group: 'allyPicks', index: 4, side: 'ally', type: 'pick', label: 'Pick Tim 5' },
-  { group: 'enemyPicks', index: 4, side: 'enemy', type: 'pick', label: 'Pick Musuh 5' },
+  ...SNAKE_PICKS_BLUE_FIRST.slice(6),
 ]
 
-/**
- * Urutan giliran resmi Ranked (menyesuaikan tier) & MPL Turnamen (6+4 Ban).
- */
+function flipStepsForSecondPick(steps) {
+  return steps.map((step) => {
+    const isAlly = step.side === 'ally'
+    const nextSide = isAlly ? 'enemy' : 'ally'
+    const nextGroup =
+      step.type === 'ban'
+        ? isAlly ? 'enemyBans' : 'allyBans'
+        : isAlly ? 'enemyPicks' : 'allyPicks'
+    const actionWord = step.type === 'ban' ? 'Ban' : 'Pick'
+    const sideWord = nextSide === 'ally' ? 'Tim' : 'Musuh'
+    return {
+      ...step,
+      group: nextGroup,
+      side: nextSide,
+      label: `${actionWord} ${sideWord} ${step.index + 1}`,
+    }
+  })
+}
+
 export const DRAFT_FORMATS = {
   ranked: {
     id: 'ranked',
@@ -112,36 +123,43 @@ export const DRAFT_FORMATS = {
     id: 'mpl',
     label: 'MPL / Turnamen',
     secondsPerTurn: 30,
-    steps: RANK_STEPS_MYTHIC_10BAN,
+    steps: TOURNAMENT_STEPS_MPL_10BAN,
   },
 }
 
 /**
- * Pilih format draft otomatis sesuai rank tier yang sedang aktif.
+ * Pilih format draft otomatis sesuai rank tier (dan opsi First Pick / Second Pick).
  */
-export function getDraftFormatForRank(rankTier = 'all') {
+export function getDraftFormatForRank(rankTier = 'all', isFirstPick = true) {
   const tier = String(rankTier || 'all').toLowerCase()
-  if (tier === 'epic') return DRAFT_FORMATS.epic
-  if (tier === 'legend') return DRAFT_FORMATS.legend
-  return DRAFT_FORMATS.ranked
+  const base =
+    tier === 'epic'
+      ? DRAFT_FORMATS.epic
+      : tier === 'legend'
+        ? DRAFT_FORMATS.legend
+        : DRAFT_FORMATS.ranked
+  if (isFirstPick) return base
+  return { ...base, steps: flipStepsForSecondPick(base.steps) }
 }
 
 /**
- * Cari langkah berikutnya yang slotnya masih kosong mengikuti urutan format / rankTier.
+ * Cari langkah berikutnya yang slotnya masih kosong mengikuti urutan rankTier & First/Second Pick.
  */
-export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null) {
-  const format = formatOverride
-    ? DRAFT_FORMATS[formatOverride] || getDraftFormatForRank(rankTier)
-    : getDraftFormatForRank(rankTier)
-  for (let i = 0; i < format.steps.length; i += 1) {
-    const step = format.steps[i]
+export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null, isFirstPick = true) {
+  const base = formatOverride
+    ? DRAFT_FORMATS[formatOverride] || getDraftFormatForRank(rankTier, true)
+    : getDraftFormatForRank(rankTier, true)
+  const steps = isFirstPick ? base.steps : flipStepsForSecondPick(base.steps)
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i]
     if (!draft?.[step.group]?.[step.index]) {
       return {
         ...step,
         tone: step.type === 'ban' ? 'ban' : step.side,
         stepNumber: i + 1,
-        totalSteps: format.steps.length,
-        formatLabel: format.label,
+        totalSteps: steps.length,
+        formatLabel: base.label,
       }
     }
   }
@@ -149,13 +167,13 @@ export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null)
 }
 
 /**
- * Kompatibilitas lama untuk mode simulasi.
+ * Kompatibilitas mode simulasi.
  */
-export function getNextSimStep(formatId, draft, rankTier = 'all') {
+export function getNextSimStep(formatId, draft, rankTier = 'all', isFirstPick = true) {
   if (formatId === 'ranked') {
-    return getNextDraftTurn(draft, rankTier, null)
+    return getNextDraftTurn(draft, rankTier, null, isFirstPick)
   }
-  return getNextDraftTurn(draft, rankTier, formatId)
+  return getNextDraftTurn(draft, rankTier, formatId, isFirstPick)
 }
 
 /**

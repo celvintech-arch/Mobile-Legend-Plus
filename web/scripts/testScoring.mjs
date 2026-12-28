@@ -359,19 +359,31 @@ assert.ok(gp.targets.some((t) => t.hero.slug === 'estes'), 'Estes harus masuk pr
 assert.ok(gp.dosAndDonts.some((r) => r.text.includes('Estes') || r.text.includes('Anti-Heal')), 'Checklist disiplin harus menyebut anti-heal vs Estes')
 console.log(`PASS [14] Gameplan: ${gp.tempo.badge} | Target: ${gp.targets.map((t) => t.hero.name).join(', ')} | Rules: ${gp.dosAndDonts.length}`)
 
-// Skenario 15: Alur draft resmi sesuai rank (Epic 6 / Legend 8 / Mythic+ 10) + Smart Ban role filter
+// Skenario 15: Alur draft resmi Ranked (Epic 6 / Legend 8 2-2-2-2 / Mythic 10 semua ban dulu) + First/Second Pick
 assert.equal(getBanLimitForRank('epic'), 3)
 assert.equal(getBanLimitForRank('legend'), 4)
 assert.equal(getBanLimitForRank('mythic'), 5)
-assert.equal(getDraftFormatForRank('epic').steps.length, 16)
-assert.equal(getDraftFormatForRank('legend').steps.length, 18)
-assert.equal(getDraftFormatForRank('mythic').steps.length, 20)
-const seq0 = getNextDraftTurn({ allyBans: [null, null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
-const seq1 = getNextDraftTurn({ allyBans: ['fanny', null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
-const seq2 = getNextDraftTurn({ allyBans: ['fanny', 'ling', null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] }, 'epic')
-assert.equal(seq0.label, 'Ban Tim 1')
-assert.equal(seq1.label, 'Ban Tim 2')
-assert.equal(seq2.label, 'Ban Musuh 1')
+const legendSteps = getDraftFormatForRank('legend', true).steps
+assert.equal(legendSteps.length, 18)
+assert.ok(legendSteps.slice(0, 8).every((s) => s.type === 'ban'), 'Legend: semua 8 ban harus sebelum pick')
+assert.equal(legendSteps[0].label, 'Ban Tim 1')
+assert.equal(legendSteps[2].label, 'Ban Musuh 1')
+assert.equal(legendSteps[4].label, 'Ban Tim 3')
+assert.equal(legendSteps[6].label, 'Ban Musuh 3')
+assert.equal(legendSteps[8].type, 'pick')
+const mythicSteps = getDraftFormatForRank('mythic', true).steps
+assert.equal(mythicSteps.length, 20)
+assert.ok(mythicSteps.slice(0, 10).every((s) => s.type === 'ban'), 'Mythic Ranked: semua 10 ban harus sebelum pick')
+const mplSteps = DRAFT_FORMATS.mpl.steps
+assert.equal(mplSteps[6].type, 'pick', 'MPL Turnamen: pick fase 1 setelah 6 ban')
+assert.equal(mplSteps[12].type, 'ban', 'MPL Turnamen: ban fase 2 di tengah draft')
+const secondPickFirst = getNextDraftTurn(
+  { allyBans: [null, null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] },
+  'legend',
+  null,
+  false
+)
+assert.equal(secondPickFirst.label, 'Ban Musuh 1', 'Second Pick harus mulai dari Ban Musuh 1')
 const banAssassin = getSmartBanRecommendations({
   heroes: HEROES,
   heroMatchups: HERO_MATCHUPS,
@@ -383,6 +395,6 @@ const banAssassin = getSmartBanRecommendations({
   limit: 12,
 })
 assert.ok(banAssassin.length > 0 && banAssassin.every((b) => b.hero.roles.includes('Assassin')))
-console.log(`PASS [15] Alur Rank (Epic 16 / Legend 18 / Mythic 20, Ban Tim 1->2->Musuh 1) & Smart Ban Assassin OK`)
+console.log(`PASS [15] Alur Ranked (Legend 2-2-2-2->Pick, Mythic all-ban->Pick, MPL 2-fase, Second Pick) & Smart Ban Assassin OK`)
 
 console.log('\nSEMUA 15 SKENARIO (+ BONUS SMART BAN) LULUS!')

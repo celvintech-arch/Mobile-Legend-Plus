@@ -41,6 +41,7 @@ export default function App() {
   const [isRefreshing, setIsRefreshing] = useState(false)
 
   const [rankTier, setRankTier] = useState('all')
+  const [isFirstPick, setIsFirstPick] = useState(true)
   const [draft, setDraft] = useState(() => createEmptyDraft())
   const [undoStack, setUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
@@ -119,8 +120,8 @@ export default function App() {
 
   const simStep = useMemo(() => {
     if (!simConfig.enabled) return null
-    return getNextSimStep(simConfig.formatId, draft, rankTier)
-  }, [simConfig.enabled, simConfig.formatId, draft, rankTier])
+    return getNextSimStep(simConfig.formatId, draft, rankTier, isFirstPick)
+  }, [simConfig.enabled, simConfig.formatId, draft, rankTier, isFirstPick])
 
   const simStepKey = simStep ? `${simConfig.formatId}:${simStep.stepNumber}` : null
 
@@ -563,6 +564,8 @@ export default function App() {
                 heroPoolSlugs={heroPoolSlugs}
                 rankTier={rankTier}
                 onRankTierChange={setRankTier}
+                isFirstPick={isFirstPick}
+                onToggleFirstPick={setIsFirstPick}
                 onOpenSlot={setPickerTarget}
                 onSelectHeroDetail={setDetailHero}
                 onQuickPick={handleQuickPick}

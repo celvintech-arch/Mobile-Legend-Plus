@@ -3,32 +3,16 @@ import { Search, Zap } from 'lucide-react'
 import { HeroAvatar } from './HeroAvatar'
 import { computeTierPower } from './TierBadge'
 
-const MANUAL_TARGETS = [
-  { id: 'enemyPicks', label: 'Pick Musuh', short: 'Musuh', activeClass: 'border-[#E05263] bg-[#E05263]/20 text-[#F4A6AF]' },
-  { id: 'allyPicks', label: 'Pick Tim', short: 'Tim', activeClass: 'border-[#4D93F6] bg-[#4D93F6]/20 text-[#9CC0F8]' },
-  { id: 'enemyBans', label: 'Ban Musuh', short: 'B.Musuh', activeClass: 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]' },
-  { id: 'allyBans', label: 'Ban Tim', short: 'B.Tim', activeClass: 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]' },
-]
-
-const FLIP_SIDE = {
-  enemyPicks: 'allyPicks',
-  allyPicks: 'enemyPicks',
-  enemyBans: 'allyBans',
-  allyBans: 'enemyBans',
-}
-
 export function QuickDraftBar({
-  draft,
   heroes,
   statsByHeroId,
   usedSlugs,
   nextTurn = null,
-  banLimit = 5,
+  isFirstPick = true,
+  onToggleFirstPick,
   onQuickFillSlot,
   focusTrigger = 0,
 }) {
-  // Default 'flow' = otomatis ikuti alur resmi MLBB sesuai rank (Epic 6 / Legend 8 / Mythic+ 10 ban)
-  const [targetMode, setTargetMode] = useState('flow')
   const [query, setQuery] = useState('')
   const inputRef = useRef(null)
 
@@ -38,41 +22,7 @@ export function QuickDraftBar({
     }
   }, [focusTrigger])
 
-  const limits = useMemo(
-    () => ({
-      enemyPicks: 5,
-      allyPicks: 5,
-      enemyBans: banLimit,
-      allyBans: banLimit,
-    }),
-    [banLimit]
-  )
-
-  const counts = useMemo(
-    () => ({
-      enemyPicks: draft.enemyPicks.slice(0, 5).filter(Boolean).length,
-      allyPicks: draft.allyPicks.slice(0, 5).filter(Boolean).length,
-      enemyBans: draft.enemyBans.slice(0, banLimit).filter(Boolean).length,
-      allyBans: draft.allyBans.slice(0, banLimit).filter(Boolean).length,
-    }),
-    [draft, banLimit]
-  )
-
-  const effectiveGroup = targetMode === 'flow' ? nextTurn?.group || null : targetMode
-  const isEffectiveBan = effectiveGroup === 'allyBans' || effectiveGroup === 'enemyBans'
-
-  // Jika target manual sudah penuh, pindah kembali ke 'flow' (atau grup kosong pertama)
-  useEffect(() => {
-    if (targetMode === 'flow') return
-    if (counts[targetMode] < limits[targetMode]) return
-    if (nextTurn) setTargetMode('flow')
-    else {
-      const nextOpen = MANUAL_TARGETS.find((opt) => counts[opt.id] < limits[opt.id])
-      if (nextOpen) setTargetMode(nextOpen.id)
-    }
-  }, [counts, limits, targetMode, nextTurn])
-
-  const allFull = !nextTurn && MANUAL_TARGETS.every((t) => counts[t.id] >= limits[t.id])
+  const isEffectiveBan = nextTurn?.type === 'ban'
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -105,126 +55,96 @@ export function QuickDraftBar({
   }, [heroes, statsByHeroId, usedSlugs, query, isEffectiveBan])
 
   function commitPick(slug) {
-    if (!slug || !effectiveGroup) return
-    if (targetMode === 'flow' && nextTurn) {
-      onQuickFillSlot(nextTurn.group, slug, nextTurn.index)
-    } else if (counts[effectiveGroup] < limits[effectiveGroup]) {
-      onQuickFillSlot(effectiveGroup, slug, null)
-    }
+    if (!slug || !nextTurn) return
+    onQuickFillSlot(nextTurn.group, slug, nextTurn.index)
     setQuery('')
     inputRef.current?.focus()
   }
 
-  const activeLabel =
-    targetMode === 'flow'
-      ? nextTurn
-        ? `${nextTurn.label} (${nextTurn.stepNumber}/${nextTurn.totalSteps})`
-        : 'Draft Selesai'
-      : MANUAL_TARGETS.find((t) => t.id === targetMode)?.label || 'Pick'
-
-  const flowBadgeClass =
-    nextTurn?.tone === 'enemy'
+  const flowBadgeClass = !nextTurn
+    ? 'border-[#4CC38A]/60 bg-[#4CC38A]/15 text-[#8CD5B2]'
+    : nextTurn.tone === 'enemy'
       ? 'border-[#E05263] bg-[#E05263]/20 text-[#F4A6AF]'
-      : nextTurn?.tone === 'ally'
+      : nextTurn.tone === 'ally'
         ? 'border-[#4D93F6] bg-[#4D93F6]/20 text-[#9CC0F8]'
         : 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]'
 
   return (
     <section
-      aria-label="Input Draft Cepat"
+      aria-label="Input Draft Cepat Alur ML"
       className="space-y-2 rounded-md border border-[#2C3341] bg-[#14171D] p-2.5"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#E2B455]">
-          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Cepat</span>
+        {/* Badge langkah aktif Alur ML */}
+        <span
+          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[11px] font-bold tabular-nums ${flowBadgeClass}`}
+        >
+          <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{nextTurn ? `Alur ML · ${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'Draft Selesai'}</span>
         </span>
 
-        {/* Alur ML (otomatis) + 4 override manual */}
-        <div className="flex gap-1 overflow-x-auto" role="radiogroup" aria-label="Target slot cepat">
+        {/* Toggle First Pick / Second Pick tepat di sebelah Alur ML */}
+        <div
+          role="radiogroup"
+          aria-label="Urutan giliran tim"
+          className="inline-flex shrink-0 overflow-hidden rounded border border-[#2F3644] bg-[#0E1013]"
+        >
           <button
             type="button"
             role="radio"
-            aria-checked={targetMode === 'flow'}
-            disabled={!nextTurn}
+            aria-checked={isFirstPick}
             onClick={() => {
-              setTargetMode('flow')
+              if (!isFirstPick) onToggleFirstPick?.(true)
               inputRef.current?.focus()
             }}
-            className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-bold tabular-nums disabled:cursor-not-allowed disabled:opacity-35 ${
-              targetMode === 'flow'
-                ? flowBadgeClass
-                : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+            className={`press-tactile min-h-9 px-2.5 text-[11px] font-semibold ${
+              isFirstPick
+                ? 'bg-[#4D93F6]/22 text-[#9CC0F8]'
+                : 'text-[#9A9FA9] hover:text-white'
             }`}
           >
-            <span>Alur ML</span>
-            {nextTurn && (
-              <span className="text-[10px] opacity-85">
-                {nextTurn.stepNumber}/{nextTurn.totalSteps}
-              </span>
-            )}
+            First Pick
           </button>
-
-          {MANUAL_TARGETS.map((opt) => {
-            const active = targetMode === opt.id
-            const full = counts[opt.id] >= limits[opt.id]
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                disabled={full}
-                onClick={() => {
-                  setTargetMode(opt.id)
-                  inputRef.current?.focus()
-                }}
-                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold tabular-nums disabled:cursor-not-allowed disabled:opacity-35 ${
-                  active
-                    ? opt.activeClass
-                    : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
-                }`}
-              >
-                <span className="sm:hidden">{opt.short}</span>
-                <span className="hidden sm:inline">{opt.label}</span>
-                <span className="text-[10px] opacity-80">
-                  {counts[opt.id]}/{limits[opt.id]}
-                </span>
-              </button>
-            )
-          })}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!isFirstPick}
+            onClick={() => {
+              if (isFirstPick) onToggleFirstPick?.(false)
+              inputRef.current?.focus()
+            }}
+            className={`press-tactile min-h-9 border-l border-[#2F3644] px-2.5 text-[11px] font-semibold ${
+              !isFirstPick
+                ? 'bg-[#E05263]/22 text-[#F4A6AF]'
+                : 'text-[#9A9FA9] hover:text-white'
+            }`}
+          >
+            Second Pick
+          </button>
         </div>
 
         {/* Always-ready quick search input */}
         <div className="relative min-w-[180px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
           <label htmlFor="quick-draft-input" className="sr-only">
-            Ketik hero untuk {activeLabel}
+            {nextTurn ? `Ketik hero untuk ${nextTurn.label}` : 'Semua slot draft sudah penuh'}
           </label>
           <input
             id="quick-draft-input"
             ref={inputRef}
             type="search"
-            disabled={allFull || !effectiveGroup}
+            disabled={!nextTurn}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Tab' && targetMode !== 'flow') {
-                const flipped = FLIP_SIDE[targetMode]
-                if (flipped && counts[flipped] < limits[flipped]) {
-                  e.preventDefault()
-                  setTargetMode(flipped)
-                }
-                return
-              }
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
               e.preventDefault()
               if (suggestions[0]) commitPick(suggestions[0].slug)
             }}
             placeholder={
-              allFull
-                ? 'Semua slot draft sudah penuh'
-                : `${activeLabel}: ketik nama/alias + Enter`
+              nextTurn
+                ? `${nextTurn.label}: ketik nama/alias + Enter`
+                : 'Semua slot draft sudah penuh'
             }
             autoComplete="off"
             className="min-h-9 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none disabled:opacity-50"
@@ -233,7 +153,7 @@ export function QuickDraftBar({
       </div>
 
       {/* 1-row quick tap suggestion strip (ban rate saat fase ban, tier saat pick) */}
-      {!allFull && effectiveGroup && suggestions.length > 0 && (
+      {nextTurn && suggestions.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {suggestions.map((hero, idx) => (
             <button

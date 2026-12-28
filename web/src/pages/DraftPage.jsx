@@ -167,6 +167,8 @@ export function DraftPage({
   heroPoolSlugs,
   rankTier,
   onRankTierChange,
+  isFirstPick = true,
+  onToggleFirstPick,
   onOpenSlot,
   onSelectHeroDetail,
   onQuickPick,
@@ -221,8 +223,8 @@ export function DraftPage({
         totalSteps: simStep.totalSteps,
       }
     }
-    return getNextDraftTurn(draft, rankTier)
-  }, [simConfig?.enabled, simStep, draft, rankTier])
+    return getNextDraftTurn(draft, rankTier, null, isFirstPick)
+  }, [simConfig?.enabled, simStep, draft, rankTier, isFirstPick])
 
   // B5: Shortcut keyboard '/' fokus langsung ke Mode Cepat, 'Ctrl+Z' untuk Undo
   useEffect(() => {
@@ -377,15 +379,15 @@ export function DraftPage({
         />
       )}
 
-      {/* Mode Cepat: otomatis mengikuti alur ML sesuai rank tier */}
+      {/* Mode Cepat: otomatis mengikuti alur ML sesuai rank tier & First/Second Pick */}
       {!simConfig?.enabled && (
         <QuickDraftBar
-          draft={draft}
           heroes={heroes}
           statsByHeroId={statsByHeroId}
           usedSlugs={usedSlugs}
           nextTurn={nextStep}
-          banLimit={banLimit}
+          isFirstPick={isFirstPick}
+          onToggleFirstPick={onToggleFirstPick}
           onQuickFillSlot={onQuickFillSlot}
           focusTrigger={quickFocusTrigger}
         />
