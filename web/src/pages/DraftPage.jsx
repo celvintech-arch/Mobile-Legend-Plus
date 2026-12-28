@@ -307,8 +307,8 @@ export function DraftPage({
         />
       )}
 
-      {/* Sticky Mini 5v5 Strip di mobile saat scroll ke bawah */}
-      {(filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
+      {/* Sticky Mini 5v5 Strip di mobile saat masih fase draft */}
+      {!isDraftComplete && (filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
         <div
           aria-label="Ringkasan pick aktif"
           className="sticky top-12 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318]/95 px-3 py-1.5 backdrop-blur-sm lg:hidden"
@@ -331,7 +331,116 @@ export function DraftPage({
         </div>
       )}
 
-      {/* Desktop 3-Column Broadcast Layout: BLUE SIDE | COMMAND CENTER | RED SIDE */}
+      {/* Mode Siap Tanding (5v5 penuh): sisakan logo hero saja agar Gameplan & Build muat tanpa scroll */}
+      {isDraftComplete ? (
+        <div className="anim-tab space-y-3">
+          {/* Compact 1-row VS Icon-Only Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#15181E] px-3 py-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="font-display text-xs font-bold uppercase tracking-wider text-[#4D93F6] sm:text-sm">
+                Tim
+              </span>
+              <div className="flex items-center gap-1.5">
+                {draft.allyPicks.map((slug, idx) => {
+                  const hero = slug ? heroesBySlug.get(slug) : null
+                  if (!hero) return null
+                  return (
+                    <div key={`cmp-a-${idx}`} className="group relative">
+                      <button
+                        type="button"
+                        onClick={() => onSelectHeroDetail?.(hero)}
+                        title={hero.name}
+                        aria-label={hero.name}
+                        className="press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#4D93F6]"
+                      >
+                        <HeroAvatar hero={hero} size="md" className="h-10 w-10 border-[#3360A8] sm:h-11 sm:w-11" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onQuickClearSlot?.('allyPicks', idx)}
+                        aria-label={`Ubah ${hero.name}`}
+                        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
+                      >
+                        <X className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <span className="font-display px-1 text-xs font-bold tracking-widest text-[#676E7D] sm:text-sm">
+              VS
+            </span>
+
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5">
+                {draft.enemyPicks.map((slug, idx) => {
+                  const hero = slug ? heroesBySlug.get(slug) : null
+                  if (!hero) return null
+                  return (
+                    <div key={`cmp-e-${idx}`} className="group relative">
+                      <button
+                        type="button"
+                        onClick={() => onSelectHeroDetail?.(hero)}
+                        title={hero.name}
+                        aria-label={hero.name}
+                        className="press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E05263]"
+                      >
+                        <HeroAvatar hero={hero} size="md" className="h-10 w-10 border-[#9E3644] sm:h-11 sm:w-11" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onQuickClearSlot?.('enemyPicks', idx)}
+                        aria-label={`Ubah ${hero.name}`}
+                        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
+                      >
+                        <X className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+              <span className="font-display text-xs font-bold uppercase tracking-wider text-[#E05263] sm:text-sm">
+                Musuh
+              </span>
+            </div>
+          </div>
+
+          {/* 2-Column Match Dashboard: Gameplan/Build (Left) | Power Meter + Celah (Right) */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+            <RecommendationPanel
+              heroes={heroes}
+              heroTags={heroTags}
+              heroStats={heroStats}
+              heroMatchups={heroMatchups}
+              items={items}
+              draft={draft}
+              heroPool={heroPool}
+              rankTier={rankTier}
+              activePatch={activePatch}
+              onQuickPick={onQuickPick}
+              onQuickBan={onQuickBan}
+              onSelectHeroDetail={onSelectHeroDetail}
+              banLimit={banLimit}
+              nextTurnType={nextStep?.type || null}
+              isDraftComplete={isDraftComplete}
+            />
+
+            <TeamPowerMeter
+              allyPickSlugs={draft.allyPicks}
+              enemyPickSlugs={draft.enemyPicks}
+              heroes={heroes}
+              heroTags={heroTags}
+              heroStats={heroStats}
+              heroMatchups={heroMatchups}
+              rankTier={rankTier}
+              activePatch={activePatch}
+            />
+          </div>
+        </div>
+      ) : (
+      /* Desktop 3-Column Broadcast Layout: TIM | COMMAND CENTER | MUSUH */
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-stretch xl:grid-cols-[290px_minmax(0,1fr)_290px]">
         {/* Mobile paired Blue vs Red header + picks (hidden on lg+) */}
         <div className="overflow-hidden rounded-md bg-[#15181E] lg:hidden">
@@ -532,6 +641,7 @@ export function DraftPage({
           </div>
         </aside>
       </div>
+      )}
     </div>
   )
 }
