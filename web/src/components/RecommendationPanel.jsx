@@ -126,7 +126,7 @@ export function RecommendationPanel({
   return (
     <section
       aria-label="Command Center Rekomendasi"
-      className="overflow-hidden rounded-md bg-[#15181E]"
+      className="flex flex-1 flex-col overflow-hidden rounded-md bg-[#15181E]"
     >
       {/* Broadcast Tab Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3">
@@ -173,7 +173,7 @@ export function RecommendationPanel({
 
       {/* Sub-tab: Rekomendasi Pick */}
       {effectiveSubTab === 'pick' && (
-        <div className="anim-tab">
+        <div className="anim-tab flex flex-1 flex-col">
           {/* Visual Role Icon Bar + Pool Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
             <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role rekomendasi pick">
@@ -217,7 +217,7 @@ export function RecommendationPanel({
             </button>
           </div>
 
-          <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2">
+          <ul className="grid flex-1 grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 lg:auto-rows-fr">
             {pickResult.recommendations.map((rec, idx) => {
               const hasVisualTargets =
                 (rec.counterTargets && rec.counterTargets.length > 0) ||
@@ -320,7 +320,7 @@ export function RecommendationPanel({
 
       {/* Sub-tab: Smart Ban (tampilan & filter role disamakan dengan Rekomendasi Pick) */}
       {effectiveSubTab === 'ban' && (
-        <div className="anim-tab">
+        <div className="anim-tab flex flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
             <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role smart ban">
               {['ALL', ...STANDARD_ROLES].map((role) => {
@@ -368,7 +368,7 @@ export function RecommendationPanel({
               Tidak ada kandidat ban untuk role ini.
             </p>
           ) : (
-            <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2">
+            <ul className="grid flex-1 grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 lg:auto-rows-fr">
               {banRecommendations.map((item, idx) => {
                 return (
                   <li

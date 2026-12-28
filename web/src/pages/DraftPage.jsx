@@ -332,7 +332,7 @@ export function DraftPage({
       )}
 
       {/* Desktop 3-Column Broadcast Layout: BLUE SIDE | COMMAND CENTER | RED SIDE */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] xl:grid-cols-[290px_minmax(0,1fr)_290px]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-stretch xl:grid-cols-[290px_minmax(0,1fr)_290px]">
         {/* Mobile paired Blue vs Red header + picks (hidden on lg+) */}
         <div className="overflow-hidden rounded-md bg-[#15181E] lg:hidden">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-[#222731] bg-[#12151B] px-2.5 py-1.5">
@@ -415,7 +415,7 @@ export function DraftPage({
         </div>
 
         {/* Desktop LEFT: Blue Side (Tim) */}
-        <aside aria-label="Pick Tim (Blue Side)" className="hidden space-y-2 lg:block">
+        <aside aria-label="Pick Tim (Blue Side)" className="hidden lg:flex lg:flex-col lg:gap-2">
           <div className="flex items-center justify-between border-b-2 border-[#4D93F6] pb-1">
             <h1 className="font-display text-lg font-bold uppercase tracking-wider text-white">
               Blue · Tim
@@ -458,7 +458,7 @@ export function DraftPage({
         </aside>
 
         {/* CENTER: Command Center */}
-        <div className="min-w-0 space-y-3">
+        <div className="flex min-w-0 flex-col gap-3">
           <RecommendationPanel
             heroes={heroes}
             heroTags={heroTags}
@@ -490,7 +490,7 @@ export function DraftPage({
         </div>
 
         {/* Desktop RIGHT: Red Side (Musuh) */}
-        <aside aria-label="Pick Musuh (Red Side)" className="hidden space-y-2 lg:block">
+        <aside aria-label="Pick Musuh (Red Side)" className="hidden lg:flex lg:flex-col lg:gap-2">
           <div className="flex items-center justify-between border-b-2 border-[#E05263] pb-1">
             <span className="font-display text-base font-bold text-[#E05263] tabular-nums">
               {filledCounts.enemyPicks}/5
