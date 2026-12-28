@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Ban, Compass, Plus, Star, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Ban, Plus, Star, X } from 'lucide-react'
 import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
@@ -220,9 +220,7 @@ export function DraftPage({
   onRestartSim,
   onExitSim,
 }) {
-  const [openPlanToken, setOpenPlanToken] = useState(0)
   const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
-  const panelRef = useRef(null)
 
   const banLimit = getBanLimitForRank(rankTier)
   const banGridClass =
@@ -460,26 +458,7 @@ export function DraftPage({
         </aside>
 
         {/* CENTER: Command Center */}
-        <div ref={panelRef} className="min-w-0 space-y-3">
-          {isDraftComplete && (
-            <div className="anim-row-in flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#122019] px-3 py-2 text-xs ring-1 ring-[#4CC38A]/45">
-              <span className="font-semibold text-[#A8E3C6]">
-                Draft 5v5 lengkap — siap bertanding!
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenPlanToken((n) => n + 1)
-                  panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                }}
-                className="press-tactile inline-flex min-h-8 items-center gap-1.5 rounded bg-[#4CC38A] px-2.5 text-[11px] font-bold text-[#0B1611]"
-              >
-                <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-                Lihat Gameplan
-              </button>
-            </div>
-          )}
-
+        <div className="min-w-0 space-y-3">
           <RecommendationPanel
             heroes={heroes}
             heroTags={heroTags}
@@ -496,7 +475,6 @@ export function DraftPage({
             banLimit={banLimit}
             nextTurnType={nextStep?.type || null}
             isDraftComplete={isDraftComplete}
-            openPlanToken={openPlanToken}
           />
 
           <TeamPowerMeter

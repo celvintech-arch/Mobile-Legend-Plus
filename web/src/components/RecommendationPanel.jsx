@@ -9,9 +9,12 @@ import { ItemBadge } from './ItemBadge'
 import { ROLE_META, RoleIcon } from './RoleMeta'
 import { TierBadge } from './TierBadge'
 
-const SUB_TABS = [
+const DRAFT_TABS = [
   { id: 'pick', label: 'Pick', desktopLabel: 'Rekomendasi Pick' },
   { id: 'ban', label: 'Ban', desktopLabel: 'Smart Ban' },
+]
+
+const MATCH_TABS = [
   { id: 'build', label: 'Build', desktopLabel: 'Adaptive Build' },
   { id: 'plan', label: 'Gameplan', desktopLabel: 'Gameplan' },
 ]
@@ -39,16 +42,11 @@ export function RecommendationPanel({
   banLimit = 5,
   nextTurnType = null,
   isDraftComplete = false,
-  openPlanToken = 0,
 }) {
   const [subTab, setSubTab] = useState('ban')
   const [targetRole, setTargetRole] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
   const lastPhaseRef = useRef(null)
-
-  useEffect(() => {
-    if (openPlanToken > 0) setSubTab('plan')
-  }, [openPlanToken])
 
   // Auto-switch tab mengikuti perubahan fase (ban -> pick -> selesai) tanpa mengganggu klik manual
   useEffect(() => {
@@ -120,6 +118,10 @@ export function RecommendationPanel({
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
   const hasEmptyAllyBan = draft.allyBans.slice(0, banLimit).some((s) => !s)
+  const visibleTabs = isDraftComplete ? MATCH_TABS : DRAFT_TABS
+  const effectiveSubTab = visibleTabs.some((t) => t.id === subTab)
+    ? subTab
+    : visibleTabs[0].id
 
   return (
     <section
@@ -129,8 +131,8 @@ export function RecommendationPanel({
       {/* Broadcast Tab Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3">
         <div className="flex overflow-x-auto" role="tablist" aria-label="Panel rekomendasi">
-          {SUB_TABS.map((tab) => {
-            const isActive = subTab === tab.id
+          {visibleTabs.map((tab) => {
+            const isActive = effectiveSubTab === tab.id
             return (
               <button
                 key={tab.id}
@@ -162,13 +164,17 @@ export function RecommendationPanel({
           })}
         </div>
 
-        <span className="font-display hidden text-xs font-bold uppercase tracking-widest text-[#E2B455] sm:inline">
-          {pickResult.phaseLabel}
+        <span
+          className={`font-display hidden text-xs font-bold uppercase tracking-widest sm:inline ${
+            isDraftComplete ? 'text-[#4CC38A]' : 'text-[#E2B455]'
+          }`}
+        >
+          {isDraftComplete ? 'Siap Tanding' : pickResult.phaseLabel}
         </span>
       </div>
 
       {/* Sub-tab: Rekomendasi Pick */}
-      {subTab === 'pick' && (
+      {effectiveSubTab === 'pick' && (
         <div className="anim-tab">
           {/* Visual Role Icon Bar + Pool Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
@@ -331,7 +337,7 @@ export function RecommendationPanel({
       )}
 
       {/* Sub-tab: Smart Ban (tampilan & filter role disamakan dengan Rekomendasi Pick) */}
-      {subTab === 'ban' && (
+      {effectiveSubTab === 'ban' && (
         <div className="anim-tab">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
             <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role smart ban">
@@ -457,7 +463,7 @@ export function RecommendationPanel({
       )}
 
       {/* Sub-tab: Adaptive Build */}
-      {subTab === 'build' && (
+      {effectiveSubTab === 'build' && (
         <div className="anim-tab">
           {buildAdvice.enemyCount === 0 ? (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
@@ -524,7 +530,7 @@ export function RecommendationPanel({
       )}
 
       {/* Sub-tab: Gameplan vs Musuh */}
-      {subTab === 'plan' && (
+      {effectiveSubTab === 'plan' && (
         <div className="anim-tab">
           {!gameplan.ready ? (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
