@@ -215,7 +215,6 @@ export function RecommendationPanel({
 
           <ul className="divide-y divide-[#232732]">
             {pickResult.recommendations.map((rec, idx) => {
-              const barWidth = Math.max(12, Math.min(100, rec.score))
               const hasVisualTargets =
                 (rec.counterTargets && rec.counterTargets.length > 0) ||
                 (rec.synergyTargets && rec.synergyTargets.length > 0)
@@ -305,14 +304,6 @@ export function RecommendationPanel({
                     ) : rec.reasons.length > 0 ? (
                       <p className="truncate text-[11px] text-[#9A9FA9]">{rec.reasons.join(' · ')}</p>
                     ) : null}
-
-                    {/* Compact Score Bar */}
-                    <div className="h-1 w-full max-w-[180px] overflow-hidden rounded-full bg-[#242934]">
-                      <div
-                        className={`meter-bar h-full ${idx === 0 ? 'bg-[#E2B455]' : 'bg-[#4D93F6]'}`}
-                        style={{ width: `${barWidth}%` }}
-                      />
-                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
@@ -391,8 +382,6 @@ export function RecommendationPanel({
           ) : (
             <ul className="divide-y divide-[#232732]">
               {banRecommendations.map((item, idx) => {
-                const maxBanScore = Math.max(1, banRecommendations[0]?.score || 100)
-                const barWidth = Math.max(12, Math.min(100, (item.score / maxBanScore) * 100))
                 return (
                   <li
                     key={item.hero.slug}
@@ -445,13 +434,6 @@ export function RecommendationPanel({
                         Ban <strong className="text-[#F4A6AF]">{item.banRate.toFixed(1)}%</strong>
                         {item.stat?.win_rate != null ? ` · WR ${Number(item.stat.win_rate).toFixed(1)}%` : ''}
                       </p>
-
-                      <div className="h-1 w-full max-w-[180px] overflow-hidden rounded-full bg-[#242934]">
-                        <div
-                          className={`meter-bar h-full ${idx === 0 ? 'bg-[#E05263]' : 'bg-[#9E3F4D]'}`}
-                          style={{ width: `${barWidth}%` }}
-                        />
-                      </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">

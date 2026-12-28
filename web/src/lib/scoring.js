@@ -409,8 +409,6 @@ function computeMetaScore(stat) {
   const isTrendingUp = trendBan >= 2 || trendPick >= 0.35
   if (isTrendingUp) {
     reasons.push({ priority: 66, text: 'Tren meta sedang naik' })
-  } else if (br >= 30) {
-    reasons.push({ priority: 56, text: `Prioritas meta (Ban ${br.toFixed(0)}%)` })
   }
 
   return { score, alpha: effectiveAlpha, isLowSample, isTrendingUp, reasons }
