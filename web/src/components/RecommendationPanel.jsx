@@ -217,7 +217,7 @@ export function RecommendationPanel({
             </button>
           </div>
 
-          <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2">
             {pickResult.recommendations.map((rec, idx) => {
               const hasVisualTargets =
                 (rec.counterTargets && rec.counterTargets.length > 0) ||
@@ -368,7 +368,7 @@ export function RecommendationPanel({
               Tidak ada kandidat ban untuk role ini.
             </p>
           ) : (
-            <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2">
               {banRecommendations.map((item, idx) => {
                 return (
                   <li
