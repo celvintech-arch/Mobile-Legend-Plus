@@ -83,19 +83,17 @@ const TOURNAMENT_STEPS_MPL_10BAN = [
 
 function flipStepsForSecondPick(steps) {
   return steps.map((step) => {
+    // Fase ban tetap mulai dari tim kita; hanya urutan pick yang dibalik saat Second Pick.
+    if (step.type !== 'pick') return step
     const isAlly = step.side === 'ally'
     const nextSide = isAlly ? 'enemy' : 'ally'
-    const nextGroup =
-      step.type === 'ban'
-        ? isAlly ? 'enemyBans' : 'allyBans'
-        : isAlly ? 'enemyPicks' : 'allyPicks'
-    const actionWord = step.type === 'ban' ? 'Ban' : 'Pick'
+    const nextGroup = isAlly ? 'enemyPicks' : 'allyPicks'
     const sideWord = nextSide === 'ally' ? 'Tim' : 'Musuh'
     return {
       ...step,
       group: nextGroup,
       side: nextSide,
-      label: `${actionWord} ${sideWord} ${step.index + 1}`,
+      label: `Pick ${sideWord} ${step.index + 1}`,
     }
   })
 }

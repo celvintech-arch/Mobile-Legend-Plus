@@ -377,13 +377,20 @@ assert.ok(mythicSteps.slice(0, 10).every((s) => s.type === 'ban'), 'Mythic Ranke
 const mplSteps = DRAFT_FORMATS.mpl.steps
 assert.equal(mplSteps[6].type, 'pick', 'MPL Turnamen: pick fase 1 setelah 6 ban')
 assert.equal(mplSteps[12].type, 'ban', 'MPL Turnamen: ban fase 2 di tengah draft')
-const secondPickFirst = getNextDraftTurn(
+const secondPickBanFirst = getNextDraftTurn(
   { allyBans: [null, null, null, null, null], enemyBans: [null, null, null, null, null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] },
   'legend',
   null,
   false
 )
-assert.equal(secondPickFirst.label, 'Ban Musuh 1', 'Second Pick harus mulai dari Ban Musuh 1')
+assert.equal(secondPickBanFirst.label, 'Ban Tim 1', 'Second Pick: fase ban tetap mulai dari Ban Tim 1')
+const secondPickFirstPick = getNextDraftTurn(
+  { allyBans: ['fanny', 'ling', 'khufra', 'atlas', null], enemyBans: ['estes', 'tigreal', 'brody', 'karrie', null], allyPicks: [null, null, null, null, null], enemyPicks: [null, null, null, null, null] },
+  'legend',
+  null,
+  false
+)
+assert.equal(secondPickFirstPick.label, 'Pick Musuh 1', 'Second Pick: fase pick harus mulai dari Pick Musuh 1')
 const banAssassin = getSmartBanRecommendations({
   heroes: HEROES,
   heroMatchups: HERO_MATCHUPS,
