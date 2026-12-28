@@ -496,7 +496,6 @@ export default function App() {
                 onCopyShareLink={handleCopyShareLink}
                 onSaveDraft={handleSaveDraft}
                 onResetDraft={() => setDraft(createEmptyDraft())}
-                onGoToHeroPool={() => setActiveTab('pool')}
                 activePatch={meta?.patch}
                 simConfig={simConfig}
                 simStep={simStep}

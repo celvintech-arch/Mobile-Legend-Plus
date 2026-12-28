@@ -199,7 +199,6 @@ export function DraftPage({
   onCopyShareLink,
   onSaveDraft,
   onResetDraft,
-  onGoToHeroPool,
   activePatch,
   simConfig,
   simStep,
@@ -230,7 +229,6 @@ export function DraftPage({
     }
     return getNextDraftStep(draft)
   }, [simConfig?.enabled, simStep, draft])
-  const hasHeroPool = heroPoolSlugs.size > 0
 
   return (
     <div className="anim-tab space-y-3">
@@ -468,21 +466,8 @@ export function DraftPage({
           </div>
         </aside>
 
-        {/* CENTER: Command Center (Recommendations + Empty Pool prompt) */}
+        {/* CENTER: Command Center */}
         <div className="min-w-0 space-y-3">
-          {!hasHeroPool && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#463B23] bg-[#19150E] px-3 py-2 text-xs text-[#E4CA8E]">
-              <span>Hero Pool kosong — tandai hero andalan agar saran menyesuaikan gaya mainmu.</span>
-              <button
-                type="button"
-                onClick={onGoToHeroPool}
-                className="press-tactile min-h-9 shrink-0 rounded border border-[#E2B455]/60 px-2.5 text-xs font-semibold text-[#F1D28A]"
-              >
-                Atur Pool
-              </button>
-            </div>
-          )}
-
           <RecommendationPanel
             heroes={heroes}
             heroTags={heroTags}
