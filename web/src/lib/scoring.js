@@ -671,3 +671,84 @@ export function getSmartBanRecommendations({
   results.sort((a, b) => b.score - a.score)
   return results.slice(0, limit)
 }
+
+/**
+ * Hitung profil kekuatan komposisi satu tim (Blue atau Red) untuk Team Power Meter.
+ * Mengembalikan skor 0..100 untuk Early, Late, CC, Frontline, serta % Magic/Physical.
+ */
+export function computeTeamProfile({ heroSlugs = [], heroes = [], heroTags = [] }) {
+  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const team = (heroSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
+
+  if (team.length === 0) {
+    return {
+      count: 0,
+      early: 0,
+      late: 0,
+      cc: 0,
+      frontline: 0,
+      sustain: 0,
+      magicPct: 0,
+      physicalPct: 0,
+    }
+  }
+
+  const tagMap = buildTagMap(heroTags)
+  let early = 0
+  let late = 0
+  let cc = 0
+  let frontline = 0
+  let sustain = 0
+  let magic = 0
+  let physical = 0
+
+  for (const h of team) {
+    const tags = getHeroTags(tagMap, h.id)
+    const roles = (h.roles || []).map((r) => r.toLowerCase())
+    const spike = (h.power_spike || 'mid').toLowerCase()
+
+    if (spike === 'early') early += 1.25
+    else if (spike === 'mid') {
+      early += 0.55
+      late += 0.55
+    } else if (spike === 'late') late += 1.35
+    else {
+      early += 0.5
+      late += 0.5
+    }
+
+    if (hasAnyTag(tags, ['early_bully']) > 0) early += 0.65
+    if (hasAnyTag(tags, ['late_scaler']) > 0) late += 0.65
+
+    const ccW = hasAnyTag(tags, ['suppression', 'hard_cc', 'aoe_cc', 'cc'])
+    if (ccW > 0) cc += Math.min(ccW, 1.5)
+
+    const frontW = hasAnyTag(tags, ['frontliner', 'initiator'])
+    if (frontW > 0 || roles.includes('tank')) frontline += Math.max(frontW, 1.0)
+
+    const susW = hasAnyTag(tags, ['regen', 'shield', 'sustain'])
+    if (susW > 0) sustain += Math.min(susW, 1.5)
+
+    const dt = (h.damage_type || '').toLowerCase()
+    if (dt === 'magic' || roles.includes('mage')) magic += 1
+    else if (dt === 'mixed') {
+      magic += 0.5
+      physical += 0.5
+    } else if (dt === 'physical') physical += 1
+  }
+
+  const totalDmg = magic + physical
+  const magicPct = totalDmg > 0 ? Math.round((magic / totalDmg) * 100) : 0
+  const physicalPct = totalDmg > 0 ? 100 - magicPct : 0
+
+  return {
+    count: team.length,
+    early: Math.round(clamp((early / 5.5) * 100)),
+    late: Math.round(clamp((late / 5.5) * 100)),
+    cc: Math.round(clamp((cc / 4.8) * 100)),
+    frontline: Math.round(clamp((frontline / 3.4) * 100)),
+    sustain: Math.round(clamp((sustain / 4.2) * 100)),
+    magicPct,
+    physicalPct,
+  }
+}

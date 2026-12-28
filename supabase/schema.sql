@@ -178,6 +178,7 @@ CREATE TABLE IF NOT EXISTS public.items (
   tags             TEXT[] NOT NULL DEFAULT '{}',      -- contoh: {'anti_heal', 'phys_def'}
   triggers         TEXT[] NOT NULL DEFAULT '{}',      -- contoh: {'regen', 'shield'}
   reason_template  TEXT,                              -- contoh: 'Kurangi efek heal/shield musuh'
+  icon_url         TEXT,                              -- ikon item/spell/emblem dari API
   is_active        BOOLEAN NOT NULL DEFAULT true,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()

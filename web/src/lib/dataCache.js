@@ -162,7 +162,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
       ),
       fetchAllRows(
         'items',
-        'id, external_id, slug, name, category, cost, tags, triggers, reason_template, is_active',
+        'id, external_id, slug, name, category, cost, tags, triggers, reason_template, icon_url, is_active',
         'id'
       ),
     ])

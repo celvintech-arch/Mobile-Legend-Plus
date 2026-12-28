@@ -4,6 +4,7 @@ import { STANDARD_LANES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { HeroAvatar } from './HeroAvatar'
+import { ItemBadge } from './ItemBadge'
 import { LaneIcon } from './LaneIcon'
 import { TierBadge } from './TierBadge'
 
@@ -12,15 +13,6 @@ const SUB_TABS = [
   { id: 'ban', label: 'Smart Ban' },
   { id: 'build', label: 'Adaptive Build' },
 ]
-
-const ITEM_FRAME = {
-  attack: 'border-[#9E3F3F] bg-[#211314] text-[#F4B4B8]',
-  magic: 'border-[#5D4696] bg-[#191426] text-[#D0C1F7]',
-  defense: 'border-[#3B628F] bg-[#121B26] text-[#B7D5F7]',
-  movement: 'border-[#397A5C] bg-[#11201A] text-[#A8E3C6]',
-  battle_spell: 'border-[#8E7134] bg-[#201A0F] text-[#F1D28A]',
-  emblem: 'border-[#6A5A3E] bg-[#1C1812] text-[#E6D1AA]',
-}
 
 export function RecommendationPanel({
   heroes,
@@ -396,15 +388,7 @@ export function RecommendationPanel({
                     {flag.items.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pl-6">
                         {flag.items.map((it) => (
-                          <span
-                            key={it.slug}
-                            title={it.note}
-                            className={`rounded border px-2.5 py-1 text-[11px] font-semibold ${
-                              ITEM_FRAME[it.category] || ITEM_FRAME.defense
-                            }`}
-                          >
-                            {it.name}
-                          </span>
+                          <ItemBadge key={it.slug} item={it} />
                         ))}
                       </div>
                     ) : (

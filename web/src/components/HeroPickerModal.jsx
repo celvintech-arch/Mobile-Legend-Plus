@@ -18,12 +18,14 @@ export function HeroPickerModal({
 }) {
   const [query, setQuery] = useState('')
   const [laneFilter, setLaneFilter] = useState('ALL')
+  const [damageFilter, setDamageFilter] = useState('ALL')
   const searchInputRef = useRef(null)
 
   useEffect(() => {
     if (isOpen) {
       setQuery('')
       setLaneFilter('ALL')
+      setDamageFilter('ALL')
       const timer = setTimeout(() => searchInputRef.current?.focus(), 40)
       return () => clearTimeout(timer)
     }
@@ -46,6 +48,14 @@ export function HeroPickerModal({
           const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
           if (!lanes.some((l) => l.toLowerCase() === laneFilter.toLowerCase())) return false
         }
+        if (damageFilter !== 'ALL') {
+          const dt = (hero.damage_type || '').toLowerCase()
+          const roles = (hero.roles || []).map((r) => r.toLowerCase())
+          const isMagic = dt === 'magic' || roles.includes('mage')
+          if (damageFilter === 'magic' && !isMagic) return false
+          if (damageFilter === 'physical' && dt !== 'physical') return false
+          if (damageFilter === 'mixed' && dt !== 'mixed') return false
+        }
         if (!q) return true
         return (
           hero.name.toLowerCase().includes(q) ||
@@ -59,7 +69,7 @@ export function HeroPickerModal({
         if (aInPool !== bInPool) return aInPool - bInPool
         return a.name.localeCompare(b.name)
       })
-  }, [heroes, query, laneFilter, heroPoolSlugs])
+  }, [heroes, query, laneFilter, damageFilter, heroPoolSlugs])
 
   if (!isOpen) return null
 
@@ -151,6 +161,37 @@ export function HeroPickerModal({
               )
             })}
           </div>
+
+          <div className="flex gap-1">
+            {[
+              { id: 'ALL', label: 'Semua' },
+              { id: 'magic', label: 'Magic' },
+              { id: 'physical', label: 'Physical' },
+              { id: 'mixed', label: 'Mixed' },
+            ].map((dm) => {
+              const active = damageFilter === dm.id
+              return (
+                <button
+                  key={dm.id}
+                  type="button"
+                  onClick={() => setDamageFilter(dm.id)}
+                  className={`press-tactile h-8 rounded border px-2.5 text-[11px] font-semibold ${
+                    active
+                      ? dm.id === 'magic'
+                        ? 'border-[#8F70D6] bg-[#8F70D6]/20 text-[#D0C1F7]'
+                        : dm.id === 'physical'
+                          ? 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]'
+                          : dm.id === 'mixed'
+                            ? 'border-[#4CC38A] bg-[#4CC38A]/20 text-[#A8E3C6]'
+                            : 'border-[#E2B455] bg-[#E2B455]/15 text-[#F1D28A]'
+                      : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+                  }`}
+                >
+                  {dm.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2.5 pb-safe">
@@ -162,6 +203,7 @@ export function HeroPickerModal({
                 onClick={() => {
                   setQuery('')
                   setLaneFilter('ALL')
+                  setDamageFilter('ALL')
                 }}
                 className="press-tactile min-h-10 rounded border border-[#2F3644] bg-[#1D212A] px-4 text-xs font-semibold text-[#ECEEF2]"
               >

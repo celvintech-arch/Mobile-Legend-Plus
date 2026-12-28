@@ -715,9 +715,9 @@ def normalize_items(
 ) -> list[dict[str, Any]]:
     """
     Normalisasi daftar item/spell/emblem dari Rone Arena API:
-    - /api/academy/equipment : record.data = {"equipid": 10002, "equipname": "Bud of Hope"}
-    - /api/academy/spells    : record.data = {"battleskillid": 20160, "__data": {"skillname": "Arrival"}}
-    - /api/academy/emblems   : record.data = {"emblemskill": {"skillid": 61010, "skillname": "Weapons Master"}}
+    - /api/academy/equipment : record.data = {"equipid": 10002, "equipname": "Bud of Hope", "equipicon": "..."}
+    - /api/academy/spells    : record.data = {"battleskillid": 20160, "__data": {"skillname": "Arrival", "skillicon": "..."}}
+    - /api/academy/emblems   : record.data = {"emblemskill": {"skillid": 61010, "skillname": "Weapons Master", "skillicon": "..."}}
     Juga tetap kompatibel dengan format flat untuk mode --source mock.
     """
     rows: list[dict[str, Any]] = []
@@ -727,26 +727,31 @@ def normalize_items(
     for record in extract_list_payload(raw):
         item = record.get("data") if isinstance(record.get("data"), dict) else record
         explicit_cat = False
+        icon_raw = None
 
         if "equipname" in item or "equipid" in item:
             name = str(item.get("equipname") or "").strip()
             ext_id = to_int(item.get("equipid"))
+            icon_raw = item.get("equipicon")
             category = default_category
         elif isinstance(item.get("__data"), dict) and "battleskillid" in item:
             inner = item["__data"]
             name = str(inner.get("skillname") or "").strip()
             ext_id = to_int(item.get("battleskillid") or inner.get("skillid"))
+            icon_raw = inner.get("skillicon")
             category = "battle_spell"
             explicit_cat = True
         elif isinstance(item.get("emblemskill"), dict):
             inner = item["emblemskill"]
             name = str(inner.get("skillname") or "").strip()
             ext_id = to_int(inner.get("skillid") or item.get("giftid"))
+            icon_raw = inner.get("skillicon")
             category = "emblem"
             explicit_cat = True
         else:
             name = str(item.get("name") or "").strip()
             ext_id = to_int(item.get("id") or item.get("item_id") or item.get("external_id"))
+            icon_raw = item.get("icon_url")
             raw_cat = str(item.get("category") or "").strip().lower()
             if raw_cat in VALID_ITEM_CATEGORIES:
                 category = raw_cat
@@ -776,6 +781,8 @@ def normalize_items(
         if cost is not None and cost < 0:
             cost = None
 
+        icon_url = str(icon_raw).strip() if icon_raw and str(icon_raw).strip().startswith("http") else None
+
         rows.append({
             "external_id": ext_id,
             "slug": slug,
@@ -783,6 +790,7 @@ def normalize_items(
             "category": category,
             "has_explicit_category": explicit_cat,
             "cost": cost,
+            "icon_url": icon_url,
             "is_active": True,
         })
     return rows
@@ -1259,7 +1267,7 @@ def sync_to_supabase(
     if payload.items:
         existing_items_rows = fetch_all_rows(
             lambda: client.table("items")
-            .select("slug, category, cost, tags, triggers, reason_template, external_id")
+            .select("slug, category, cost, tags, triggers, reason_template, external_id, icon_url")
         )
         existing_items = {r["slug"]: r for r in existing_items_rows}
         ext_owner_item = {
@@ -1298,6 +1306,7 @@ def sync_to_supabase(
                 "tags": (prev or {}).get("tags") or [],
                 "triggers": (prev or {}).get("triggers") or [],
                 "reason_template": (prev or {}).get("reason_template"),
+                "icon_url": it.get("icon_url") or (prev or {}).get("icon_url"),
                 "is_active": it["is_active"],
             })
 

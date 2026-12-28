@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
-import { Ban, BookmarkPlus, Play, Plus, RotateCcw, Star } from 'lucide-react'
+import { ArrowLeftRight, Ban, BookmarkPlus, Copy, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
 import { RecommendationPanel } from '../components/RecommendationPanel'
+import { TeamPowerMeter } from '../components/TeamPowerMeter'
 
 function getNextDraftStep(draft) {
   const banAllyIdx = draft.allyBans.findIndex((s) => !s)
@@ -192,6 +193,8 @@ export function DraftPage({
   onSelectHeroDetail,
   onQuickPick,
   onQuickBan,
+  onSwapSides,
+  onCopyDraft,
   onSaveDraft,
   onResetDraft,
   onGoToHeroPool,
@@ -240,6 +243,28 @@ export function DraftPage({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onSwapSides}
+            disabled={filledCounts.total === 0}
+            title="Tukar sisi Tim ↔ Musuh"
+            aria-label="Tukar sisi Tim dan Musuh"
+            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#4D93F6] hover:text-[#4D93F6] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Swap</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCopyDraft}
+            disabled={filledCounts.allyPicks + filledCounts.enemyPicks === 0}
+            title="Salin ringkasan draft untuk WhatsApp/Discord"
+            aria-label="Salin ringkasan draft"
+            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Copy className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Salin</span>
+          </button>
           <button
             type="button"
             onClick={onSaveDraft}
@@ -409,6 +434,13 @@ export function DraftPage({
             onQuickPick={onQuickPick}
             onQuickBan={onQuickBan}
             onSelectHeroDetail={onSelectHeroDetail}
+          />
+
+          <TeamPowerMeter
+            allyPickSlugs={draft.allyPicks}
+            enemyPickSlugs={draft.enemyPicks}
+            heroes={heroes}
+            heroTags={heroTags}
           />
         </div>
 

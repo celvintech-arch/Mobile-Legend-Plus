@@ -144,6 +144,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Kurangi efek heal & shield musuh',
       })),
       fallbackRule:
@@ -170,6 +171,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Lepas & kebal sementara dari crowd control',
       })),
       fallbackRule:
@@ -191,6 +193,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Redam magic damage musuh',
       })),
       fallbackRule:
@@ -212,6 +215,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Redam physical damage musuh',
       })),
       fallbackRule:
@@ -233,6 +237,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Efektif menembus HP/defense frontliner musuh',
       })),
       fallbackRule:
@@ -268,6 +273,7 @@ export function getAdaptiveBuildAdvice({
         slug: it.slug,
         name: it.name,
         category: it.category,
+        icon_url: it.icon_url || null,
         note: it.reason_template || 'Opsi bertahan dari burst/dive musuh',
       })),
       fallbackRule: 'Pertimbangkan item/spell bertahan hidup dan jaga posisi backline.',

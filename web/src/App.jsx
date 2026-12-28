@@ -3,6 +3,7 @@ import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
+import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
 import { StatusBadge } from './components/StatusBadge'
@@ -169,6 +170,54 @@ export default function App() {
     setToast('Draft disimpan ke Riwayat (tab Info).')
   }
 
+  function handleSwapSides() {
+    setDraft((prev) => ({
+      allyBans: [...prev.enemyBans],
+      enemyBans: [...prev.allyBans],
+      allyPicks: [...prev.enemyPicks],
+      enemyPicks: [...prev.allyPicks],
+    }))
+    setToast('Sisi Tim ↔ Musuh ditukar.')
+  }
+
+  async function handleCopyDraft() {
+    const nameOf = (slug) => heroesBySlug.get(slug)?.name || slug
+    const allyPicks = draft.allyPicks.filter(Boolean).map(nameOf)
+    const enemyPicks = draft.enemyPicks.filter(Boolean).map(nameOf)
+    const allyBans = draft.allyBans.filter(Boolean).map(nameOf)
+    const enemyBans = draft.enemyBans.filter(Boolean).map(nameOf)
+
+    const build = getAdaptiveBuildAdvice({
+      heroes,
+      heroTags: meta?.heroTags || [],
+      items: meta?.items || [],
+      enemyPickSlugs: draft.enemyPicks,
+    })
+
+    const lines = [
+      `ML+ Draft Desk (Patch ${meta?.patch?.id || '-'} · ${rankTier})`,
+      `Tim   : ${allyPicks.join(', ') || '-'}`,
+      `Musuh : ${enemyPicks.join(', ') || '-'}`,
+    ]
+    if (allyBans.length || enemyBans.length) {
+      lines.push(`Ban   : [${allyBans.join(', ') || '-'}] vs [${enemyBans.join(', ') || '-'}]`)
+    }
+    if (build.flags.length > 0) {
+      lines.push('Saran Build:')
+      for (const f of build.flags.slice(0, 4)) {
+        const itemNames = f.items.slice(0, 3).map((i) => i.name).join(', ')
+        lines.push(`- ${f.title}${itemNames ? `: ${itemNames}` : ''}`)
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      setToast('Ringkasan draft disalin ke clipboard.')
+    } catch {
+      setToast('Gagal menyalin otomatis. Izinkan akses clipboard browser.')
+    }
+  }
+
   function handleUpdateHistoryResult(id, result) {
     setDraftHistory((prev) => prev.map((e) => (e.id === id ? { ...e, result } : e)))
   }
@@ -280,6 +329,8 @@ export default function App() {
                 onSelectHeroDetail={setDetailHero}
                 onQuickPick={handleQuickPick}
                 onQuickBan={handleQuickBan}
+                onSwapSides={handleSwapSides}
+                onCopyDraft={handleCopyDraft}
                 onSaveDraft={handleSaveDraft}
                 onResetDraft={() => setDraft(createEmptyDraft())}
                 onGoToHeroPool={() => setActiveTab('pool')}

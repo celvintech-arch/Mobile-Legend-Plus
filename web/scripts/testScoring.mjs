@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  computeTeamProfile,
   detectDraftPhase,
   getDraftRecommendations,
   getSmartBanRecommendations,
@@ -84,7 +85,7 @@ const HERO_MATCHUPS = [
 ]
 
 const ITEMS = [
-  { id: 1, slug: 'dominance-ice', name: 'Dominance Ice', category: 'defense', tags: ['anti_heal', 'phys_def'], triggers: ['regen', 'shield', 'dps'], reason_template: 'Kurangi heal/shield musuh' },
+  { id: 1, slug: 'dominance-ice', name: 'Dominance Ice', category: 'defense', tags: ['anti_heal', 'phys_def'], triggers: ['regen', 'shield', 'dps'], reason_template: 'Kurangi heal/shield musuh', icon_url: 'https://example.com/dominance-ice.png' },
   { id: 2, slug: 'glowing-wand', name: 'Glowing Wand', category: 'magic', tags: ['anti_heal', 'anti_tank'], triggers: ['regen', 'shield'], reason_template: 'Anti-heal magic damage' },
   { id: 3, slug: 'sea-halberd', name: 'Sea Halberd', category: 'attack', tags: ['anti_heal', 'anti_tank'], triggers: ['regen', 'shield'], reason_template: 'Anti-heal physical damage' },
   { id: 4, slug: 'athenas-shield', name: "Athena's Shield", category: 'defense', tags: ['magic_def'], triggers: ['burst'], reason_template: 'Redam burst magic' },
@@ -228,6 +229,18 @@ const s8Xavier = s8.recommendations.find((r) => r.hero.slug === 'xavier')
 assert.ok(s8Xavier && s8Xavier.components.synergy > 50, 'Skenario 8 gagal: bonus sinergi Xavier tidak aktif')
 console.log(`PASS [8] Sinergi Tigreal -> Xavier synergy=${s8Xavier.components.synergy} (${s8Xavier.reasons.join(' • ')})`)
 
+// Skenario 9: computeTeamProfile + icon_url diteruskan ke Adaptive Build
+const teamA = computeTeamProfile({
+  heroSlugs: ['tigreal', 'xavier', 'karrie', 'fanny'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+})
+assert.equal(teamA.count, 4)
+assert.ok(teamA.cc > 0 && teamA.frontline > 0 && teamA.magicPct > 0 && teamA.physicalPct > 0)
+const domIcon = s2AntiHeal.items.find((i) => i.slug === 'dominance-ice')?.icon_url
+assert.equal(domIcon, 'https://example.com/dominance-ice.png', 'icon_url harus diteruskan ke Adaptive Build')
+console.log(`PASS [9] TeamPowerMeter (early=${teamA.early}, late=${teamA.late}, cc=${teamA.cc}, front=${teamA.frontline}, M${teamA.magicPct}%/P${teamA.physicalPct}%) & item icon_url OK`)
+
 // Bonus cek Smart Ban (Fanny & Ling mengancam pool/tim)
 const banRecs = getSmartBanRecommendations({
   heroes: HEROES,
@@ -242,4 +255,4 @@ const banRecs = getSmartBanRecommendations({
 assert.ok(banRecs.length === 3 && banRecs[0].hero.slug === 'fanny', `Smart Ban gagal: ${banRecs.map((b) => b.hero.slug)}`)
 console.log(`PASS [Bonus] Smart Ban Top 3: ${banRecs.map((b) => `${b.hero.name} (${b.score})`).join(', ')}`)
 
-console.log('\nSEMUA 8 SKENARIO (+ BONUS SMART BAN) LULUS!')
+console.log('\nSEMUA 9 SKENARIO (+ BONUS SMART BAN) LULUS!')
