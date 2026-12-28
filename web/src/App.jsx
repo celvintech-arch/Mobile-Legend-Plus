@@ -21,10 +21,10 @@ function createEmptyDraft() {
 }
 
 const TABS = [
-  { id: 'draft', label: 'Draft 5v5', icon: Swords },
-  { id: 'tier', label: 'Tier List', icon: Trophy },
-  { id: 'pool', label: 'Hero Pool', icon: Star },
-  { id: 'info', label: 'Info & Meta', icon: Info },
+  { id: 'draft', label: 'Draft', icon: Swords },
+  { id: 'tier', label: 'Tier', icon: Trophy },
+  { id: 'pool', label: 'Pool', icon: Star },
+  { id: 'info', label: 'Info', icon: Info },
 ]
 
 export default function App() {
@@ -45,15 +45,11 @@ export default function App() {
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
 
   const fetchMeta = useCallback(async (forceRefresh = false) => {
-    if (forceRefresh) {
-      setIsRefreshing(true)
-    } else {
-      setIsLoading(true)
-    }
+    if (forceRefresh) setIsRefreshing(true)
+    else setIsLoading(true)
+
     const result = await loadMetaBundle({ forceRefresh })
-    if (result.data) {
-      setMeta(result.data)
-    }
+    if (result.data) setMeta(result.data)
     setDataSource(result.source)
     setWarning(result.warning)
     setError(result.error)
@@ -75,7 +71,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => setToast(null), 2600)
+    const timer = setTimeout(() => setToast(null), 2400)
     return () => clearTimeout(timer)
   }, [toast])
 
@@ -83,17 +79,13 @@ export default function App() {
 
   const heroesById = useMemo(() => {
     const map = new Map()
-    for (const h of heroes) {
-      map.set(h.id, h)
-    }
+    for (const h of heroes) map.set(h.id, h)
     return map
   }, [heroes])
 
   const heroesBySlug = useMemo(() => {
     const map = new Map()
-    for (const h of heroes) {
-      map.set(h.slug, h)
-    }
+    for (const h of heroes) map.set(h.slug, h)
     return map
   }, [heroes])
 
@@ -101,7 +93,6 @@ export default function App() {
     const map = new Map()
     const stats = meta?.heroStats || []
     const activeWindow = meta?.patch?.active_window
-
     for (const s of stats) {
       if (s.rank_tier !== rankTier) continue
       if (activeWindow && s.time_window !== activeWindow && map.has(s.hero_id)) continue
@@ -173,19 +164,13 @@ export default function App() {
   }
 
   function handleSaveDraft() {
-    const entry = createDraftHistoryEntry({
-      draft,
-      rankTier,
-      patchId: meta?.patch?.id,
-    })
+    const entry = createDraftHistoryEntry({ draft, rankTier, patchId: meta?.patch?.id })
     setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
-    setToast('Draft tersimpan ke Riwayat (cek di tab Info & Meta).')
+    setToast('Draft disimpan ke Riwayat (tab Info).')
   }
 
   function handleUpdateHistoryResult(id, result) {
-    setDraftHistory((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, result } : e))
-    )
+    setDraftHistory((prev) => prev.map((e) => (e.id === id ? { ...e, result } : e)))
   }
 
   function handleDeleteHistoryEntry(id) {
@@ -195,96 +180,82 @@ export default function App() {
   function handleTogglePoolHero(lane, slug) {
     setHeroPool((prev) => {
       const current = new Set(prev[lane] || [])
-      if (current.has(slug)) {
-        current.delete(slug)
-      } else {
-        current.add(slug)
-      }
+      if (current.has(slug)) current.delete(slug)
+      else current.add(slug)
       return { ...prev, [lane]: [...current] }
     })
   }
 
   return (
-    <div className="min-h-dvh bg-[#0B1120] text-[#F1F5F9]">
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#24324B] bg-[#0B1120]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-sky-500/15 text-sky-300">
-              <Shield className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold tracking-tight text-white">
-                Aplikasi ML Plus
-              </p>
-              <p className="truncate text-[11px] text-[#94A3B8]">
-                Draft Helper · v0.2
-              </p>
-            </div>
+    <div className="min-h-dvh bg-[#0E1013] text-[#ECEEF2]">
+      {/* Solid Tactical Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[#262B36] bg-[#111318]">
+        <div className="mx-auto flex h-12 max-w-4xl items-center justify-between gap-3 px-3 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[#E2B455]/60 bg-[#1C1810] text-[#E2B455]">
+              <Shield className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="font-display truncate text-base font-bold uppercase tracking-wider text-white">
+              ML+ Draft Desk
+            </span>
+            {meta?.patch?.id && (
+              <span className="hidden text-[11px] font-medium text-[#9A9FA9] tabular-nums sm:inline">
+                v{meta.patch.id} · {meta.patch.active_window}
+              </span>
+            )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Desktop Inline Tabs */}
+          <nav aria-label="Navigasi utama" className="hidden h-full items-stretch sm:flex">
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative inline-flex items-center px-3.5 text-xs font-semibold tracking-wide transition-colors ${
+                    isActive ? 'text-[#ECEEF2]' : 'text-[#9A9FA9] hover:text-[#ECEEF2]'
+                  }`}
+                >
+                  {tab.label}
+                  {isActive && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E2B455]" aria-hidden="true" />
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+
+          <div className="shrink-0">
             {meta?.patch && (
-              <StatusBadge
-                status={meta.patch.data_status}
-                isOffline={dataSource === 'cache_offline'}
-              />
+              <StatusBadge status={meta.patch.data_status} isOffline={dataSource === 'cache_offline'} />
             )}
           </div>
         </div>
-
-        {/* Desktop Nav */}
-        <nav
-          aria-label="Navigasi utama"
-          className="mx-auto hidden max-w-5xl gap-1 px-4 pb-2 sm:flex"
-        >
-          {TABS.map((tab) => {
-            const Icon = tab.icon
-            const isActive = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
-                    : 'text-[#94A3B8] hover:bg-[#182235] hover:text-slate-100'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {tab.label}
-              </button>
-            )
-          })}
-        </nav>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl px-4 pb-24 pt-4 sm:pb-10">
+      <main className="mx-auto max-w-4xl px-3 pb-20 pt-3 sm:px-4 sm:pb-10">
         {isLoading && !meta ? (
           <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-sky-400" aria-hidden="true" />
-            <p className="text-sm text-[#94A3B8]">Memuat data hero & patch dari Supabase...</p>
+            <Loader2 className="h-7 w-7 animate-spin text-[#E2B455]" aria-hidden="true" />
+            <p className="text-xs text-[#9A9FA9]">Memuat data hero & patch...</p>
           </div>
         ) : error && !meta ? (
-          <div className="mx-auto max-w-lg space-y-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5">
-            <h1 className="text-base font-semibold text-rose-200">
+          <div className="mx-auto max-w-lg space-y-3 rounded-lg border border-[#562A32] bg-[#1D1316] p-5">
+            <h1 className="font-display text-lg font-bold uppercase text-[#F08A95]">
               Belum Terhubung ke Supabase
             </h1>
-            <p className="text-xs leading-relaxed text-rose-100/90">{error}</p>
-            <p className="text-xs leading-relaxed text-slate-300">
-              Salin <code className="rounded bg-slate-800 px-1 py-0.5">web/.env.example</code> menjadi{' '}
-              <code className="rounded bg-slate-800 px-1 py-0.5">web/.env</code>, isi{' '}
-              <code className="rounded bg-slate-800 px-1 py-0.5">VITE_SUPABASE_URL</code> dan{' '}
-              <code className="rounded bg-slate-800 px-1 py-0.5">VITE_SUPABASE_PUBLISHABLE_KEY</code>{' '}
-              (<code className="rounded bg-slate-800 px-1 py-0.5">sb_publishable_...</code>), lalu restart dev server.
+            <p className="text-xs leading-relaxed text-[#ECEEF2]">{error}</p>
+            <p className="text-xs leading-relaxed text-[#9A9FA9]">
+              Salin <code className="rounded bg-[#0E1013] px-1 py-0.5">web/.env.example</code> ke <code className="rounded bg-[#0E1013] px-1 py-0.5">web/.env</code>, isi URL dan Publishable Key (<code className="rounded bg-[#0E1013] px-1 py-0.5">sb_publishable_...</code>), lalu muat ulang.
             </p>
             <button
               type="button"
               onClick={() => fetchMeta(true)}
-              className="min-h-11 rounded-lg border border-rose-400/50 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
+              className="press-tactile min-h-10 rounded border border-[#E05263] bg-[#E05263]/15 px-4 text-xs font-semibold text-[#F08A95]"
             >
               Coba Lagi
             </button>
@@ -354,20 +325,20 @@ export default function App() {
         )}
       </main>
 
-      {/* Toast feedback */}
+      {/* Toast */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-emerald-400/40 bg-[#111827] px-4 py-2.5 text-xs font-medium text-emerald-200 shadow-lg sm:bottom-6"
+          className="anim-sheet fixed bottom-18 left-1/2 z-50 -translate-x-1/2 rounded-md border border-[#4CC38A]/60 bg-[#15181E] px-3.5 py-2 text-xs font-medium text-[#ECEEF2] shadow-lg sm:bottom-6"
         >
           {toast}
         </div>
       )}
 
-      {/* Mobile Bottom Navigation */}
+      {/* Solid Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi bawah mobile"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#24324B] bg-[#0B1120]/95 backdrop-blur pb-safe sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#262B36] bg-[#111318] pb-safe sm:hidden"
       >
         <div className="grid grid-cols-4">
           {TABS.map((tab) => {
@@ -379,11 +350,14 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-sky-300' : 'text-[#94A3B8]'
+                className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                  isActive ? 'text-[#E2B455]' : 'text-[#9A9FA9]'
                 }`}
               >
-                <Icon className="h-5 w-5" aria-hidden="true" />
+                {isActive && (
+                  <span className="absolute inset-x-4 top-0 h-[2px] bg-[#E2B455]" aria-hidden="true" />
+                )}
+                <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             )
@@ -391,7 +365,6 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Hero Picker Modal / Bottom Sheet */}
       <HeroPickerModal
         isOpen={Boolean(pickerTarget)}
         slotLabel={pickerTarget?.label || ''}
@@ -405,7 +378,6 @@ export default function App() {
         onClose={() => setPickerTarget(null)}
       />
 
-      {/* Hero Detail Modal */}
       <HeroDetailModal
         hero={detailHero}
         stat={detailHero ? statsByHeroId.get(detailHero.id) : null}

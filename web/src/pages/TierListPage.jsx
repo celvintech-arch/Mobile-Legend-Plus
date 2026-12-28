@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowUpDown, Search, Star, TrendingUp } from 'lucide-react'
+import { ArrowUpDown, Search, Star } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, STANDARD_LANES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { HeroAvatar } from '../components/HeroAvatar'
 
@@ -64,21 +64,23 @@ export function TierListPage({
   }, [heroes, statsByHeroId, laneFilter, sortBy, query])
 
   return (
-    <div className="space-y-4">
+    <div className="anim-tab space-y-3">
       {/* Header & Controls */}
-      <section className="space-y-3 rounded-2xl border border-[#24324B] bg-[#111827] p-4">
+      <div className="space-y-2.5 border-b border-[#262B36] pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-lg font-semibold text-[#F1F5F9]">Tier List & Meta Explorer</h1>
-            <p className="text-xs text-[#94A3B8]">
-              Ketuk hero mana pun untuk melihat tag mekanik, counter, dan sinergi.
+            <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+              Tier List Meta
+            </h1>
+            <p className="text-xs text-[#9A9FA9]">
+              Ketuk hero untuk tag mekanik, counter, dan sinergi.
             </p>
           </div>
           <select
             aria-label="Pilih Rank Tier"
             value={rankTier}
             onChange={(e) => onRankTierChange(e.target.value)}
-            className="min-h-11 rounded-lg border border-[#24324B] bg-[#0B1120] px-3 text-xs font-semibold text-[#F1F5F9]"
+            className="min-h-11 rounded-md border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2]"
           >
             {ACTIVE_RANK_TIERS.map((tier) => (
               <option key={tier.id} value={tier.id}>{tier.label}</option>
@@ -89,29 +91,28 @@ export function TierListPage({
           </select>
         </div>
 
-        {/* Search + Sort */}
         <div className="flex flex-wrap gap-2">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari nama atau alias (mis. haya, lance, yss)..."
+              placeholder="Cari nama atau alias (haya, lance, yss)..."
               aria-label="Cari hero di Tier List"
-              className="min-h-11 w-full rounded-xl border border-[#24324B] bg-[#0B1120] pl-10 pr-4 text-xs text-[#F1F5F9] placeholder:text-slate-500"
+              className="min-h-11 w-full rounded-md border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
             />
           </div>
-          <div className="flex items-center gap-1.5 rounded-xl border border-[#24324B] bg-[#0B1120] px-2.5">
-            <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          <div className="flex items-center gap-1 rounded-md border border-[#2F3644] bg-[#15181E] px-2">
+            <ArrowUpDown className="h-3.5 w-3.5 text-[#9A9FA9]" aria-hidden="true" />
             <select
               aria-label="Urutkan berdasarkan"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="min-h-11 bg-transparent text-xs font-semibold text-slate-200 focus:outline-none"
+              className="min-h-11 bg-transparent text-xs font-semibold text-[#ECEEF2] focus:outline-none"
             >
               {SORT_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id} className="bg-[#111827]">
+                <option key={opt.id} value={opt.id} className="bg-[#15181E]">
                   {opt.label}
                 </option>
               ))}
@@ -119,106 +120,94 @@ export function TierListPage({
           </div>
         </div>
 
-        {/* Lane chips */}
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setLaneFilter('ALL')}
-            className={`min-h-11 shrink-0 rounded-lg border px-3 text-xs font-semibold ${
-              laneFilter === 'ALL'
-                ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                : 'border-[#24324B] bg-[#0B1120] text-slate-300'
-            }`}
-          >
-            Semua Lane
-          </button>
-          {STANDARD_LANES.map((lane) => (
-            <button
-              key={lane}
-              type="button"
-              onClick={() => setLaneFilter(lane)}
-              className={`min-h-11 shrink-0 rounded-lg border px-3 text-xs font-semibold ${
-                laneFilter === lane
-                  ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                  : 'border-[#24324B] bg-[#0B1120] text-slate-300'
-              }`}
-            >
-              {lane.replace(' Lane', '')}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Hero Rows */}
-      <section className="space-y-2">
-        <p className="px-1 text-xs text-[#94A3B8]">
-          Menampilkan <strong className="text-slate-200 tabular-nums">{rows.length}</strong> hero
-        </p>
-        {rows.length === 0 ? (
-          <div className="rounded-2xl border border-[#24324B] bg-[#111827] p-8 text-center text-xs text-[#94A3B8]">
-            Hero tidak ditemukan.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {rows.map(({ hero, stat, wr, pr, br, trendBan, isHiddenOp }, idx) => (
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {['ALL', ...STANDARD_LANES].map((lane) => {
+            const active = laneFilter === lane
+            return (
               <button
-                key={hero.slug}
+                key={lane}
                 type="button"
-                onClick={() => onSelectHeroDetail(hero)}
-                className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-[#24324B] bg-[#111827] p-3 text-left transition-colors hover:border-sky-400/50 hover:bg-[#182235]"
+                onClick={() => setLaneFilter(lane)}
+                className={`press-tactile min-h-10 shrink-0 rounded border px-3 text-xs font-semibold ${
+                  active
+                    ? 'border-[#E2B455] bg-[#E2B455]/15 text-[#F1D28A]'
+                    : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9]'
+                }`}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className="w-5 shrink-0 text-center text-[11px] font-bold text-slate-500 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <HeroAvatar hero={hero} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold text-white">{hero.name}</span>
-                      {heroPoolSlugs.has(hero.slug) && (
-                        <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" aria-label="Hero andalan" />
-                      )}
-                      {isHiddenOp && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
-                          OP
-                        </span>
-                      )}
-                    </div>
-                    <p className="truncate text-[11px] text-[#94A3B8]">
-                      {hero.lanes?.map((l) => l.replace(' Lane', '')).join('/') || '-'} · {hero.power_spike}
-                    </p>
-                  </div>
-                </div>
+                {lane === 'ALL' ? 'Semua' : lane.replace(' Lane', '')}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
-                <div className="grid shrink-0 grid-cols-3 gap-2.5 text-right text-[11px] tabular-nums">
-                  <div>
-                    <p className="text-[9px] uppercase text-slate-500">WR</p>
-                    <p className={`font-semibold ${wr >= 52 ? 'text-emerald-300' : wr >= 49 ? 'text-slate-200' : 'text-rose-300'}`}>
+      {/* Broadcast Table */}
+      <div className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+        <div className="grid grid-cols-[1fr_auto] items-center border-b border-[#262B36] bg-[#111318] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">
+          <span>Hero ({rows.length})</span>
+          <div className="grid grid-cols-3 gap-4 text-right tabular-nums">
+            <span className="w-11">WR</span>
+            <span className="w-11">PR</span>
+            <span className="w-11">BR</span>
+          </div>
+        </div>
+
+        {rows.length === 0 ? (
+          <p className="px-4 py-10 text-center text-xs text-[#9A9FA9]">Hero tidak ditemukan.</p>
+        ) : (
+          <ul className="divide-y divide-[#232732]">
+            {rows.map(({ hero, stat, wr, pr, br, trendBan, isHiddenOp }, idx) => (
+              <li key={hero.slug}>
+                <button
+                  type="button"
+                  onClick={() => onSelectHeroDetail(hero)}
+                  className="grid min-h-14 w-full grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[#1D212A]"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="font-display w-5 shrink-0 text-center text-xs font-bold text-[#676E7D] tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <HeroAvatar hero={hero} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-[13px] font-semibold text-[#ECEEF2]">{hero.name}</span>
+                        {heroPoolSlugs.has(hero.slug) && (
+                          <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
+                        )}
+                        {isHiddenOp && (
+                          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#4CC38A]">
+                            OP
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[11px] text-[#9A9FA9]">
+                        {hero.lanes?.[0]?.replace(' Lane', '') || '-'} · {hero.power_spike}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid shrink-0 grid-cols-3 gap-4 text-right text-xs tabular-nums">
+                    <span className={`w-11 font-semibold ${wr >= 52 ? 'text-[#4CC38A]' : wr >= 49 ? 'text-[#ECEEF2]' : 'text-[#E05263]'}`}>
                       {wr >= 0 ? `${wr.toFixed(1)}%` : '-'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[9px] uppercase text-slate-500">PR</p>
-                    <p className="font-semibold text-sky-300">{pr >= 0 ? `${pr.toFixed(2)}%` : '-'}</p>
-                  </div>
-                  <div>
-                    <p className="text-[9px] uppercase text-slate-500">BR</p>
-                    <p className="font-semibold text-amber-300">
+                    </span>
+                    <span className="w-11 text-[#9A9FA9]">
+                      {pr >= 0 ? `${pr.toFixed(2)}%` : '-'}
+                    </span>
+                    <span className="w-11 font-medium text-[#E2B455]">
                       {br >= 0 ? `${br.toFixed(1)}%` : '-'}
                       {sortBy === 'trend_delta_ban' && trendBan > -900 && stat?.trend_delta_ban != null && (
-                        <span className={`block text-[9px] ${trendBan >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        <span className={`block text-[9px] ${trendBan >= 0 ? 'text-[#4CC38A]' : 'text-[#E05263]'}`}>
                           {trendBan >= 0 ? `+${trendBan.toFixed(1)}` : trendBan.toFixed(1)}
                         </span>
                       )}
-                    </p>
+                    </span>
                   </div>
-                </div>
-              </button>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </section>
+      </div>
     </div>
   )
 }

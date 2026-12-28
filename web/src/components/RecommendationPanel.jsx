@@ -1,38 +1,20 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Ban, ShieldAlert, Sparkles, Star, Swords } from 'lucide-react'
+import { AlertTriangle, Ban, Star, Swords } from 'lucide-react'
 import { STANDARD_LANES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { HeroAvatar } from './HeroAvatar'
 
 const SUB_TABS = [
-  { id: 'pick', label: 'Rekomendasi Pick', icon: Sparkles },
-  { id: 'ban', label: 'Smart Ban', icon: Ban },
-  { id: 'build', label: 'Adaptive Build', icon: ShieldAlert },
+  { id: 'pick', label: 'Pick' },
+  { id: 'ban', label: 'Ban' },
+  { id: 'build', label: 'Build' },
 ]
 
-function getBadgeClass(badge) {
-  switch (badge) {
-    case 'Strong Counter':
-      return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-    case 'Hero Andalan':
-      return 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-    case 'Tren Naik':
-      return 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-    case 'Data Patch Awal':
-    case 'Sampel Kecil':
-      return 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-    case 'Belum Ada Tag':
-      return 'border-slate-600 bg-slate-800/90 text-slate-300'
-    default:
-      return 'border-slate-600 bg-slate-800 text-slate-300'
-  }
-}
-
-function getSeverityClass(severity) {
-  if (severity === 'high') return 'border-rose-500/40 bg-rose-500/10'
-  if (severity === 'medium') return 'border-amber-500/40 bg-amber-500/10'
-  return 'border-sky-500/35 bg-sky-500/10'
+function getSeverityStyle(severity) {
+  if (severity === 'high') return 'text-[#F08A95]'
+  if (severity === 'medium') return 'text-[#E2B455]'
+  return 'text-[#9CC0F8]'
 }
 
 export function RecommendationPanel({
@@ -103,14 +85,13 @@ export function RecommendationPanel({
 
   return (
     <section
-      aria-label="Mesin Rekomendasi Draft"
-      className="space-y-3 rounded-2xl border border-[#24324B] bg-[#111827] p-3.5"
+      aria-label="Rekomendasi Draft"
+      className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]"
     >
-      {/* Sub-tab header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Panel rekomendasi">
+      {/* Flat Tab Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-3">
+        <div className="flex" role="tablist" aria-label="Panel rekomendasi">
           {SUB_TABS.map((tab) => {
-            const Icon = tab.icon
             const isActive = subTab === tab.id
             return (
               <button
@@ -119,304 +100,255 @@ export function RecommendationPanel({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setSubTab(tab.id)}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'border-sky-400 bg-sky-500/20 text-sky-100'
-                    : 'border-[#24324B] bg-[#0B1120] text-[#94A3B8] hover:bg-[#182235] hover:text-slate-100'
+                className={`relative min-h-11 px-3.5 text-xs font-semibold tracking-wide transition-colors ${
+                  isActive ? 'text-[#ECEEF2]' : 'text-[#9A9FA9] hover:text-[#ECEEF2]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {tab.label}
-                {tab.id === 'build' && buildAdvice.flags.length > 0 && (
-                  <span className="rounded-full bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 tabular-nums">
-                    {buildAdvice.flags.length}
-                  </span>
+                <span className="inline-flex items-center gap-1.5">
+                  {tab.label}
+                  {tab.id === 'build' && buildAdvice.flags.length > 0 && (
+                    <span className="font-display rounded bg-[#E05263]/20 px-1.5 text-[11px] font-bold text-[#F08A95] tabular-nums">
+                      {buildAdvice.flags.length}
+                    </span>
+                  )}
+                </span>
+                {isActive && (
+                  <span
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E2B455]"
+                    aria-hidden="true"
+                  />
                 )}
               </button>
             )
           })}
         </div>
 
-        <div className="text-[11px] text-[#94A3B8]">
-          Fase:{' '}
-          <strong className="font-semibold text-sky-300">{pickResult.phaseLabel}</strong>
-        </div>
+        <span className="font-display text-xs font-semibold uppercase tracking-wider text-[#9A9FA9]">
+          {pickResult.phaseLabel}
+        </span>
       </div>
 
-      {/* Konten Tab: Rekomendasi Pick */}
+      {/* Sub-tab: Pick */}
       {subTab === 'pick' && (
-        <div className="space-y-3">
-          {/* Controls: Lane filter + Prioritize Hero Pool */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setTargetLane('ALL')}
-                className={`min-h-11 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
-                  targetLane === 'ALL'
-                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                    : 'border-[#24324B] bg-[#0B1120] text-slate-300 hover:bg-[#182235]'
-                }`}
-              >
-                Semua Lane
-              </button>
+        <div className="anim-tab">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] px-3 py-2">
+            <select
+              aria-label="Filter lane tujuan"
+              value={targetLane}
+              onChange={(e) => setTargetLane(e.target.value)}
+              className="min-h-10 rounded border border-[#2F3644] bg-[#0E1013] px-2.5 text-xs font-semibold text-[#ECEEF2]"
+            >
+              <option value="ALL">Semua Lane</option>
               {STANDARD_LANES.map((lane) => (
-                <button
-                  key={lane}
-                  type="button"
-                  onClick={() => setTargetLane(lane)}
-                  className={`min-h-11 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
-                    targetLane === lane
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-[#24324B] bg-[#0B1120] text-slate-300 hover:bg-[#182235]'
-                  }`}
-                >
-                  {lane.replace(' Lane', '')}
-                </button>
+                <option key={lane} value={lane}>{lane}</option>
               ))}
-            </div>
+            </select>
 
             <button
               type="button"
               aria-pressed={prioritizePool}
               onClick={() => setPrioritizePool((p) => !p)}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors ${
+              className={`press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
                 prioritizePool
-                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                  : 'border-[#24324B] bg-[#0B1120] text-slate-300 hover:bg-[#182235]'
+                  ? 'border-[#E2B455]/60 bg-[#E2B455]/12 text-[#F1D28A]'
+                  : 'border-[#2F3644] bg-[#0E1013] text-[#9A9FA9]'
               }`}
             >
-              <Star className={`h-3.5 w-3.5 ${prioritizePool ? 'fill-amber-400 text-amber-400' : ''}`} aria-hidden="true" />
+              <Star className={`h-3.5 w-3.5 ${prioritizePool ? 'fill-[#E2B455] text-[#E2B455]' : ''}`} aria-hidden="true" />
               Prioritas Pool
             </button>
           </div>
 
-          <p className="text-[11px] text-[#94A3B8]">
-            {pickResult.phaseDescription}
-            {pickResult.limitedSynergyData && (
-              <span className="ml-1 text-amber-300/90">
-                (Catatan: data synergy otomatis masih terbatas, skor synergy memakai tag mekanik & kurasi manual.)
-              </span>
-            )}
-          </p>
-
-          {/* Top 5 Pick Cards */}
-          <div className="space-y-2">
+          <ul className="divide-y divide-[#232732]">
             {pickResult.recommendations.map((rec, idx) => (
-              <article
+              <li
                 key={rec.hero.slug}
-                className="flex flex-col gap-2 rounded-xl border border-[#24324B] bg-[#0B1120] p-3 sm:flex-row sm:items-center"
+                className="flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#191D25]"
               >
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                  <span className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-800 text-[11px] font-bold text-slate-300 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <HeroAvatar hero={rec.hero} size="md" />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onSelectHeroDetail?.(rec.hero)}
-                        className="text-left text-sm font-semibold text-white underline-offset-2 hover:text-sky-300 hover:underline"
-                      >
-                        {rec.hero.name}
-                      </button>
-                      <span className="text-[11px] text-[#94A3B8]">
-                        {rec.hero.lanes?.map((l) => l.replace(' Lane', '')).join('/') || rec.hero.roles?.[0] || 'Flex'}
+                <span className="font-display w-4 shrink-0 text-center text-sm font-bold text-[#676E7D] tabular-nums">
+                  {idx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectHeroDetail?.(rec.hero)}
+                  className="shrink-0 rounded focus-visible:outline-[#E2B455]"
+                  aria-label={`Detail ${rec.hero.name}`}
+                >
+                  <HeroAvatar hero={rec.hero} size="sm" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectHeroDetail?.(rec.hero)}
+                      className="truncate text-left text-sm font-semibold text-[#ECEEF2] hover:text-[#E2B455]"
+                    >
+                      {rec.hero.name}
+                    </button>
+                    <span className="text-[11px] text-[#9A9FA9]">
+                      {rec.hero.lanes?.[0]?.replace(' Lane', '') || rec.hero.roles?.[0] || 'Flex'}
+                    </span>
+                    {rec.inPool && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#E2B455]">
+                        Pool
                       </span>
-                    </div>
-
-                    {/* Reasons */}
-                    <p className="text-xs leading-snug text-slate-200">
-                      {rec.reasons.join(' • ')}
-                    </p>
-
-                    {/* Badges + Component Scores */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {rec.badges.slice(0, 3).map((b) => (
-                        <span
-                          key={b}
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${getBadgeClass(b)}`}
-                        >
-                          {b}
-                        </span>
-                      ))}
-                      <span className="text-[10px] text-slate-500 tabular-nums">
-                        C:{Math.round(rec.components.counter)} Y:{Math.round(rec.components.synergy)} B:{Math.round(rec.components.balance)} M:{Math.round(rec.components.meta)} P:{Math.round(rec.components.comfort)}
+                    )}
+                    {rec.components.counter >= 64 && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#4CC38A]">
+                        Counter
                       </span>
-                    </div>
+                    )}
                   </div>
+                  <p className="truncate text-xs text-[#9A9FA9]">
+                    {rec.reasons.join(' · ')}
+                  </p>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#1e293b] pt-2 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
-                  <div className="text-left sm:text-right">
-                    <p className="text-[10px] uppercase tracking-wide text-[#94A3B8]">Skor</p>
-                    <p className="text-lg font-bold leading-none text-sky-300 tabular-nums">
-                      {rec.score.toFixed(1)}
-                    </p>
-                  </div>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <span className="font-display text-xl font-bold text-[#E2B455] tabular-nums">
+                    {rec.score.toFixed(1)}
+                  </span>
                   {hasEmptyAllyPick && (
                     <button
                       type="button"
                       onClick={() => onQuickPick(rec.hero.slug)}
-                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                      aria-label={`Pick ${rec.hero.name}`}
+                      className="press-tactile inline-flex min-h-10 items-center gap-1 rounded border border-[#4D93F6]/50 bg-[#4D93F6]/12 px-2.5 text-xs font-semibold text-[#8DB9FA] hover:bg-[#4D93F6]/22"
                     >
                       <Swords className="h-3.5 w-3.5" aria-hidden="true" />
-                      Pick
+                      <span className="hidden sm:inline">Pick</span>
                     </button>
                   )}
                 </div>
-              </article>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
-      {/* Konten Tab: Smart Ban */}
+      {/* Sub-tab: Smart Ban */}
       {subTab === 'ban' && (
-        <div className="space-y-2">
-          <p className="text-[11px] text-[#94A3B8]">
-            Prioritas ban berdasarkan ban rate & tren tier{' '}
-            <strong className="text-slate-200">{rankTier}</strong> ditambah ancaman counter ke tim/Hero Pool.
-          </p>
+        <ul className="anim-tab divide-y divide-[#232732]">
           {banRecommendations.map((item, idx) => (
-            <article
+            <li
               key={item.hero.slug}
-              className="flex items-center justify-between gap-3 rounded-xl border border-[#24324B] bg-[#0B1120] p-3"
+              className="flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#191D25]"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-[11px] font-bold text-amber-300 tabular-nums">
-                  {idx + 1}
-                </span>
+              <span className="font-display w-4 shrink-0 text-center text-sm font-bold text-[#676E7D] tabular-nums">
+                {idx + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => onSelectHeroDetail?.(item.hero)}
+                className="shrink-0"
+                aria-label={`Detail ${item.hero.name}`}
+              >
                 <HeroAvatar hero={item.hero} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onSelectHeroDetail?.(item.hero)}
-                      className="truncate text-left text-sm font-semibold text-white underline-offset-2 hover:text-amber-300 hover:underline"
-                    >
-                      {item.hero.name}
-                    </button>
-                    {item.isPoolThreat && (
-                      <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-200">
-                        Ancaman Pool
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate text-xs text-slate-300">
-                    {item.reasons.join(' • ')}
-                  </p>
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectHeroDetail?.(item.hero)}
+                    className="truncate text-left text-sm font-semibold text-[#ECEEF2] hover:text-[#E2B455]"
+                  >
+                    {item.hero.name}
+                  </button>
+                  {item.isPoolThreat && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-[#E05263]">
+                      Ancaman Tim
+                    </span>
+                  )}
                 </div>
+                <p className="truncate text-xs text-[#9A9FA9]">{item.reasons.join(' · ')}</p>
               </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                <div className="hidden text-right sm:block">
-                  <p className="text-[10px] uppercase text-[#94A3B8]">Skor</p>
-                  <p className="text-sm font-bold text-amber-300 tabular-nums">
-                    {item.score.toFixed(1)}
-                  </p>
-                </div>
+              <div className="flex shrink-0 items-center gap-2.5">
+                <span className="font-display text-xl font-bold text-[#E05263] tabular-nums">
+                  {item.score.toFixed(0)}
+                </span>
                 {hasEmptyAllyBan && (
                   <button
                     type="button"
                     onClick={() => onQuickBan(item.hero.slug)}
-                    className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    aria-label={`Ban ${item.hero.name}`}
+                    className="press-tactile inline-flex min-h-10 items-center gap-1 rounded border border-[#E2B455]/50 bg-[#E2B455]/12 px-2.5 text-xs font-semibold text-[#F1D28A] hover:bg-[#E2B455]/22"
                   >
                     <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                    Ban
+                    <span className="hidden sm:inline">Ban</span>
                   </button>
                 )}
               </div>
-            </article>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
-      {/* Konten Tab: Adaptive Build */}
+      {/* Sub-tab: Adaptive Build */}
       {subTab === 'build' && (
-        <div className="space-y-3">
+        <div className="anim-tab">
           {buildAdvice.enemyCount === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#2c3d59] bg-[#0B1120] p-6 text-center text-xs text-[#94A3B8]">
-              Pilih minimal 1 hero di slot <strong className="text-rose-300">Pick Musuh</strong> untuk melihat saran Anti-Heal, Purify, dan prioritas Defense otomatis.
-            </div>
+            <p className="px-4 py-8 text-center text-xs text-[#9A9FA9]">
+              Pilih minimal satu hero di sisi <strong className="text-[#E05263]">Musuh</strong> untuk mengaktifkan saran item dan battle spell.
+            </p>
           ) : (
-            <>
-              {/* Damage split bar */}
+            <div className="divide-y divide-[#232732]">
               {(buildAdvice.damageSplit.magicPct > 0 || buildAdvice.damageSplit.physicalPct > 0) && (
-                <div className="space-y-1.5 rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-                  <div className="flex justify-between text-[11px] font-medium">
-                    <span className="text-violet-300 tabular-nums">
-                      Magic {buildAdvice.damageSplit.magicPct}%
-                    </span>
-                    <span className="text-[#94A3B8]">Perkiraan Komposisi Damage Musuh</span>
-                    <span className="text-amber-300 tabular-nums">
-                      Physical {buildAdvice.damageSplit.physicalPct}%
-                    </span>
+                <div className="space-y-1.5 px-3 py-3">
+                  <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
+                    <span className="text-[#B69DF5]">Magic {buildAdvice.damageSplit.magicPct}%</span>
+                    <span className="text-[#9A9FA9]">Proporsi Damage Musuh</span>
+                    <span className="text-[#E2B455]">Physical {buildAdvice.damageSplit.physicalPct}%</span>
                   </div>
-                  <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="bg-violet-500 transition-all"
-                      style={{ width: `${buildAdvice.damageSplit.magicPct}%` }}
-                    />
-                    <div
-                      className="bg-amber-500 transition-all"
-                      style={{ width: `${buildAdvice.damageSplit.physicalPct}%` }}
-                    />
+                  <div className="flex h-2 overflow-hidden rounded-sm bg-[#232732]">
+                    <div className="bg-[#8F70D6] transition-all" style={{ width: `${buildAdvice.damageSplit.magicPct}%` }} />
+                    <div className="bg-[#E2B455] transition-all" style={{ width: `${buildAdvice.damageSplit.physicalPct}%` }} />
                   </div>
                 </div>
               )}
 
               {buildAdvice.flags.length === 0 ? (
-                <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-4 text-xs text-slate-300">
-                  Belum ada flag build khusus dari {buildAdvice.enemyCount} hero musuh yang dipilih. Pastikan hero musuh memiliki <code className="rounded bg-slate-800 px-1 py-0.5">hero_tags</code> kurasi manual untuk analisis yang lebih tajam.
-                </div>
+                <p className="px-4 py-6 text-xs text-[#9A9FA9]">
+                  Belum ada flag build khusus untuk komposisi musuh saat ini.
+                </p>
               ) : (
-                <div className="space-y-2">
-                  {buildAdvice.flags.map((flag) => (
-                    <article
-                      key={flag.id}
-                      className={`space-y-2 rounded-xl border p-3 ${getSeverityClass(flag.severity)}`}
-                    >
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-slate-100" aria-hidden="true" />
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-semibold text-white">{flag.title}</h3>
-                          <p className="mt-0.5 text-xs text-slate-200">{flag.reason}</p>
-                        </div>
+                buildAdvice.flags.map((flag) => (
+                  <div key={flag.id} className="space-y-2 px-3 py-3">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${getSeverityStyle(flag.severity)}`} aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <h3 className={`text-sm font-semibold ${getSeverityStyle(flag.severity)}`}>
+                          {flag.title}
+                        </h3>
+                        <p className="text-xs text-[#9A9FA9]">{flag.reason}</p>
                       </div>
-
-                      {flag.items.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5 pl-6">
-                          {flag.items.map((it) => (
-                            <span
-                              key={it.slug}
-                              title={it.note}
-                              className="rounded-lg border border-slate-600/70 bg-[#0B1120]/90 px-2.5 py-1 text-[11px] font-semibold text-slate-100"
-                            >
-                              {it.name}
-                              {it.category === 'battle_spell' && (
-                                <span className="ml-1 text-[10px] font-normal text-sky-300">
-                                  (Spell)
-                                </span>
-                              )}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        flag.fallbackRule && (
-                          <p className="pl-6 text-[11px] text-slate-300">{flag.fallbackRule}</p>
-                        )
-                      )}
-                    </article>
-                  ))}
-                </div>
+                    </div>
+                    {flag.items.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pl-6">
+                        {flag.items.map((it) => (
+                          <span
+                            key={it.slug}
+                            title={it.note}
+                            className="rounded border border-[#323846] bg-[#0E1013] px-2 py-1 text-[11px] font-semibold text-[#ECEEF2]"
+                          >
+                            {it.name}
+                            {it.category === 'battle_spell' && (
+                              <span className="ml-1 text-[10px] font-normal text-[#4D93F6]">Spell</span>
+                            )}
+                            {it.category === 'movement' && (
+                              <span className="ml-1 text-[10px] font-normal text-[#4CC38A]">Boots</span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      flag.fallbackRule && (
+                        <p className="pl-6 text-[11px] text-[#9A9FA9]">{flag.fallbackRule}</p>
+                      )
+                    )}
+                  </div>
+                ))
               )}
-
-              <p className="text-[10px] text-slate-500">
-                * Saran item disaring dari kolom kurasi <code className="text-slate-400">tags/triggers</code> (bukan default <code className="text-slate-400">category=&apos;defense&apos;</code>).
-              </p>
-            </>
+            </div>
           )}
         </div>
       )}

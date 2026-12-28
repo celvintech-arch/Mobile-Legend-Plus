@@ -1,39 +1,27 @@
 export function StatusBadge({ status, isOffline = false }) {
   if (isOffline) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-        Mode Offline / Cache
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#E2B455]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#E2B455]" aria-hidden="true" />
+        OFFLINE
       </span>
     )
   }
 
   const map = {
-    live: {
-      label: 'Data Live',
-      style: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-      dot: 'bg-emerald-400',
-    },
-    early_patch: {
-      label: 'Data Patch Awal',
-      style: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-      dot: 'bg-amber-400',
-    },
-    fallback: {
-      label: 'Fallback Aman',
-      style: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
-      dot: 'bg-rose-400',
-    },
+    live: { label: 'LIVE', text: 'text-[#4CC38A]', dot: 'bg-[#4CC38A]' },
+    early_patch: { label: 'PATCH AWAL', text: 'text-[#E2B455]', dot: 'bg-[#E2B455]' },
+    fallback: { label: 'FALLBACK', text: 'text-[#E05263]', dot: 'bg-[#E05263]' },
   }
 
   const cfg = map[status] || {
-    label: status || 'Tidak diketahui',
-    style: 'border-slate-600 bg-slate-800 text-slate-300',
-    dot: 'bg-slate-400',
+    label: (status || 'N/A').toUpperCase(),
+    text: 'text-[#9A9FA9]',
+    dot: 'bg-[#9A9FA9]',
   }
 
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${cfg.style}`}>
+    <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider ${cfg.text}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} aria-hidden="true" />
       {cfg.label}
     </span>

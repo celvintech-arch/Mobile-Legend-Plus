@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Database, History, Info, RefreshCw, ShieldCheck, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
 import { getCuratedItems } from '../lib/itemFilters'
 import { computeHistoryStats } from '../lib/draftHistory'
@@ -29,7 +29,6 @@ export function InfoMetaPage({
   const patch = meta?.patch
   const heroesCount = meta?.heroes?.length || 0
   const statsCount = meta?.heroStats?.length || 0
-  const matchupsCount = meta?.heroMatchups?.length || 0
   const counterCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'counter').length
   const synergyCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'synergy').length
   const itemsCount = meta?.items?.length || 0
@@ -38,147 +37,89 @@ export function InfoMetaPage({
 
   const cacheSourceLabel = {
     network: 'Baru diunduh dari Supabase',
-    cache_fresh: 'Cache lokal (masih sinkron, hemat kuota)',
-    cache_offline: 'Cache lokal (mode offline / fallback)',
+    cache_fresh: 'Cache lokal (hemat kuota)',
+    cache_offline: 'Cache lokal (offline)',
     none: 'Belum ada data',
   }[dataSource] || dataSource
 
   return (
-    <div className="space-y-4">
+    <div className="anim-tab space-y-5">
       {/* Status Patch */}
-      <section className="space-y-4 rounded-2xl border border-[#24324B] bg-[#111827] p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-lg font-semibold text-[#F1F5F9]">Info & Status Meta</h1>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-[#94A3B8]">
-                Patch aktif:{' '}
-                <strong className="font-semibold text-white tabular-nums">
-                  {patch?.id || '-'}
-                </strong>
-              </span>
-              <StatusBadge status={patch?.data_status} isOffline={dataSource === 'cache_offline'} />
-            </div>
+      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+              Patch <span className="tabular-nums text-[#E2B455]">{patch?.id || '-'}</span>
+            </h1>
+            <StatusBadge status={patch?.data_status} isOffline={dataSource === 'cache_offline'} />
           </div>
-
           <button
             type="button"
             disabled={isRefreshing}
             onClick={onRefresh}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#24324B] bg-[#182235] px-3.5 text-xs font-semibold text-slate-100 hover:border-sky-400/50 hover:bg-sky-500/15 disabled:opacity-50"
+            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#1D212A] px-3 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             {isRefreshing ? 'Memeriksa...' : 'Cek Pembaruan'}
           </button>
         </div>
 
         {warning && (
-          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <p className="border-b border-[#262B36] bg-[#1D1810] px-4 py-2 text-xs text-[#E2B455]">
             {warning}
-          </div>
+          </p>
         )}
 
-        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-[#94A3B8]">
-              Jendela Statistik
-            </dt>
-            <dd className="mt-1 text-base font-semibold text-[#F1F5F9] tabular-nums">
+        <dl className="grid grid-cols-2 divide-x divide-y divide-[#232732] sm:grid-cols-4 sm:divide-y-0">
+          <div className="px-4 py-3">
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Jendela</dt>
+            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
               {patch?.active_window ? `Past ${patch.active_window}` : '-'}
             </dd>
           </div>
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-[#94A3B8]">
-              Terakhir Sync API
-            </dt>
-            <dd className="mt-1 text-sm font-semibold text-[#F1F5F9] tabular-nums">
-              {formatDateTime(patch?.last_synced_at)}
+          <div className="px-4 py-3">
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Heroes</dt>
+            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+              {heroesCount} <span className="text-xs font-normal text-[#9A9FA9]">({heroTagsCount} tag)</span>
             </dd>
           </div>
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-[#94A3B8]">
-              Sumber Muat Browser
-            </dt>
-            <dd className="mt-1 text-xs font-medium text-sky-300">{cacheSourceLabel}</dd>
+          <div className="px-4 py-3">
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats / Matchup</dt>
+            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+              {statsCount} <span className="text-xs font-normal text-[#9A9FA9]">({counterCount}C · {synergyCount}S)</span>
+            </dd>
+          </div>
+          <div className="px-4 py-3">
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Items</dt>
+            <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
+              {itemsCount} <span className="text-xs font-normal text-[#9A9FA9]">({curatedItemsCount} kurasi)</span>
+            </dd>
           </div>
         </dl>
-      </section>
 
-      {/* Ringkasan Dataset */}
-      <section className="rounded-2xl border border-[#24324B] bg-[#111827] p-4">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
-          <Database className="h-4 w-4 text-sky-300" aria-hidden="true" />
-          Ringkasan Dataset Tersimpan
-        </h2>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <p className="text-[11px] uppercase tracking-wide text-[#94A3B8]">Heroes</p>
-            <p className="mt-1 text-2xl font-semibold text-white tabular-nums">{heroesCount}</p>
-          </div>
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <p className="text-[11px] uppercase tracking-wide text-[#94A3B8]">Baris Stats</p>
-            <p className="mt-1 text-2xl font-semibold text-white tabular-nums">{statsCount}</p>
-          </div>
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <p className="text-[11px] uppercase tracking-wide text-[#94A3B8]">Matchups</p>
-            <p className="mt-1 text-2xl font-semibold text-white tabular-nums">{matchupsCount}</p>
-            <p className="mt-0.5 text-[10px] text-[#94A3B8] tabular-nums">
-              {counterCount} counter · {synergyCount} synergy
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#24324B] bg-[#0B1120] p-3">
-            <p className="text-[11px] uppercase tracking-wide text-[#94A3B8]">Items / Spell</p>
-            <p className="mt-1 text-2xl font-semibold text-white tabular-nums">{itemsCount}</p>
-            <p className="mt-0.5 text-[10px] text-[#94A3B8] tabular-nums">
-              {curatedItemsCount} item terkurasi · {heroTagsCount} hero tag
-            </p>
-          </div>
+        <div className="flex flex-wrap justify-between gap-2 border-t border-[#262B36] bg-[#111318] px-4 py-2 text-[11px] text-[#9A9FA9]">
+          <span className="tabular-nums">Sync terakhir: {formatDateTime(patch?.last_synced_at)}</span>
+          <span>{cacheSourceLabel}</span>
         </div>
       </section>
 
-      {/* Catatan Keterbatasan Data */}
-      <section className="space-y-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          Catatan Keterbatasan Data Saat Ini
-        </h2>
-        <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-slate-300">
-          <li>
-            <strong>Tier Rank Immortal belum tersedia:</strong> Saat ini data statistik aktif mencakup 6 tier
-            (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>) sesuai dukungan Rone Arena API v1.16.1.
-          </li>
-          <li>
-            <strong>Data synergy otomatis masih terbatas:</strong> Sync harian mengambil data <em>counter</em> statistik secara hemat kuota;
-            data <em>synergy</em> otomatis (`/compatibility`) dimatikan default dan sementara mengandalkan kurasi manual.
-          </li>
-          <li>
-            <strong>Kategori item default:</strong> Equipment baru dari API otomatis masuk dengan default{' '}
-            <code className="rounded bg-slate-800 px-1 py-0.5 text-[11px]">category=&apos;defense&apos;</code> dan{' '}
-            <code className="rounded bg-slate-800 px-1 py-0.5 text-[11px]">cost=null</code>. Filter item adaptif Fase 4 nanti
-            akan memakai kolom kurasi <code className="rounded bg-slate-800 px-1 py-0.5 text-[11px]">tags</code> /{' '}
-            <code className="rounded bg-slate-800 px-1 py-0.5 text-[11px]">triggers</code>.
-          </li>
-        </ul>
-      </section>
-
-      {/* Riwayat Draft Pribadi (localStorage) */}
-      <section className="space-y-3 rounded-2xl border border-[#24324B] bg-[#111827] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Riwayat Draft Pribadi */}
+      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-2.5">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
-              <History className="h-4 w-4 text-sky-300" aria-hidden="true" />
-              Riwayat Draft Pribadi
+            <h2 className="font-display text-base font-bold uppercase tracking-wide text-white">
+              Riwayat Draft Lokal
             </h2>
-            <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
-              {historyStats.total} draft tersimpan · {historyStats.wins}W / {historyStats.losses}L
-              {historyStats.winRate != null ? ` (WR ${historyStats.winRate}%)` : ''}
+            <p className="text-[11px] text-[#9A9FA9] tabular-nums">
+              {historyStats.total} match · {historyStats.wins}W / {historyStats.losses}L
+              {historyStats.winRate != null ? ` · WR ${historyStats.winRate}%` : ''}
             </p>
           </div>
           {draftHistory.length > 0 && (
             <button
               type="button"
               onClick={onClearHistory}
-              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
+              className="press-tactile inline-flex min-h-9 items-center gap-1 rounded border border-[#4A262D] bg-[#1B1315] px-2.5 text-[11px] font-semibold text-[#F08A95]"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Hapus Semua
@@ -187,87 +128,82 @@ export function InfoMetaPage({
         </div>
 
         {draftHistory.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[#24324B] bg-[#0B1120] p-4 text-center text-xs text-[#94A3B8]">
-            Belum ada draft tersimpan. Tekan tombol <strong className="text-slate-200">Simpan</strong> di halaman Draft 5v5 setelah match dimulai.
+          <p className="px-4 py-6 text-center text-xs text-[#9A9FA9]">
+            Belum ada draft tersimpan. Tekan <strong className="text-[#ECEEF2]">Simpan</strong> di halaman Draft 5v5.
           </p>
         ) : (
-          <div className="space-y-2">
-            {draftHistory.slice(0, 10).map((entry) => {
+          <ul className="divide-y divide-[#232732]">
+            {draftHistory.slice(0, 12).map((entry) => {
               const allyNames = entry.allyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
               const enemyNames = entry.enemyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
               return (
-                <article
-                  key={entry.id}
-                  className="space-y-2 rounded-xl border border-[#24324B] bg-[#0B1120] p-3 text-xs"
-                >
+                <li key={entry.id} className="space-y-1.5 px-4 py-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-[#94A3B8] tabular-nums">
+                    <span className="text-[11px] text-[#9A9FA9] tabular-nums">
                       {formatDateTime(entry.createdAt)} · Patch {entry.patchId} · {entry.rankTier}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onUpdateHistoryResult?.(entry.id, 'win')}
                         aria-pressed={entry.result === 'win'}
-                        className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold ${
+                        className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
                           entry.result === 'win'
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                            : 'border-[#24324B] bg-[#111827] text-slate-300'
+                            ? 'border-[#4CC38A] bg-[#4CC38A]/20 text-[#4CC38A]'
+                            : 'border-[#2F3644] text-[#9A9FA9]'
                         }`}
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        W
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />W
                       </button>
                       <button
                         type="button"
                         onClick={() => onUpdateHistoryResult?.(entry.id, 'loss')}
                         aria-pressed={entry.result === 'loss'}
-                        className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold ${
+                        className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
                           entry.result === 'loss'
-                            ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                            : 'border-[#24324B] bg-[#111827] text-slate-300'
+                            ? 'border-[#E05263] bg-[#E05263]/20 text-[#F08A95]'
+                            : 'border-[#2F3644] text-[#9A9FA9]'
                         }`}
                       >
-                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                        L
+                        <XCircle className="h-3 w-3" aria-hidden="true" />L
                       </button>
                       <button
                         type="button"
-                        aria-label="Hapus riwayat draft"
+                        aria-label="Hapus riwayat"
                         onClick={() => onDeleteHistoryEntry?.(entry.id)}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#24324B] bg-[#111827] text-slate-400 hover:text-rose-300"
+                        className="flex h-8 w-8 items-center justify-center rounded border border-[#2F3644] text-[#9A9FA9] hover:text-[#E05263]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
-                  <p className="text-sky-200">
-                    <span className="font-semibold">Tim:</span> {allyNames}
-                  </p>
-                  <p className="text-rose-200">
-                    <span className="font-semibold">Musuh:</span> {enemyNames}
-                  </p>
-                </article>
+                  <p className="text-[#9CC0F8]"><strong className="text-[#4D93F6]">Tim:</strong> {allyNames}</p>
+                  <p className="text-[#EC97A2]"><strong className="text-[#E05263]">Musuh:</strong> {enemyNames}</p>
+                </li>
               )
             })}
-          </div>
+          </ul>
         )}
       </section>
 
-      {/* Disclaimer & Kredit Wajib */}
-      <section className="space-y-2.5 rounded-2xl border border-[#24324B] bg-[#111827] p-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
-          <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-          Disclaimer & Kredit Sumber Data
-        </h2>
-        <p className="text-xs leading-relaxed text-[#94A3B8]">
-          Aplikasi ML Plus adalah proyek <strong>fan-made, gratis, dan non-komersial</strong> yang dirancang
-          sebagai alat bantu <em>second-screen</em> pasif (input manual). Aplikasi ini tidak berafiliasi dengan Moonton,
-          tidak membaca memori game, dan tidak melakukan otomatisasi input apa pun.
-        </p>
-        <div className="flex items-center gap-2 rounded-xl border border-[#24324B] bg-[#0B1120] px-3 py-2.5 text-xs font-medium text-slate-200">
-          <Info className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
-          <span>Data from Rone Arena API. Game data © Moonton.</span>
+      {/* Keterbatasan & Disclaimer */}
+      <section className="space-y-3 border-t border-[#262B36] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
+        <div>
+          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
+            Catatan Data v0.2
+          </h2>
+          <p className="mt-1">
+            Tier rank aktif mencakup 6 tier (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>); <strong className="text-[#ECEEF2]">Immortal</strong> belum disediakan oleh Rone Arena API v1.16.1. Filter item adaptif memakai kolom kurasi <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">tags/triggers</code>, bukan default <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">category=&apos;defense&apos;</code>.
+          </p>
+        </div>
+        <div>
+          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
+            Disclaimer & Kredit
+          </h2>
+          <p className="mt-1">
+            Aplikasi ML Plus adalah proyek fan-made gratis dan non-komersial (second-screen pasif tanpa menyentuh klien game). Tidak berafiliasi dengan Moonton.{' '}
+            <strong className="text-[#ECEEF2]">Data from Rone Arena API. Game data © Moonton.</strong>
+          </p>
         </div>
       </section>
     </div>
