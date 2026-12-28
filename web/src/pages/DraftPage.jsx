@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeftRight, Ban, BookmarkPlus, Bot, Compass, Copy, Link2, Play, Plus, RotateCcw, Star, Undo2 } from 'lucide-react'
+import { Ban, Bot, Compass, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { getBanLimitForRank, getDraftFormatForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
@@ -174,13 +174,7 @@ export function DraftPage({
   onQuickPick,
   onQuickBan,
   onQuickFillSlot,
-  onSwapSides,
-  onCopyDraft,
-  onCopyShareLink,
-  onSaveDraft,
   onResetDraft,
-  onUndoDraft,
-  canUndo = false,
   usedSlugs = new Set(),
   activePatch,
   simConfig,
@@ -226,18 +220,9 @@ export function DraftPage({
     return getNextDraftTurn(draft, rankTier, null, isFirstPick)
   }, [simConfig?.enabled, simStep, draft, rankTier, isFirstPick])
 
-  // B5: Shortcut keyboard '/' fokus langsung ke Mode Cepat, 'Ctrl+Z' untuk Undo
+  // Shortcut keyboard '/' fokus langsung ke Mode Cepat
   useEffect(() => {
     function onKeyDown(e) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        const isTextField =
-          (e.target?.tagName || '').toLowerCase() === 'input' && String(e.target?.value || '').length > 0
-        if (!isTextField && canUndo && onUndoDraft) {
-          e.preventDefault()
-          onUndoDraft()
-        }
-        return
-      }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
@@ -246,7 +231,7 @@ export function DraftPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canUndo, onUndoDraft])
+  }, [])
 
   return (
     <div className="anim-tab space-y-3">
@@ -298,59 +283,6 @@ export function DraftPage({
           >
             <Bot className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Simulasi</span>
-          </button>
-          <button
-            type="button"
-            onClick={onSwapSides}
-            disabled={filledCounts.total === 0}
-            title="Tukar sisi Tim ↔ Musuh"
-            aria-label="Tukar sisi Tim dan Musuh"
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#4D93F6] hover:text-[#4D93F6] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Swap</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCopyShareLink}
-            disabled={filledCounts.total === 0}
-            title="Salin link URL draft untuk teman mabar"
-            aria-label="Salin link draft"
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#4D93F6] hover:text-[#4D93F6] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Link2 className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden md:inline">Link</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCopyDraft}
-            disabled={filledCounts.allyPicks + filledCounts.enemyPicks === 0}
-            title="Salin ringkasan draft untuk WhatsApp/Discord"
-            aria-label="Salin ringkasan draft"
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden md:inline">Salin</span>
-          </button>
-          <button
-            type="button"
-            onClick={onSaveDraft}
-            disabled={filledCounts.allyPicks + filledCounts.enemyPicks === 0}
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#4CC38A] hover:text-[#4CC38A] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Simpan</span>
-          </button>
-          <button
-            type="button"
-            onClick={onUndoDraft}
-            disabled={!canUndo}
-            title="Urungkan langkah draft terakhir"
-            aria-label="Urungkan langkah terakhir"
-            className="press-tactile inline-flex min-h-10 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Undo2 className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden lg:inline">Undo</span>
           </button>
           <button
             type="button"

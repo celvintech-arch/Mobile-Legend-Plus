@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
-import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
-import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
+import { loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
+import { parseDraftFromSearch } from './lib/draftShare'
 import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
-import { getAdaptiveBuildAdvice } from './lib/adaptiveBuild'
-import { computeGameplan } from './lib/gameplan'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
 import { StatusBadge } from './components/StatusBadge'
@@ -43,7 +41,6 @@ export default function App() {
   const [rankTier, setRankTier] = useState('all')
   const [isFirstPick, setIsFirstPick] = useState(true)
   const [draft, setDraft] = useState(() => createEmptyDraft())
-  const [undoStack, setUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
   const [toast, setToast] = useState(null)
@@ -227,26 +224,9 @@ export default function App() {
     ? draft[pickerTarget.group]?.[pickerTarget.index] || null
     : null
 
-  function commitDraft(updater) {
-    const next = typeof updater === 'function' ? updater(draft) : updater
-    if (next === draft) return
-    setUndoStack((stack) => [...stack.slice(-14), draft])
-    setDraft(next)
-  }
-
-  function handleUndoDraft() {
-    setUndoStack((stack) => {
-      if (stack.length === 0) return stack
-      const prevDraft = stack[stack.length - 1]
-      setDraft(prevDraft)
-      return stack.slice(0, -1)
-    })
-    setToast('Langkah draft terakhir diurungkan.')
-  }
-
   function handleSelectHero(slug) {
     if (!pickerTarget) return
-    commitDraft((prev) => {
+    setDraft((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = slug
       return { ...prev, [pickerTarget.group]: nextList }
@@ -256,7 +236,7 @@ export default function App() {
 
   function handleClearSlot() {
     if (!pickerTarget) return
-    commitDraft((prev) => {
+    setDraft((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = null
       return { ...prev, [pickerTarget.group]: nextList }
@@ -265,7 +245,7 @@ export default function App() {
   }
 
   function handleQuickPick(slug) {
-    commitDraft((prev) => {
+    setDraft((prev) => {
       const emptyIdx = prev.allyPicks.findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyPicks]
@@ -276,7 +256,7 @@ export default function App() {
 
   function handleQuickBan(slug) {
     const limit = getBanLimitForRank(rankTier)
-    commitDraft((prev) => {
+    setDraft((prev) => {
       const emptyIdx = prev.allyBans.slice(0, limit).findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyBans]
@@ -287,7 +267,7 @@ export default function App() {
 
   function handleQuickFillSlot(group, slug, explicitIndex = null) {
     const limit = group === 'allyBans' || group === 'enemyBans' ? getBanLimitForRank(rankTier) : 5
-    commitDraft((prev) => {
+    setDraft((prev) => {
       const list = prev[group]
       if (!Array.isArray(list)) return prev
       const targetIdx =
@@ -299,79 +279,6 @@ export default function App() {
       nextList[targetIdx] = slug
       return { ...prev, [group]: nextList }
     })
-  }
-
-  function handleSaveDraft() {
-    const entry = createDraftHistoryEntry({ draft, rankTier, patchId: meta?.patch?.id })
-    setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
-    setToast('Draft disimpan ke Riwayat (tab Info).')
-  }
-
-  function handleSwapSides() {
-    commitDraft((prev) => ({
-      allyBans: [...prev.enemyBans],
-      enemyBans: [...prev.allyBans],
-      allyPicks: [...prev.enemyPicks],
-      enemyPicks: [...prev.allyPicks],
-    }))
-    setToast('Sisi Tim ↔ Musuh ditukar.')
-  }
-
-  async function handleCopyDraft() {
-    const nameOf = (slug) => heroesBySlug.get(slug)?.name || slug
-    const allyPicks = draft.allyPicks.filter(Boolean).map(nameOf)
-    const enemyPicks = draft.enemyPicks.filter(Boolean).map(nameOf)
-    const allyBans = draft.allyBans.filter(Boolean).map(nameOf)
-    const enemyBans = draft.enemyBans.filter(Boolean).map(nameOf)
-
-    const build = getAdaptiveBuildAdvice({
-      heroes,
-      heroTags: meta?.heroTags || [],
-      items: meta?.items || [],
-      enemyPickSlugs: draft.enemyPicks,
-    })
-
-    const lines = [
-      `Mobile Legends Plus (Patch ${meta?.patch?.id || '-'} · ${rankTier})`,
-      `Tim   : ${allyPicks.join(', ') || '-'}`,
-      `Musuh : ${enemyPicks.join(', ') || '-'}`,
-    ]
-    if (allyBans.length || enemyBans.length) {
-      lines.push(`Ban   : [${allyBans.join(', ') || '-'}] vs [${enemyBans.join(', ') || '-'}]`)
-    }
-    if (build.flags.length > 0) {
-      lines.push('Saran Build:')
-      for (const f of build.flags.slice(0, 4)) {
-        const itemNames = f.items.slice(0, 3).map((i) => i.name).join(', ')
-        lines.push(`- ${f.title}${itemNames ? `: ${itemNames}` : ''}`)
-      }
-    }
-    const plan = computeGameplan({
-      allyPickSlugs: draft.allyPicks,
-      enemyPickSlugs: draft.enemyPicks,
-      heroes,
-      heroTags: meta?.heroTags || [],
-    })
-    if (plan.ready && plan.tempo) {
-      lines.push(`Gameplan: ${plan.tempo.badge} — ${plan.tempo.summary}`)
-    }
-
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'))
-      setToast('Ringkasan draft disalin ke clipboard.')
-    } catch {
-      setToast('Gagal menyalin otomatis. Izinkan akses clipboard browser.')
-    }
-  }
-
-  async function handleCopyShareLink() {
-    const shareUrl = buildDraftShareUrl({ draft, rankTier })
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-      setToast('Tautan draft disalin! Bagikan ke teman mabar.')
-    } catch {
-      setToast('Gagal menyalin tautan otomatis. Izinkan akses clipboard.')
-    }
   }
 
   function handleToggleSim() {
@@ -572,13 +479,7 @@ export default function App() {
                 onQuickBan={handleQuickBan}
                 onQuickFillSlot={handleQuickFillSlot}
                 usedSlugs={usedSlugs}
-                onSwapSides={handleSwapSides}
-                onCopyDraft={handleCopyDraft}
-                onCopyShareLink={handleCopyShareLink}
-                onSaveDraft={handleSaveDraft}
-                onUndoDraft={handleUndoDraft}
-                canUndo={undoStack.length > 0}
-                onResetDraft={() => commitDraft(createEmptyDraft())}
+                onResetDraft={() => setDraft(createEmptyDraft())}
                 activePatch={meta?.patch}
                 simConfig={simConfig}
                 simStep={simStep}
