@@ -429,11 +429,6 @@ export function RecommendationPanel({
                           </span>
                         )}
                       </div>
-
-                      <p className="truncate text-[11px] text-[#9A9FA9] tabular-nums">
-                        Ban <strong className="text-[#F4A6AF]">{item.banRate.toFixed(1)}%</strong>
-                        {item.stat?.win_rate != null ? ` · WR ${Number(item.stat.win_rate).toFixed(1)}%` : ''}
-                      </p>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
