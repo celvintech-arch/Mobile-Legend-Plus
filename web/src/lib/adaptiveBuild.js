@@ -33,6 +33,8 @@ function buildEnemyTagSummary(enemies, heroTags) {
     burstHeroes: [],
     dashCount: 0,
     dashHeroes: [],
+    frontlinerCount: 0,
+    frontlinerHeroes: [],
     magicScore: 0,
     physicalScore: 0,
     magicHeroes: [],
@@ -77,6 +79,11 @@ function buildEnemyTagSummary(enemies, heroTags) {
     if (Math.max(tags.get('dash') || 0, tags.get('high_mobility') || 0) > 0) {
       summary.dashCount += 1
       summary.dashHeroes.push(enemy.name)
+    }
+
+    if ((tags.get('frontliner') || 0) > 0 || roles.includes('tank')) {
+      summary.frontlinerCount += 1
+      summary.frontlinerHeroes.push(enemy.name)
     }
 
     const dt = (enemy.damage_type || '').toLowerCase()
@@ -214,7 +221,28 @@ export function getAdaptiveBuildAdvice({
     })
   }
 
-  // 5. Ancaman Burst / Dash tinggi
+  // 5. Ancaman Frontliner tebal -> Anti-Tank
+  if (summary.frontlinerCount >= 2) {
+    const antiTankItems = getItemsByTag(curatedItems, 'anti_tank')
+    flags.push({
+      id: 'anti_tank',
+      severity: summary.frontlinerCount >= 3 ? 'high' : 'medium',
+      title: 'Pertimbangkan Item Anti-Tank',
+      reason: `Musuh memiliki ${summary.frontlinerCount} frontliner tebal (${summary.frontlinerHeroes.join(', ')}).`,
+      items: antiTankItems.map((it) => ({
+        slug: it.slug,
+        name: it.name,
+        category: it.category,
+        note: it.reason_template || 'Efektif menembus HP/defense frontliner musuh',
+      })),
+      fallbackRule:
+        antiTankItems.length === 0
+          ? 'Gunakan item penetrasi (Malefic Roar/Divine Glaive) atau damage berbasis HP.'
+          : null,
+    })
+  }
+
+  // 6. Ancaman Burst / Dash tinggi
   if (summary.burstCount >= 2 || summary.dashCount >= 2) {
     const triggerItems = [
       ...getItemsByTrigger(curatedItems, 'burst'),
