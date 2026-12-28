@@ -63,7 +63,7 @@ export function TeamPowerMeter({
   return (
     <section
       aria-label="Prediksi Draft dan Perbandingan Kekuatan Tim"
-      className="space-y-3 rounded-md border border-[#262B36] bg-[#15181E] p-3"
+      className="space-y-3 rounded-md bg-[#15181E] p-3"
     >
       {/* Estimasi Keunggulan Draft & Grade S/A/B/C */}
       <div className="space-y-1.5 border-b border-[#232732] pb-2.5">

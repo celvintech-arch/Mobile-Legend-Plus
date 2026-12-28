@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
-import { loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
 import { parseDraftFromSearch } from './lib/draftShare'
 import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
 import { HeroDetailModal } from './components/HeroDetailModal'
@@ -46,7 +45,6 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [toastText, setToastText] = useState('')
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
-  const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [simConfig, setSimConfig] = useState({
     enabled: false,
     formatId: 'ranked',
@@ -77,10 +75,6 @@ export default function App() {
   useEffect(() => {
     saveHeroPool(heroPool)
   }, [heroPool])
-
-  useEffect(() => {
-    saveDraftHistory(draftHistory)
-  }, [draftHistory])
 
   useEffect(() => {
     if (!toast) return
@@ -281,6 +275,16 @@ export default function App() {
     })
   }
 
+  function handleQuickClearSlot(group, index) {
+    setDraft((prev) => {
+      const list = prev[group]
+      if (!Array.isArray(list) || index < 0 || index >= list.length) return prev
+      const nextList = [...list]
+      nextList[index] = null
+      return { ...prev, [group]: nextList }
+    })
+  }
+
   function handleToggleSim() {
     setSimConfig((prev) => {
       if (prev.enabled) return { ...prev, enabled: false, paused: false }
@@ -304,14 +308,6 @@ export default function App() {
   function handleExitSim() {
     setSimConfig((prev) => ({ ...prev, enabled: false, paused: false }))
     setIsBotThinking(false)
-  }
-
-  function handleUpdateHistoryResult(id, result) {
-    setDraftHistory((prev) => prev.map((e) => (e.id === id ? { ...e, result } : e)))
-  }
-
-  function handleDeleteHistoryEntry(id) {
-    setDraftHistory((prev) => prev.filter((e) => e.id !== id))
   }
 
   const ROLE_DEFAULT_LANE = {
@@ -478,6 +474,7 @@ export default function App() {
                 onQuickPick={handleQuickPick}
                 onQuickBan={handleQuickBan}
                 onQuickFillSlot={handleQuickFillSlot}
+                onQuickClearSlot={handleQuickClearSlot}
                 usedSlugs={usedSlugs}
                 onResetDraft={() => setDraft(createEmptyDraft())}
                 activePatch={meta?.patch}
@@ -523,10 +520,6 @@ export default function App() {
                 warning={warning}
                 isRefreshing={isRefreshing}
                 onRefresh={() => fetchMeta(true)}
-                draftHistory={draftHistory}
-                onUpdateHistoryResult={handleUpdateHistoryResult}
-                onDeleteHistoryEntry={handleDeleteHistoryEntry}
-                onClearHistory={() => setDraftHistory([])}
               />
             )}
           </>

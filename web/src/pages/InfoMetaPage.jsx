@@ -1,7 +1,9 @@
-import { CheckCircle2, RefreshCw, Trash2, XCircle } from 'lucide-react'
-import { StatusBadge } from '../components/StatusBadge'
+import { useMemo } from 'react'
+import { RefreshCw, Zap } from 'lucide-react'
+import { STANDARD_ROLES } from '../lib/dataCache'
 import { getCuratedItems } from '../lib/itemFilters'
-import { computeHistoryStats } from '../lib/draftHistory'
+import { ROLE_META } from '../components/RoleMeta'
+import { StatusBadge } from '../components/StatusBadge'
 
 function formatDateTime(value) {
   if (!value) return 'Belum tercatat'
@@ -19,21 +21,27 @@ export function InfoMetaPage({
   warning,
   isRefreshing,
   onRefresh,
-  draftHistory = [],
-  onUpdateHistoryResult,
-  onDeleteHistoryEntry,
-  onClearHistory,
 }) {
-  const historyStats = computeHistoryStats(draftHistory)
-  const heroesBySlug = new Map((meta?.heroes || []).map((h) => [h.slug, h]))
+  const heroes = useMemo(() => meta?.heroes || [], [meta])
   const patch = meta?.patch
-  const heroesCount = meta?.heroes?.length || 0
+  const heroesCount = heroes.length
   const statsCount = meta?.heroStats?.length || 0
   const counterCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'counter').length
   const synergyCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'synergy').length
   const itemsCount = meta?.items?.length || 0
   const curatedItemsCount = getCuratedItems(meta?.items || []).length
   const heroTagsCount = meta?.heroTags?.length || 0
+
+  const roleBreakdown = useMemo(() => {
+    const counts = STANDARD_ROLES.map((role) => {
+      const total = heroes.filter((h) =>
+        (h.roles || []).some((r) => r.toLowerCase() === role.toLowerCase())
+      ).length
+      return { role, total }
+    })
+    const max = Math.max(1, ...counts.map((c) => c.total))
+    return counts.map((c) => ({ ...c, pct: Math.round((c.total / max) * 100) }))
+  }, [heroes])
 
   const cacheSourceLabel = {
     network: 'Baru diunduh dari Supabase',
@@ -46,8 +54,8 @@ export function InfoMetaPage({
     <div className="anim-tab grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
       {/* Kolom kiri: Status Patch + Catatan Data & Disclaimer */}
       <div className="space-y-4 lg:col-span-7">
-        <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-3">
+        <section className="overflow-hidden rounded-lg bg-[#15181E]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-4 py-3">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="font-display text-xl font-bold uppercase tracking-wide text-white">
                 Patch <span className="tabular-nums text-[#E2B455]">{patch?.id || '-'}</span>
@@ -58,7 +66,7 @@ export function InfoMetaPage({
               type="button"
               disabled={isRefreshing}
               onClick={onRefresh}
-              className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#1D212A] px-3 text-xs font-semibold text-[#ECEEF2] hover:border-[#E2B455] disabled:opacity-50"
+              className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded bg-[#1D212A] px-3 text-xs font-semibold text-[#ECEEF2] hover:text-[#E2B455] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               {isRefreshing ? 'Memeriksa...' : 'Cek Pembaruan'}
@@ -66,12 +74,12 @@ export function InfoMetaPage({
           </div>
 
           {warning && (
-            <p className="border-b border-[#262B36] bg-[#1D1810] px-4 py-2 text-xs text-[#E2B455]">
+            <p className="border-b border-[#222731] bg-[#1D1810] px-4 py-2 text-xs text-[#E2B455]">
               {warning}
             </p>
           )}
 
-          <dl className="grid grid-cols-2 divide-x divide-y divide-[#232732] sm:grid-cols-4 sm:divide-y-0">
+          <dl className="grid grid-cols-2 divide-x divide-y divide-[#20242E] sm:grid-cols-4 sm:divide-y-0">
             <div className="px-4 py-3">
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Jendela</dt>
               <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
@@ -98,16 +106,16 @@ export function InfoMetaPage({
             </div>
           </dl>
 
-          <div className="flex flex-wrap justify-between gap-2 border-t border-[#262B36] bg-[#111318] px-4 py-2 text-[11px] text-[#9A9FA9]">
+          <div className="flex flex-wrap justify-between gap-2 border-t border-[#222731] bg-[#12151B] px-4 py-2 text-[11px] text-[#9A9FA9]">
             <span className="tabular-nums">Sync terakhir: {formatDateTime(patch?.last_synced_at)}</span>
             <span>{cacheSourceLabel}</span>
           </div>
         </section>
 
-        <section className="space-y-3 border-t border-[#262B36] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
+        <section className="space-y-3 border-t border-[#222731] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
           <div>
             <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
-              Catatan Data v0.2
+              Catatan Data
             </h2>
             <p className="mt-1">
               Tier rank aktif mencakup 6 tier (<span className="tabular-nums">all, epic, legend, mythic, honor, glory</span>); <strong className="text-[#ECEEF2]">Immortal</strong> belum disediakan oleh Rone Arena API v1.16.1. Filter item adaptif memakai kolom kurasi <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">tags/triggers</code>, bukan default <code className="rounded bg-[#1D212A] px-1 py-0.5 text-[#ECEEF2]">category=&apos;defense&apos;</code>.
@@ -115,144 +123,82 @@ export function InfoMetaPage({
           </div>
           <div>
             <h2 className="font-display text-sm font-bold uppercase tracking-wide text-[#ECEEF2]">
-              Disclaimer & Kredit
+              Disclaimer &amp; Kredit
             </h2>
             <p className="mt-1">
-              Aplikasi ML Plus adalah proyek fan-made gratis dan non-komersial (second-screen pasif tanpa menyentuh klien game). Tidak berafiliasi dengan Moonton.{' '}
+              Mobile Legends Plus adalah proyek fan-made gratis dan non-komersial (second-screen pasif tanpa menyentuh klien game). Tidak berafiliasi dengan Moonton.{' '}
               <strong className="text-[#ECEEF2]">Data from Rone Arena API. Game data © Moonton.</strong>
             </p>
           </div>
         </section>
       </div>
 
-      {/* Kolom kanan: Riwayat Draft Pribadi */}
-      <section className="overflow-hidden rounded-lg border border-[#262B36] bg-[#15181E] lg:col-span-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-4 py-2.5">
-          <div>
+      {/* Kolom kanan: Panduan Cepat + Distribusi Hero per Role */}
+      <div className="space-y-4 lg:col-span-5">
+        <section className="overflow-hidden rounded-lg bg-[#15181E]">
+          <div className="flex items-center gap-2 border-b border-[#222731] bg-[#12151B] px-4 py-2.5">
+            <Zap className="h-4 w-4 text-[#E2B455]" aria-hidden="true" />
             <h2 className="font-display text-base font-bold uppercase tracking-wide text-white">
-              Riwayat Draft Lokal
+              Cara Cepat Saat Draft
             </h2>
-            <p className="text-[11px] text-[#9A9FA9] tabular-nums">
-              {historyStats.total} match · {historyStats.wins}W / {historyStats.losses}L
-              {historyStats.winRate != null ? ` · WR ${historyStats.winRate}%` : ''}
-            </p>
           </div>
-          {draftHistory.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearHistory}
-              className="press-tactile inline-flex min-h-9 items-center gap-1 rounded border border-[#4A262D] bg-[#1B1315] px-2.5 text-[11px] font-semibold text-[#F08A95]"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Hapus Semua
-            </button>
-          )}
-        </div>
+          <ol className="divide-y divide-[#20242E] px-4 text-xs leading-relaxed text-[#C4CAD4]">
+            <li className="flex gap-3 py-3">
+              <span className="font-display flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#E2B455]/18 text-sm font-bold text-[#E2B455]">
+                1
+              </span>
+              <span>
+                Pilih <strong className="text-white">Rank Tier</strong> dan <strong className="text-white">First / Second Pick</strong> — jumlah ban &amp; urutan giliran otomatis menyesuaikan.
+              </span>
+            </li>
+            <li className="flex gap-3 py-3">
+              <span className="font-display flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#4D93F6]/18 text-sm font-bold text-[#9CC0F8]">
+                2
+              </span>
+              <span>
+                Ketik nama/alias lalu tekan <strong className="text-white">Enter</strong> (atau tap chip di bar atas). Tab panel otomatis berpindah antara <strong className="text-white">Smart Ban</strong> &amp; <strong className="text-white">Pick</strong>.
+              </span>
+            </li>
+            <li className="flex gap-3 py-3">
+              <span className="font-display flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#4CC38A]/18 text-sm font-bold text-[#8CD5B2]">
+                3
+              </span>
+              <span>
+                Saat draft penuh, cek tab <strong className="text-white">Build</strong> untuk item adaptif dan <strong className="text-white">Gameplan</strong> untuk strategi Early/Mid/Late. Salah pilih? Tap <strong className="text-white">×</strong> langsung di slot.
+              </span>
+            </li>
+          </ol>
+        </section>
 
-        {draftHistory.length === 0 ? (
-          <p className="px-4 py-6 text-center text-xs text-[#9A9FA9]">
-            Belum ada draft tersimpan. Tekan <strong className="text-[#ECEEF2]">Simpan</strong> di halaman Draft 5v5.
-          </p>
-        ) : (
-          <>
-            {historyStats.finished > 0 && (
-              <div className="grid grid-cols-1 gap-2.5 border-b border-[#232732] bg-[#12151B] px-4 py-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#4CC38A]">
-                    Hero Andalan (W/L)
-                  </span>
-                  {historyStats.topAllies.length > 0 ? (
-                    <ul className="space-y-1 text-[11px]">
-                      {historyStats.topAllies.map((h) => (
-                        <li key={`ha-${h.slug}`} className="flex items-center justify-between gap-2 tabular-nums">
-                          <span className="truncate text-[#ECEEF2]">{heroesBySlug.get(h.slug)?.name || h.slug}</span>
-                          <span className={h.winRate >= 50 ? 'text-[#4CC38A]' : 'text-[#F08A95]'}>
-                            {h.wins}W-{h.losses}L ({h.winRate}%)
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span className="text-[11px] text-[#676E7D]">-</span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#E05263]">
-                    Musuh Tersulit
-                  </span>
-                  {historyStats.toughestEnemies.length > 0 ? (
-                    <ul className="space-y-1 text-[11px]">
-                      {historyStats.toughestEnemies.map((h) => (
-                        <li key={`he-${h.slug}`} className="flex items-center justify-between gap-2 tabular-nums">
-                          <span className="truncate text-[#ECEEF2]">{heroesBySlug.get(h.slug)?.name || h.slug}</span>
-                          <span className={h.winRate < 50 ? 'text-[#F08A95]' : 'text-[#9A9FA9]'}>
-                            {h.wins}W-{h.losses}L ({h.winRate}%)
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span className="text-[11px] text-[#676E7D]">-</span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <ul className="divide-y divide-[#232732]">
-            {draftHistory.slice(0, 12).map((entry) => {
-              const allyNames = entry.allyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
-              const enemyNames = entry.enemyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
+        <section className="overflow-hidden rounded-lg bg-[#15181E]">
+          <div className="border-b border-[#222731] bg-[#12151B] px-4 py-2.5">
+            <h2 className="font-display text-base font-bold uppercase tracking-wide text-white">
+              Distribusi Hero per Role
+            </h2>
+          </div>
+          <ul className="space-y-2.5 px-4 py-3">
+            {roleBreakdown.map(({ role, total, pct }) => {
+              const metaRole = ROLE_META[role] || ROLE_META.ALL
+              const Icon = metaRole.icon
               return (
-                <li key={entry.id} className="space-y-1.5 px-4 py-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-[#9A9FA9] tabular-nums">
-                      {formatDateTime(entry.createdAt)} · Patch {entry.patchId} · {entry.rankTier}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateHistoryResult?.(entry.id, 'win')}
-                        aria-pressed={entry.result === 'win'}
-                        className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
-                          entry.result === 'win'
-                            ? 'border-[#4CC38A] bg-[#4CC38A]/20 text-[#4CC38A]'
-                            : 'border-[#2F3644] text-[#9A9FA9]'
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />W
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateHistoryResult?.(entry.id, 'loss')}
-                        aria-pressed={entry.result === 'loss'}
-                        className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
-                          entry.result === 'loss'
-                            ? 'border-[#E05263] bg-[#E05263]/20 text-[#F08A95]'
-                            : 'border-[#2F3644] text-[#9A9FA9]'
-                        }`}
-                      >
-                        <XCircle className="h-3 w-3" aria-hidden="true" />L
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Hapus riwayat"
-                        onClick={() => onDeleteHistoryEntry?.(entry.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded border border-[#2F3644] text-[#9A9FA9] hover:text-[#E05263]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
+                <li key={role} className="grid grid-cols-[96px_1fr_32px] items-center gap-2 text-xs tabular-nums">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#ECEEF2]">
+                    <Icon className={`h-3.5 w-3.5 ${metaRole.color}`} aria-hidden="true" />
+                    {role}
+                  </span>
+                  <div className="h-2 overflow-hidden rounded-sm bg-[#222731]">
+                    <div
+                      className="meter-bar h-full bg-[#4D93F6]"
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
-                  <p className="text-[#9CC0F8]"><strong className="text-[#4D93F6]">Tim:</strong> {allyNames}</p>
-                  <p className="text-[#EC97A2]"><strong className="text-[#E05263]">Musuh:</strong> {enemyNames}</p>
+                  <span className="text-right font-bold text-[#9A9FA9]">{total}</span>
                 </li>
               )
             })}
-            </ul>
-          </>
-        )}
-      </section>
+          </ul>
+        </section>
+      </div>
     </div>
   )
 }

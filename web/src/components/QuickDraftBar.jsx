@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Zap } from 'lucide-react'
+import { Bot, RotateCcw, Search, Zap } from 'lucide-react'
+import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { HeroAvatar } from './HeroAvatar'
 import { computeTierPower } from './TierBadge'
 
 export function QuickDraftBar({
+  draft,
   heroes,
+  heroTags,
+  heroStats,
+  heroMatchups,
+  heroPool,
   statsByHeroId,
   usedSlugs,
+  rankTier,
+  activePatch,
+  onRankTierChange,
   nextTurn = null,
   isFirstPick = true,
   onToggleFirstPick,
   onQuickFillSlot,
+  onToggleSim,
+  onResetDraft,
+  hasAnySelection = false,
+  simEnabled = false,
   focusTrigger = 0,
 }) {
   const [query, setQuery] = useState('')
@@ -23,9 +37,46 @@ export function QuickDraftBar({
   }, [focusTrigger])
 
   const isEffectiveBan = nextTurn?.type === 'ban'
+  const isAllyPickTurn = nextTurn?.type === 'pick' && nextTurn?.side === 'ally'
+
+  // Live scoring recommendations saat giliran Pick Tim atau Ban kosong
+  const livePickSlugs = useMemo(() => {
+    if (query.trim() || !isAllyPickTurn) return []
+    const res = getDraftRecommendations({
+      heroes,
+      heroTags,
+      heroStats,
+      heroMatchups,
+      draft,
+      heroPool,
+      rankTier,
+      activeWindow: activePatch?.active_window || null,
+      dataStatus: activePatch?.data_status || 'live',
+      limit: 8,
+    })
+    return (res?.recommendations || []).map((r) => ({ hero: r.hero, tag: `${r.score.toFixed(0)}` }))
+  }, [query, isAllyPickTurn, heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch])
+
+  const liveBanChips = useMemo(() => {
+    if (query.trim() || !isEffectiveBan) return []
+    const bans = getSmartBanRecommendations({
+      heroes,
+      heroMatchups,
+      heroStats,
+      draft,
+      heroPool,
+      rankTier,
+      activeWindow: activePatch?.active_window || null,
+      limit: 8,
+    })
+    return bans.map((b) => ({ hero: b.hero, tag: `${b.banRate.toFixed(0)}%` }))
+  }, [query, isEffectiveBan, heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch])
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
+    if (!q && livePickSlugs.length > 0) return livePickSlugs
+    if (!q && liveBanChips.length > 0) return liveBanChips
+
     return heroes
       .filter((hero) => {
         if (usedSlugs.has(hero.slug)) return false
@@ -41,10 +92,6 @@ export function QuickDraftBar({
           const aStarts = a.name.toLowerCase().startsWith(q) || a.slug.startsWith(q) ? 0 : 1
           const bStarts = b.name.toLowerCase().startsWith(q) || b.slug.startsWith(q) ? 0 : 1
           if (aStarts !== bStarts) return aStarts - bStarts
-        } else if (isEffectiveBan) {
-          const aBan = Number(statsByHeroId?.get(a.id)?.ban_rate || 0)
-          const bBan = Number(statsByHeroId?.get(b.id)?.ban_rate || 0)
-          if (bBan !== aBan) return bBan - aBan
         }
         const aPower = computeTierPower(statsByHeroId?.get(a.id) || null)
         const bPower = computeTierPower(statsByHeroId?.get(b.id) || null)
@@ -52,7 +99,8 @@ export function QuickDraftBar({
         return a.name.localeCompare(b.name)
       })
       .slice(0, 8)
-  }, [heroes, statsByHeroId, usedSlugs, query, isEffectiveBan])
+      .map((hero) => ({ hero, tag: null }))
+  }, [query, livePickSlugs, liveBanChips, heroes, statsByHeroId, usedSlugs])
 
   function commitPick(slug) {
     if (!slug || !nextTurn) return
@@ -61,33 +109,58 @@ export function QuickDraftBar({
     inputRef.current?.focus()
   }
 
-  const flowBadgeClass = !nextTurn
-    ? 'border-[#4CC38A]/60 bg-[#4CC38A]/15 text-[#8CD5B2]'
+  // Warna aksen tepi kiri menyesuaikan giliran aktif
+  const leftAccent = !nextTurn
+    ? 'border-l-[#4CC38A]'
     : nextTurn.tone === 'enemy'
-      ? 'border-[#E05263] bg-[#E05263]/20 text-[#F4A6AF]'
+      ? 'border-l-[#E05263]'
       : nextTurn.tone === 'ally'
-        ? 'border-[#4D93F6] bg-[#4D93F6]/20 text-[#9CC0F8]'
-        : 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]'
+        ? 'border-l-[#4D93F6]'
+        : 'border-l-[#E2B455]'
+
+  const flowBadgeClass = !nextTurn
+    ? 'bg-[#4CC38A]/18 text-[#8CD5B2]'
+    : nextTurn.tone === 'enemy'
+      ? 'bg-[#E05263]/18 text-[#F4A6AF]'
+      : nextTurn.tone === 'ally'
+        ? 'bg-[#4D93F6]/18 text-[#9CC0F8]'
+        : 'bg-[#E2B455]/18 text-[#F1D28A]'
+
+  const chipHintLabel = query.trim()
+    ? null
+    : livePickSlugs.length > 0
+      ? 'Top Pick'
+      : liveBanChips.length > 0
+        ? 'Top Ban'
+        : 'Top Tier'
 
   return (
     <section
-      aria-label="Input Draft Cepat Alur ML"
-      className="space-y-2 rounded-md border border-[#2C3341] bg-[#14171D] p-2.5"
+      aria-label="Kontrol dan Input Draft Cepat"
+      className={`overflow-hidden rounded-md border-l-[3px] bg-[#15181E] shadow-sm ${leftAccent}`}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Badge langkah aktif Alur ML */}
-        <span
-          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[11px] font-bold tabular-nums ${flowBadgeClass}`}
+      {/* Baris 1 terpadu: Rank + First/Second + Alur ML + Search + Simulasi + Reset */}
+      <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 sm:gap-2">
+        <label htmlFor="rank-tier-select" className="sr-only">Rank Tier</label>
+        <select
+          id="rank-tier-select"
+          value={rankTier}
+          onChange={(e) => onRankTierChange(e.target.value)}
+          className="min-h-9 rounded bg-[#1D212A] px-2 text-xs font-semibold text-[#ECEEF2] focus:outline-none focus:ring-1 focus:ring-[#E2B455]"
         >
-          <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{nextTurn ? `Alur ML · ${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'Draft Selesai'}</span>
-        </span>
+          {ACTIVE_RANK_TIERS.map((tier) => (
+            <option key={tier.id} value={tier.id}>{tier.label}</option>
+          ))}
+          {UNAVAILABLE_RANK_TIERS.map((tier) => (
+            <option key={tier.id} value={tier.id} disabled>{tier.label} (Segera)</option>
+          ))}
+        </select>
 
-        {/* Toggle First Pick / Second Pick tepat di sebelah Alur ML */}
+        {/* Toggle First Pick / Second Pick */}
         <div
           role="radiogroup"
           aria-label="Urutan giliran tim"
-          className="inline-flex shrink-0 overflow-hidden rounded border border-[#2F3644] bg-[#0E1013]"
+          className="inline-flex shrink-0 overflow-hidden rounded bg-[#0E1013] p-0.5"
         >
           <button
             type="button"
@@ -97,13 +170,11 @@ export function QuickDraftBar({
               if (!isFirstPick) onToggleFirstPick?.(true)
               inputRef.current?.focus()
             }}
-            className={`press-tactile min-h-9 px-2.5 text-[11px] font-semibold ${
-              isFirstPick
-                ? 'bg-[#4D93F6]/22 text-[#9CC0F8]'
-                : 'text-[#9A9FA9] hover:text-white'
+            className={`press-tactile min-h-8 rounded-sm px-2 text-[11px] font-semibold ${
+              isFirstPick ? 'bg-[#4D93F6]/25 text-[#9CC0F8]' : 'text-[#9A9FA9] hover:text-white'
             }`}
           >
-            First Pick
+            First
           </button>
           <button
             type="button"
@@ -113,63 +184,112 @@ export function QuickDraftBar({
               if (isFirstPick) onToggleFirstPick?.(false)
               inputRef.current?.focus()
             }}
-            className={`press-tactile min-h-9 border-l border-[#2F3644] px-2.5 text-[11px] font-semibold ${
-              !isFirstPick
-                ? 'bg-[#E05263]/22 text-[#F4A6AF]'
-                : 'text-[#9A9FA9] hover:text-white'
+            className={`press-tactile min-h-8 rounded-sm px-2 text-[11px] font-semibold ${
+              !isFirstPick ? 'bg-[#E05263]/25 text-[#F4A6AF]' : 'text-[#9A9FA9] hover:text-white'
             }`}
           >
-            Second Pick
+            Second
           </button>
         </div>
 
-        {/* Always-ready quick search input */}
-        <div className="relative min-w-[180px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
-          <label htmlFor="quick-draft-input" className="sr-only">
-            {nextTurn ? `Ketik hero untuk ${nextTurn.label}` : 'Semua slot draft sudah penuh'}
-          </label>
-          <input
-            id="quick-draft-input"
-            ref={inputRef}
-            type="search"
-            disabled={!nextTurn}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-              e.preventDefault()
-              if (suggestions[0]) commitPick(suggestions[0].slug)
-            }}
-            placeholder={
-              nextTurn
-                ? `${nextTurn.label}: ketik nama/alias + Enter`
-                : 'Semua slot draft sudah penuh'
-            }
-            autoComplete="off"
-            className="min-h-9 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none disabled:opacity-50"
-          />
+        {/* Badge giliran aktif */}
+        <span
+          className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-bold tabular-nums ${flowBadgeClass}`}
+        >
+          <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">
+            {nextTurn ? `${nextTurn.label} · ${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'Selesai'}
+          </span>
+          <span className="sm:hidden">
+            {nextTurn ? `${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'OK'}
+          </span>
+        </span>
+
+        {/* Quick Search Input (Enter = auto lock & advance) */}
+        {!simEnabled && (
+          <div className="relative min-w-[140px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
+            <label htmlFor="quick-draft-input" className="sr-only">
+              {nextTurn ? `Ketik hero untuk ${nextTurn.label}` : 'Semua slot draft sudah penuh'}
+            </label>
+            <input
+              id="quick-draft-input"
+              ref={inputRef}
+              type="search"
+              disabled={!nextTurn}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                if (suggestions[0]) commitPick(suggestions[0].hero.slug)
+              }}
+              placeholder={nextTurn ? `${nextTurn.label}: ketik + Enter` : 'Draft lengkap'}
+              autoComplete="off"
+              className="min-h-9 w-full rounded bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:outline-none focus:ring-1 focus:ring-[#E2B455] disabled:opacity-50"
+            />
+          </div>
+        )}
+
+        <div className={`flex items-center gap-1 ${simEnabled ? 'ml-auto' : ''}`}>
+          <button
+            type="button"
+            onClick={onToggleSim}
+            title="Mode Latihan Simulasi Draft vs Bot"
+            aria-pressed={simEnabled}
+            className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2.5 text-xs font-semibold ${
+              simEnabled
+                ? 'bg-[#E2B455]/22 text-[#F1D28A]'
+                : 'bg-[#1D212A] text-[#C4CAD4] hover:text-[#F1D28A]'
+            }`}
+          >
+            <Bot className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden md:inline">Simulasi</span>
+          </button>
+          <button
+            type="button"
+            onClick={onResetDraft}
+            disabled={!hasAnySelection}
+            title="Kosongkan seluruh draft"
+            aria-label="Reset draft"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2.5 text-xs font-semibold text-[#C4CAD4] hover:text-[#F08A95] disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden md:inline">Reset</span>
+          </button>
         </div>
       </div>
 
-      {/* 1-row quick tap suggestion strip (ban rate saat fase ban, tier saat pick) */}
-      {nextTurn && suggestions.length > 0 && (
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {suggestions.map((hero, idx) => (
+      {/* Baris 2: 1-row quick tap suggestion strip (live Pick / live Ban / Search match) */}
+      {!simEnabled && nextTurn && suggestions.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[#20242E] bg-[#12151B] px-2.5 py-1.5">
+          {chipHintLabel && (
+            <span className="shrink-0 pr-0.5 text-[9px] font-bold uppercase tracking-wider text-[#676E7D]">
+              {chipHintLabel}
+            </span>
+          )}
+          {suggestions.map(({ hero, tag }, idx) => (
             <button
               key={hero.slug}
               type="button"
               onClick={() => commitPick(hero.slug)}
-              className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded border py-0.5 pl-1 pr-2 text-[11px] font-semibold ${
+              className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded py-0.5 pl-1 pr-2 text-[11px] font-semibold ${
                 idx === 0 && query.trim()
-                  ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                  ? 'bg-[#E2B455]/22 text-[#F1D28A] ring-1 ring-[#E2B455]/70'
                   : isEffectiveBan
-                    ? 'border-[#4A262D] bg-[#161113] text-[#ECEEF2] hover:border-[#E05263]'
-                    : 'border-[#272C37] bg-[#0E1013] text-[#ECEEF2] hover:border-[#4D93F6]'
+                    ? 'bg-[#1B1416] text-[#ECEEF2] hover:bg-[#2A191D]'
+                    : isAllyPickTurn
+                      ? 'bg-[#141D29] text-[#ECEEF2] hover:bg-[#1B2B40]'
+                      : 'bg-[#191D25] text-[#ECEEF2] hover:bg-[#232833]'
               }`}
             >
               <HeroAvatar hero={hero} size="xs" className="h-6 w-6 rounded-sm border-0" />
-              <span className="max-w-[92px] truncate">{hero.name}</span>
+              <span className="max-w-[84px] truncate">{hero.name}</span>
+              {tag && (
+                <span className={`font-display text-[10px] font-bold tabular-nums ${isEffectiveBan ? 'text-[#F08A95]' : 'text-[#8DB9FA]'}`}>
+                  {tag}
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Ban, Bot, Compass, Play, Plus, RotateCcw, Star } from 'lucide-react'
-import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
-import { getBanLimitForRank, getDraftFormatForRank, getNextDraftTurn } from '../lib/draftSimulator'
+import { Ban, Compass, Plus, Star, X } from 'lucide-react'
+import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
@@ -9,38 +8,53 @@ import { QuickDraftBar } from '../components/QuickDraftBar'
 import { RecommendationPanel } from '../components/RecommendationPanel'
 import { TeamPowerMeter } from '../components/TeamPowerMeter'
 
-function BanSlot({ slotIndex, side, hero, isNext, onClick }) {
+function BanSlot({ slotIndex, side, hero, isNext, onClick, onClear }) {
   const sideLabel = side === 'ally' ? 'Tim' : 'Musuh'
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Ban ${sideLabel} ${slotIndex + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
-      className={`press-tactile relative flex h-11 w-full items-center justify-center overflow-hidden rounded border ${
-        hero
-          ? 'lock-flash-ban border-[#614C24] bg-[#1C1812]'
-          : isNext
-            ? 'anim-turn-pulse border-[#E2B455] bg-[#241E12] text-[#E2B455]'
-            : 'border-[#272C37] bg-[#111318] text-[#5C6372] hover:border-[#3E4656]'
-      }`}
-    >
-      {hero ? (
-        <span key={hero.slug} className="anim-lock-in relative h-full w-full">
-          <HeroAvatar hero={hero} size="sm" className="h-full w-full rounded-none border-0 opacity-60 grayscale-[65%]" />
-          <span className="absolute inset-0 flex items-center justify-center bg-black/35" aria-hidden="true">
-            <Ban className="h-3.5 w-3.5 text-[#E2B455]" />
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Ban ${sideLabel} ${slotIndex + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
+        className={`press-tactile relative flex h-11 w-full items-center justify-center overflow-hidden rounded border ${
+          hero
+            ? 'lock-flash-ban border-[#614C24] bg-[#1C1812]'
+            : isNext
+              ? 'anim-turn-pulse border-[#E2B455] bg-[#241E12] text-[#E2B455]'
+              : 'border-[#252A34] bg-[#12141A] text-[#5C6372] hover:border-[#3E4656]'
+        }`}
+      >
+        {hero ? (
+          <span key={hero.slug} className="anim-lock-in relative h-full w-full">
+            <HeroAvatar hero={hero} size="sm" className="h-full w-full rounded-none border-0 opacity-60 grayscale-[65%]" />
+            <span className="absolute inset-0 flex items-center justify-center bg-black/35" aria-hidden="true">
+              <Ban className="h-3.5 w-3.5 text-[#E2B455]" />
+            </span>
           </span>
-        </span>
-      ) : (
-        <span className="font-display text-[11px] font-bold tracking-wider tabular-nums">
-          B{slotIndex + 1}
-        </span>
+        ) : (
+          <span className="font-display text-[11px] font-bold tracking-wider tabular-nums">
+            B{slotIndex + 1}
+          </span>
+        )}
+      </button>
+      {hero && onClear && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onClear()
+          }}
+          aria-label={`Hapus ban ${hero.name}`}
+          className="absolute -right-1 -top-1 z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#3E4656] bg-[#111318] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100"
+        >
+          <X className="h-3 w-3" aria-hidden="true" />
+        </button>
       )}
-    </button>
+    </div>
   )
 }
 
-function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClick }) {
+function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClick, onClear }) {
   const isAlly = side === 'ally'
   const sideLabel = isAlly ? 'Tim' : 'Musuh'
   const lane = hero?.lanes?.[0] || ''
@@ -56,101 +70,118 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
       : 'border-[#252A34] bg-[#12141A] hover:border-[#3D4555]'
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Pick ${sideLabel} ${index + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
-      className={`press-tactile group relative flex h-[56px] w-full items-center overflow-hidden rounded-md border lg:h-[78px] ${
-        isAlly ? 'text-left' : 'flex-row-reverse text-right'
-      } ${borderClass}`}
-    >
-      {/* Ambient blurred portrait wash (MPL broadcast style, sharp avatar sits on top) */}
-      {hero?.icon_url && (
-        <img
-          src={hero.icon_url}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-28 blur-md"
-        />
-      )}
-      {hero && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 ${
-            isAlly
-              ? 'bg-gradient-to-r from-[#0F1B2E]/95 via-[#111722]/75 to-transparent'
-              : 'bg-gradient-to-l from-[#2A1116]/95 via-[#1C1215]/75 to-transparent'
-          }`}
-        />
-      )}
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Pick ${sideLabel} ${index + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
+        className={`press-tactile relative flex h-[56px] w-full items-center overflow-hidden rounded-md border lg:h-[78px] ${
+          isAlly ? 'text-left' : 'flex-row-reverse text-right'
+        } ${borderClass}`}
+      >
+        {hero?.icon_url && (
+          <img
+            src={hero.icon_url}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-28 blur-md"
+          />
+        )}
+        {hero && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 ${
+              isAlly
+                ? 'bg-gradient-to-r from-[#0F1B2E]/95 via-[#111722]/75 to-transparent'
+                : 'bg-gradient-to-l from-[#2A1116]/95 via-[#1C1215]/75 to-transparent'
+            }`}
+          />
+        )}
 
-      {/* Portrait anchor */}
-      <div className={`relative z-10 h-full w-[52px] shrink-0 overflow-hidden lg:w-[74px] ${
-        hero ? (isAlly ? 'border-r border-[#3360A8]/50' : 'border-l border-[#9E3644]/50') : ''
-      }`}>
-        {hero ? (
-          hero.icon_url ? (
-            <img
-              key={hero.slug}
-              src={hero.icon_url}
-              alt={hero.name}
-              referrerPolicy="no-referrer"
-              className="anim-lock-in h-full w-full object-cover object-top"
-            />
+        {/* Portrait anchor */}
+        <div className={`relative z-10 h-full w-[52px] shrink-0 overflow-hidden lg:w-[74px] ${
+          hero ? (isAlly ? 'border-r border-[#3360A8]/50' : 'border-l border-[#9E3644]/50') : ''
+        }`}>
+          {hero ? (
+            hero.icon_url ? (
+              <img
+                key={hero.slug}
+                src={hero.icon_url}
+                alt={hero.name}
+                referrerPolicy="no-referrer"
+                className="anim-lock-in h-full w-full object-cover object-top"
+              />
+            ) : (
+              <HeroAvatar key={hero.slug} hero={hero} size="lg" className="anim-lock-in h-full w-full rounded-none border-0" />
+            )
           ) : (
-            <HeroAvatar key={hero.slug} hero={hero} size="lg" className="anim-lock-in h-full w-full rounded-none border-0" />
-          )
-        ) : (
-          <div className={`flex h-full w-full items-center justify-center ${
-            isNext
-              ? isAlly ? 'text-[#4D93F6]' : 'text-[#E05263]'
-              : 'text-[#555C6B]'
-          }`}>
-            <Plus className="h-4 w-4 lg:h-5 lg:w-5" aria-hidden="true" />
-          </div>
-        )}
-      </div>
-
-      {/* Text overlay */}
-      <div className="relative z-10 min-w-0 flex-1 px-2.5 py-1">
-        {hero ? (
-          <>
-            <div className={`flex items-center gap-1 ${isAlly ? '' : 'justify-end'}`}>
-              {isPoolHero && isAlly && (
-                <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
-              )}
-              <span className="font-display truncate text-base font-bold uppercase leading-none tracking-wide text-white lg:text-xl">
-                {hero.name}
-              </span>
-              {isPoolHero && !isAlly && (
-                <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
-              )}
-            </div>
-            <div className={`mt-1 flex items-center gap-1.5 text-[10px] text-[#C4CAD4] lg:text-[11px] ${isAlly ? '' : 'justify-end'}`}>
-              {lane && <LaneIcon lane={lane} className="h-3 w-3 opacity-85" />}
-              <span className="truncate">{lane.replace(' Lane', '') || hero.roles?.[0] || 'Flex'}</span>
-              {stat?.win_rate != null && (
-                <span className={`font-semibold tabular-nums ${Number(stat.win_rate) >= 51 ? 'text-[#4CC38A]' : 'text-[#ECEEF2]'}`}>
-                  {Number(stat.win_rate).toFixed(1)}%
-                </span>
-              )}
-            </div>
-          </>
-        ) : (
-          <div className={isAlly ? '' : 'text-right'}>
-            <p className={`font-display text-xs font-bold uppercase tracking-wider lg:text-sm ${
-              isNext ? 'text-white' : 'text-[#676E7D]'
+            <div className={`flex h-full w-full items-center justify-center ${
+              isNext
+                ? isAlly ? 'text-[#4D93F6]' : 'text-[#E05263]'
+                : 'text-[#555C6B]'
             }`}>
-              {isNext ? 'Pilih Hero' : `${isAlly ? 'A' : 'E'}${index + 1}`}
-            </p>
-            <p className="hidden text-[10px] text-[#676E7D] lg:block">
-              Slot {index + 1}
-            </p>
-          </div>
-        )}
-      </div>
-    </button>
+              <Plus className="h-4 w-4 lg:h-5 lg:w-5" aria-hidden="true" />
+            </div>
+          )}
+        </div>
+
+        {/* Text overlay */}
+        <div className="relative z-10 min-w-0 flex-1 px-2.5 py-1">
+          {hero ? (
+            <>
+              <div className={`flex items-center gap-1 ${isAlly ? '' : 'justify-end'}`}>
+                {isPoolHero && isAlly && (
+                  <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
+                )}
+                <span className="font-display truncate text-base font-bold uppercase leading-none tracking-wide text-white lg:text-xl">
+                  {hero.name}
+                </span>
+                {isPoolHero && !isAlly && (
+                  <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
+                )}
+              </div>
+              <div className={`mt-1 flex items-center gap-1.5 text-[10px] text-[#C4CAD4] lg:text-[11px] ${isAlly ? '' : 'justify-end'}`}>
+                {lane && <LaneIcon lane={lane} className="h-3 w-3 opacity-85" />}
+                <span className="truncate">{lane.replace(' Lane', '') || hero.roles?.[0] || 'Flex'}</span>
+                {stat?.win_rate != null && (
+                  <span className={`font-semibold tabular-nums ${Number(stat.win_rate) >= 51 ? 'text-[#4CC38A]' : 'text-[#ECEEF2]'}`}>
+                    {Number(stat.win_rate).toFixed(1)}%
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className={isAlly ? '' : 'text-right'}>
+              <p className={`font-display text-xs font-bold uppercase tracking-wider lg:text-sm ${
+                isNext ? 'text-white' : 'text-[#676E7D]'
+              }`}>
+                {isNext ? 'Pilih Hero' : `${isAlly ? 'A' : 'E'}${index + 1}`}
+              </p>
+              <p className="hidden text-[10px] text-[#676E7D] lg:block">
+                Slot {index + 1}
+              </p>
+            </div>
+          )}
+        </div>
+      </button>
+
+      {hero && onClear && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onClear()
+          }}
+          aria-label={`Hapus ${hero.name} dari slot`}
+          className={`absolute top-1 z-20 flex h-6 w-6 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013]/90 text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 ${
+            isAlly ? 'right-1' : 'left-1'
+          }`}
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -174,6 +205,7 @@ export function DraftPage({
   onQuickPick,
   onQuickBan,
   onQuickFillSlot,
+  onQuickClearSlot,
   onResetDraft,
   usedSlugs = new Set(),
   activePatch,
@@ -193,7 +225,6 @@ export function DraftPage({
   const panelRef = useRef(null)
 
   const banLimit = getBanLimitForRank(rankTier)
-  const rankFormat = getDraftFormatForRank(rankTier)
   const banGridClass =
     banLimit === 3 ? 'grid-cols-3' : banLimit === 4 ? 'grid-cols-4' : 'grid-cols-5'
 
@@ -206,11 +237,15 @@ export function DraftPage({
     return { allyPicks, enemyPicks, bans, total: allyPicks + enemyPicks + bans }
   }, [draft, banLimit])
 
+  const isDraftComplete = filledCounts.allyPicks === 5 && filledCounts.enemyPicks === 5
+
   const nextStep = useMemo(() => {
     if (simConfig?.enabled && simStep) {
       return {
         group: simStep.group,
         index: simStep.index,
+        side: simStep.side,
+        type: simStep.type,
         label: simStep.label,
         tone: simStep.type === 'ban' ? 'ban' : simStep.side,
         stepNumber: simStep.stepNumber,
@@ -234,67 +269,30 @@ export function DraftPage({
   }, [])
 
   return (
-    <div className="anim-tab space-y-3">
-      {/* Compact Broadcast Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] pb-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="rank-tier-select" className="sr-only">Rank Tier</label>
-          <select
-            id="rank-tier-select"
-            value={rankTier}
-            onChange={(e) => onRankTierChange(e.target.value)}
-            className="min-h-10 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2]"
-          >
-            {ACTIVE_RANK_TIERS.map((tier) => (
-              <option key={tier.id} value={tier.id}>{tier.label}</option>
-            ))}
-            {UNAVAILABLE_RANK_TIERS.map((tier) => (
-              <option key={tier.id} value={tier.id} disabled>{tier.label} (Segera hadir)</option>
-            ))}
-          </select>
-
-          <span className="hidden rounded border border-[#2A303D] bg-[#12151B] px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9] md:inline tabular-nums">
-            {rankFormat.label}
-          </span>
-
-          {nextStep && (
-            <button
-              type="button"
-              onClick={() => onOpenSlot(nextStep)}
-              className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#E2B455] bg-[#E2B455] px-3 text-xs font-bold text-[#0E1013] hover:bg-[#EBBE63]"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-              <span>{nextStep.label}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onToggleSim}
-            title="Mode Latihan Simulasi Draft vs Bot"
-            aria-pressed={Boolean(simConfig?.enabled)}
-            className={`press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
-              simConfig?.enabled
-                ? 'border-[#E2B455] bg-[#E2B455]/20 text-[#F1D28A]'
-                : 'border-[#2F3644] bg-[#15181E] text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#E2B455]'
-            }`}
-          >
-            <Bot className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Simulasi</span>
-          </button>
-          <button
-            type="button"
-            onClick={onResetDraft}
-            disabled={filledCounts.total === 0}
-            className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2] hover:border-[#E05263] hover:text-[#E05263] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Reset</span>
-          </button>
-        </div>
-      </div>
+    <div className="anim-tab space-y-2.5">
+      {/* Unified Single Command Bar (Rank + First/Second + Alur ML + Search + Simulasi + Reset + Live Chips) */}
+      <QuickDraftBar
+        draft={draft}
+        heroes={heroes}
+        heroTags={heroTags}
+        heroStats={heroStats}
+        heroMatchups={heroMatchups}
+        heroPool={heroPool}
+        statsByHeroId={statsByHeroId}
+        usedSlugs={usedSlugs}
+        rankTier={rankTier}
+        activePatch={activePatch}
+        onRankTierChange={onRankTierChange}
+        nextTurn={nextStep}
+        isFirstPick={isFirstPick}
+        onToggleFirstPick={onToggleFirstPick}
+        onQuickFillSlot={onQuickFillSlot}
+        onToggleSim={onToggleSim}
+        onResetDraft={onResetDraft}
+        hasAnySelection={filledCounts.total > 0}
+        simEnabled={Boolean(simConfig?.enabled)}
+        focusTrigger={quickFocusTrigger}
+      />
 
       {simConfig?.enabled && (
         <DraftSimulatorBar
@@ -311,25 +309,35 @@ export function DraftPage({
         />
       )}
 
-      {/* Mode Cepat: otomatis mengikuti alur ML sesuai rank tier & First/Second Pick */}
-      {!simConfig?.enabled && (
-        <QuickDraftBar
-          heroes={heroes}
-          statsByHeroId={statsByHeroId}
-          usedSlugs={usedSlugs}
-          nextTurn={nextStep}
-          isFirstPick={isFirstPick}
-          onToggleFirstPick={onToggleFirstPick}
-          onQuickFillSlot={onQuickFillSlot}
-          focusTrigger={quickFocusTrigger}
-        />
+      {/* Sticky Mini 5v5 Strip di mobile saat scroll ke bawah */}
+      {(filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
+        <div
+          aria-label="Ringkasan pick aktif"
+          className="sticky top-12 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318]/95 px-3 py-1.5 backdrop-blur-sm lg:hidden"
+        >
+          <div className="flex items-center gap-0.5">
+            {draft.allyPicks.map((slug, i) => {
+              const h = slug ? heroesBySlug.get(slug) : null
+              return <HeroAvatar key={`sm-a-${i}`} hero={h} size="xs" className="h-6 w-6 rounded-sm" />
+            })}
+          </div>
+          <span className="font-display shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+            {nextStep ? nextStep.label.replace('Ban ', 'B.').replace('Pick ', 'P.') : 'VS'}
+          </span>
+          <div className="flex items-center gap-0.5">
+            {draft.enemyPicks.map((slug, i) => {
+              const h = slug ? heroesBySlug.get(slug) : null
+              return <HeroAvatar key={`sm-e-${i}`} hero={h} size="xs" className="h-6 w-6 rounded-sm" />
+            })}
+          </div>
+        </div>
       )}
 
       {/* Desktop 3-Column Broadcast Layout: BLUE SIDE | COMMAND CENTER | RED SIDE */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] xl:grid-cols-[290px_minmax(0,1fr)_290px]">
         {/* Mobile paired Blue vs Red header + picks (hidden on lg+) */}
-        <div className="overflow-hidden rounded-md border border-[#262B36] bg-[#15181E] lg:hidden">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-[#262B36] bg-[#111318] px-2.5 py-1.5">
+        <div className="overflow-hidden rounded-md bg-[#15181E] lg:hidden">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-[#222731] bg-[#12151B] px-2.5 py-1.5">
             <span className="font-display text-sm font-bold uppercase tracking-wider text-[#4D93F6]">
               Tim {filledCounts.allyPicks}/5
             </span>
@@ -338,7 +346,7 @@ export function DraftPage({
               {filledCounts.enemyPicks}/5 Musuh
             </span>
           </div>
-          <div className="grid grid-cols-[1fr_1px_1fr] border-b border-[#262B36] bg-[#12151B]">
+          <div className="grid grid-cols-[1fr_1px_1fr] border-b border-[#222731] bg-[#12151B]">
             <div className={`grid ${banGridClass} gap-1 p-1.5`}>
               {draft.allyBans.slice(0, banLimit).map((slug, idx) => (
                 <BanSlot
@@ -348,10 +356,11 @@ export function DraftPage({
                   hero={slug ? heroesBySlug.get(slug) : null}
                   isNext={nextStep?.group === 'allyBans' && nextStep?.index === idx}
                   onClick={() => onOpenSlot({ group: 'allyBans', index: idx, label: `Ban Tim ${idx + 1}`, tone: 'ban' })}
+                  onClear={() => onQuickClearSlot?.('allyBans', idx)}
                 />
               ))}
             </div>
-            <div className="bg-[#262B36]" aria-hidden="true" />
+            <div className="bg-[#222731]" aria-hidden="true" />
             <div className={`grid ${banGridClass} gap-1 p-1.5`}>
               {draft.enemyBans.slice(0, banLimit).map((slug, idx) => (
                 <BanSlot
@@ -361,6 +370,7 @@ export function DraftPage({
                   hero={slug ? heroesBySlug.get(slug) : null}
                   isNext={nextStep?.group === 'enemyBans' && nextStep?.index === idx}
                   onClick={() => onOpenSlot({ group: 'enemyBans', index: idx, label: `Ban Musuh ${idx + 1}`, tone: 'ban' })}
+                  onClear={() => onQuickClearSlot?.('enemyBans', idx)}
                 />
               ))}
             </div>
@@ -379,11 +389,12 @@ export function DraftPage({
                     isPoolHero={Boolean(hero && heroPoolSlugs.has(hero.slug))}
                     isNext={nextStep?.group === 'allyPicks' && nextStep?.index === idx}
                     onClick={() => onOpenSlot({ group: 'allyPicks', index: idx, label: `Pick Tim ${idx + 1}`, tone: 'ally' })}
+                    onClear={() => onQuickClearSlot?.('allyPicks', idx)}
                   />
                 )
               })}
             </div>
-            <div className="bg-[#262B36]" aria-hidden="true" />
+            <div className="bg-[#222731]" aria-hidden="true" />
             <div className="space-y-1.5 p-1.5">
               {draft.enemyPicks.map((slug, idx) => {
                 const hero = slug ? heroesBySlug.get(slug) : null
@@ -397,6 +408,7 @@ export function DraftPage({
                     isPoolHero={Boolean(hero && heroPoolSlugs.has(hero.slug))}
                     isNext={nextStep?.group === 'enemyPicks' && nextStep?.index === idx}
                     onClick={() => onOpenSlot({ group: 'enemyPicks', index: idx, label: `Pick Musuh ${idx + 1}`, tone: 'enemy' })}
+                    onClear={() => onQuickClearSlot?.('enemyPicks', idx)}
                   />
                 )
               })}
@@ -423,6 +435,7 @@ export function DraftPage({
                 hero={slug ? heroesBySlug.get(slug) : null}
                 isNext={nextStep?.group === 'allyBans' && nextStep?.index === idx}
                 onClick={() => onOpenSlot({ group: 'allyBans', index: idx, label: `Ban Tim ${idx + 1}`, tone: 'ban' })}
+                onClear={() => onQuickClearSlot?.('allyBans', idx)}
               />
             ))}
           </div>
@@ -439,6 +452,7 @@ export function DraftPage({
                   isPoolHero={Boolean(hero && heroPoolSlugs.has(hero.slug))}
                   isNext={nextStep?.group === 'allyPicks' && nextStep?.index === idx}
                   onClick={() => onOpenSlot({ group: 'allyPicks', index: idx, label: `Pick Tim ${idx + 1}`, tone: 'ally' })}
+                  onClear={() => onQuickClearSlot?.('allyPicks', idx)}
                 />
               )
             })}
@@ -447,8 +461,8 @@ export function DraftPage({
 
         {/* CENTER: Command Center */}
         <div ref={panelRef} className="min-w-0 space-y-3">
-          {filledCounts.allyPicks === 5 && filledCounts.enemyPicks === 5 && (
-            <div className="anim-row-in flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#4CC38A]/55 bg-[#121E18] px-3 py-2 text-xs">
+          {isDraftComplete && (
+            <div className="anim-row-in flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#122019] px-3 py-2 text-xs ring-1 ring-[#4CC38A]/45">
               <span className="font-semibold text-[#A8E3C6]">
                 Draft 5v5 lengkap — siap bertanding!
               </span>
@@ -480,6 +494,8 @@ export function DraftPage({
             onQuickBan={onQuickBan}
             onSelectHeroDetail={onSelectHeroDetail}
             banLimit={banLimit}
+            nextTurnType={nextStep?.type || null}
+            isDraftComplete={isDraftComplete}
             openPlanToken={openPlanToken}
           />
 
@@ -514,6 +530,7 @@ export function DraftPage({
                 hero={slug ? heroesBySlug.get(slug) : null}
                 isNext={nextStep?.group === 'enemyBans' && nextStep?.index === idx}
                 onClick={() => onOpenSlot({ group: 'enemyBans', index: idx, label: `Ban Musuh ${idx + 1}`, tone: 'ban' })}
+                onClear={() => onQuickClearSlot?.('enemyBans', idx)}
               />
             ))}
           </div>
@@ -530,6 +547,7 @@ export function DraftPage({
                   isPoolHero={Boolean(hero && heroPoolSlugs.has(hero.slug))}
                   isNext={nextStep?.group === 'enemyPicks' && nextStep?.index === idx}
                   onClick={() => onOpenSlot({ group: 'enemyPicks', index: idx, label: `Pick Musuh ${idx + 1}`, tone: 'enemy' })}
+                  onClear={() => onQuickClearSlot?.('enemyPicks', idx)}
                 />
               )
             })}

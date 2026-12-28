@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Ban, CheckCircle2, Compass, Crosshair, ShieldAlert, Star, Swords, XCircle, Zap } from 'lucide-react'
 import { STANDARD_ROLES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
@@ -37,15 +37,28 @@ export function RecommendationPanel({
   onQuickBan,
   onSelectHeroDetail,
   banLimit = 5,
+  nextTurnType = null,
+  isDraftComplete = false,
   openPlanToken = 0,
 }) {
-  const [subTab, setSubTab] = useState('pick')
+  const [subTab, setSubTab] = useState('ban')
   const [targetRole, setTargetRole] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
+  const lastPhaseRef = useRef(null)
 
   useEffect(() => {
     if (openPlanToken > 0) setSubTab('plan')
   }, [openPlanToken])
+
+  // Auto-switch tab mengikuti perubahan fase (ban -> pick -> selesai) tanpa mengganggu klik manual
+  useEffect(() => {
+    const phaseKey = isDraftComplete ? 'done' : nextTurnType === 'ban' ? 'ban' : nextTurnType === 'pick' ? 'pick' : 'idle'
+    if (lastPhaseRef.current === phaseKey) return
+    lastPhaseRef.current = phaseKey
+    if (phaseKey === 'ban') setSubTab('ban')
+    else if (phaseKey === 'pick') setSubTab('pick')
+    else if (phaseKey === 'done') setSubTab('plan')
+  }, [nextTurnType, isDraftComplete])
 
   const pickResult = useMemo(
     () =>
@@ -111,10 +124,10 @@ export function RecommendationPanel({
   return (
     <section
       aria-label="Command Center Rekomendasi"
-      className="overflow-hidden rounded-md border border-[#262B36] bg-[#15181E]"
+      className="overflow-hidden rounded-md bg-[#15181E]"
     >
       {/* Broadcast Tab Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#111318] px-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3">
         <div className="flex overflow-x-auto" role="tablist" aria-label="Panel rekomendasi">
           {SUB_TABS.map((tab) => {
             const isActive = subTab === tab.id
