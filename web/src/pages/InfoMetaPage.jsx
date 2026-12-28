@@ -1,6 +1,7 @@
-import { AlertTriangle, Database, Info, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Database, History, Info, RefreshCw, ShieldCheck, Trash2, XCircle } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
 import { getCuratedItems } from '../lib/itemFilters'
+import { computeHistoryStats } from '../lib/draftHistory'
 
 function formatDateTime(value) {
   if (!value) return 'Belum tercatat'
@@ -12,7 +13,19 @@ function formatDateTime(value) {
   }).format(date)
 }
 
-export function InfoMetaPage({ meta, dataSource, warning, isRefreshing, onRefresh }) {
+export function InfoMetaPage({
+  meta,
+  dataSource,
+  warning,
+  isRefreshing,
+  onRefresh,
+  draftHistory = [],
+  onUpdateHistoryResult,
+  onDeleteHistoryEntry,
+  onClearHistory,
+}) {
+  const historyStats = computeHistoryStats(draftHistory)
+  const heroesBySlug = new Map((meta?.heroes || []).map((h) => [h.slug, h]))
   const patch = meta?.patch
   const heroesCount = meta?.heroes?.length || 0
   const statsCount = meta?.heroStats?.length || 0
@@ -146,6 +159,99 @@ export function InfoMetaPage({ meta, dataSource, warning, isRefreshing, onRefres
             <code className="rounded bg-slate-800 px-1 py-0.5 text-[11px]">triggers</code>.
           </li>
         </ul>
+      </section>
+
+      {/* Riwayat Draft Pribadi (localStorage) */}
+      <section className="space-y-3 rounded-2xl border border-[#24324B] bg-[#111827] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[#F1F5F9]">
+              <History className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              Riwayat Draft Pribadi
+            </h2>
+            <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
+              {historyStats.total} draft tersimpan · {historyStats.wins}W / {historyStats.losses}L
+              {historyStats.winRate != null ? ` (WR ${historyStats.winRate}%)` : ''}
+            </p>
+          </div>
+          {draftHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearHistory}
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Hapus Semua
+            </button>
+          )}
+        </div>
+
+        {draftHistory.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[#24324B] bg-[#0B1120] p-4 text-center text-xs text-[#94A3B8]">
+            Belum ada draft tersimpan. Tekan tombol <strong className="text-slate-200">Simpan</strong> di halaman Draft 5v5 setelah match dimulai.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {draftHistory.slice(0, 10).map((entry) => {
+              const allyNames = entry.allyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
+              const enemyNames = entry.enemyPicks.map((s) => heroesBySlug.get(s)?.name || s).join(', ') || '-'
+              return (
+                <article
+                  key={entry.id}
+                  className="space-y-2 rounded-xl border border-[#24324B] bg-[#0B1120] p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#94A3B8] tabular-nums">
+                      {formatDateTime(entry.createdAt)} · Patch {entry.patchId} · {entry.rankTier}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHistoryResult?.(entry.id, 'win')}
+                        aria-pressed={entry.result === 'win'}
+                        className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold ${
+                          entry.result === 'win'
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                            : 'border-[#24324B] bg-[#111827] text-slate-300'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        W
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHistoryResult?.(entry.id, 'loss')}
+                        aria-pressed={entry.result === 'loss'}
+                        className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold ${
+                          entry.result === 'loss'
+                            ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+                            : 'border-[#24324B] bg-[#111827] text-slate-300'
+                        }`}
+                      >
+                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        L
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Hapus riwayat draft"
+                        onClick={() => onDeleteHistoryEntry?.(entry.id)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#24324B] bg-[#111827] text-slate-400 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-sky-200">
+                    <span className="font-semibold">Tim:</span> {allyNames}
+                  </p>
+                  <p className="text-rose-200">
+                    <span className="font-semibold">Musuh:</span> {enemyNames}
+                  </p>
+                </article>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       {/* Disclaimer & Kredit Wajib */}

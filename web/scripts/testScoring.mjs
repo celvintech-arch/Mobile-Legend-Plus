@@ -90,6 +90,8 @@ const ITEMS = [
   { id: 4, slug: 'athenas-shield', name: "Athena's Shield", category: 'defense', tags: ['magic_def'], triggers: ['burst'], reason_template: 'Redam burst magic' },
   { id: 5, slug: 'antique-cuirass', name: 'Antique Cuirass', category: 'defense', tags: ['phys_def'], triggers: ['burst'], reason_template: 'Redam physical skill burst' },
   { id: 6, slug: 'purify', name: 'Purify', category: 'battle_spell', tags: ['anti_cc'], triggers: ['cc'], reason_template: 'Lepas crowd control' },
+  { id: 8, slug: 'malefic-roar', name: 'Malefic Roar', category: 'attack', tags: ['anti_tank'], triggers: ['frontliner'], reason_template: 'Tembus physical defense tank' },
+  { id: 9, slug: 'tough-boots', name: 'Tough Boots', category: 'movement', tags: ['anti_cc', 'magic_def'], triggers: ['cc', 'magic'], reason_template: 'Kurangi durasi CC' },
   // Item dummy non-kurasi dengan default category='defense' — TIDAK boleh ikut tersarankan!
   { id: 7, slug: 'bud-of-hope', name: 'Bud of Hope', category: 'defense', tags: [], triggers: [], reason_template: null },
 ]
@@ -189,6 +191,43 @@ assert.notEqual(
 )
 console.log(`PASS [5] First Pick #1: ${s5First.recommendations[0].hero.name} (meta=${s5First.weights.meta}) vs Last Pick #1: ${s5Last.recommendations[0].hero.name} (counter=${s5Last.weights.counter})`)
 
+// Skenario 6: Musuh tebal frontliner (Tigreal, Khufra, Yu Zhong) -> Adaptive Build wajib flag anti_tank
+const s6 = getAdaptiveBuildAdvice({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  items: ITEMS,
+  enemyPickSlugs: ['tigreal', 'khufra', 'yu-zhong'],
+})
+const s6Tank = s6.flags.find((f) => f.id === 'anti_tank')
+assert.ok(s6Tank && s6Tank.items.some((i) => i.slug === 'malefic-roar'), 'Skenario 6 gagal: flag anti_tank tidak muncul')
+console.log(`PASS [6] Musuh tebal frontliner -> Flag: ${s6Tank.title} [${s6Tank.items.map((i) => i.name).join(', ')}]`)
+
+// Skenario 7: Dominasi Magic Damage + CC (Lunox, Xavier, Estes) -> magic_def & Tough Boots/Purify
+const s7 = getAdaptiveBuildAdvice({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  items: ITEMS,
+  enemyPickSlugs: ['lunox', 'xavier', 'estes'],
+})
+const s7Magic = s7.flags.find((f) => f.id === 'magic_def')
+assert.ok(s7Magic && s7Magic.items.some((i) => i.slug === 'athenas-shield'), 'Skenario 7 gagal: magic_def tidak muncul')
+console.log(`PASS [7] Dominasi Magic Damage -> Flag: ${s7Magic.title} [${s7Magic.items.map((i) => i.name).join(', ')}]`)
+
+// Skenario 8: Synergy & power_spike -> Xavier dapat bonus sinergi bersama Tigreal
+const s8 = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['tigreal'], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+const s8Xavier = s8.recommendations.find((r) => r.hero.slug === 'xavier')
+assert.ok(s8Xavier && s8Xavier.components.synergy > 50, 'Skenario 8 gagal: bonus sinergi Xavier tidak aktif')
+console.log(`PASS [8] Sinergi Tigreal -> Xavier synergy=${s8Xavier.components.synergy} (${s8Xavier.reasons.join(' • ')})`)
+
 // Bonus cek Smart Ban (Fanny & Ling mengancam pool/tim)
 const banRecs = getSmartBanRecommendations({
   heroes: HEROES,
@@ -203,4 +242,4 @@ const banRecs = getSmartBanRecommendations({
 assert.ok(banRecs.length === 3 && banRecs[0].hero.slug === 'fanny', `Smart Ban gagal: ${banRecs.map((b) => b.hero.slug)}`)
 console.log(`PASS [Bonus] Smart Ban Top 3: ${banRecs.map((b) => `${b.hero.name} (${b.score})`).join(', ')}`)
 
-console.log('\nSEMUA 5 SKENARIO (+ BONUS SMART BAN) LULUS!')
+console.log('\nSEMUA 8 SKENARIO (+ BONUS SMART BAN) LULUS!')

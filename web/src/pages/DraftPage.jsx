@@ -1,8 +1,34 @@
 import { useMemo } from 'react'
-import { Ban, RotateCcw, Shield, Star, Swords } from 'lucide-react'
+import { Ban, BookmarkPlus, Play, RotateCcw, Shield, Star, Swords } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { RecommendationPanel } from '../components/RecommendationPanel'
+
+function getNextDraftStep(draft) {
+  const banAllyIdx = draft.allyBans.findIndex((s) => !s)
+  if (banAllyIdx !== -1 && draft.allyBans.filter(Boolean).length <= draft.enemyBans.filter(Boolean).length && draft.allyBans.filter(Boolean).length < 3) {
+    return { group: 'allyBans', index: banAllyIdx, label: `Ban Tim ${banAllyIdx + 1}`, tone: 'ban' }
+  }
+  const banEnemyIdx = draft.enemyBans.findIndex((s) => !s)
+  if (banEnemyIdx !== -1 && draft.enemyBans.filter(Boolean).length < 3) {
+    return { group: 'enemyBans', index: banEnemyIdx, label: `Ban Musuh ${banEnemyIdx + 1}`, tone: 'ban' }
+  }
+  const allyPickIdx = draft.allyPicks.findIndex((s) => !s)
+  const enemyPickIdx = draft.enemyPicks.findIndex((s) => !s)
+  if (allyPickIdx !== -1 && (enemyPickIdx === -1 || allyPickIdx <= enemyPickIdx)) {
+    return { group: 'allyPicks', index: allyPickIdx, label: `Pick Tim ${allyPickIdx + 1}`, tone: 'ally' }
+  }
+  if (enemyPickIdx !== -1) {
+    return { group: 'enemyPicks', index: enemyPickIdx, label: `Pick Musuh ${enemyPickIdx + 1}`, tone: 'enemy' }
+  }
+  if (banAllyIdx !== -1) {
+    return { group: 'allyBans', index: banAllyIdx, label: `Ban Tim ${banAllyIdx + 1}`, tone: 'ban' }
+  }
+  if (banEnemyIdx !== -1) {
+    return { group: 'enemyBans', index: banEnemyIdx, label: `Ban Musuh ${banEnemyIdx + 1}`, tone: 'ban' }
+  }
+  return null
+}
 
 function BanSlot({ slotIndex, side, hero, onClick }) {
   const sideLabel = side === 'ally' ? 'Tim' : 'Musuh'
@@ -118,8 +144,10 @@ export function DraftPage({
   rankTier,
   onRankTierChange,
   onOpenSlot,
+  onSelectHeroDetail,
   onQuickPick,
   onQuickBan,
+  onSaveDraft,
   onResetDraft,
   onGoToHeroPool,
   activePatch,
@@ -131,6 +159,7 @@ export function DraftPage({
     return { allyPicks, enemyPicks, bans, total: allyPicks + enemyPicks + bans }
   }, [draft])
 
+  const nextStep = useMemo(() => getNextDraftStep(draft), [draft])
   const hasHeroPool = heroPoolSlugs.size > 0
 
   return (
@@ -164,16 +193,45 @@ export function DraftPage({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onResetDraft}
-          disabled={filledCounts.total === 0}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#24324B] bg-[#182235] px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          Reset Draft
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onSaveDraft}
+            disabled={filledCounts.allyPicks + filledCounts.enemyPicks === 0}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
+            Simpan
+          </button>
+          <button
+            type="button"
+            onClick={onResetDraft}
+            disabled={filledCounts.total === 0}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#24324B] bg-[#182235] px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Reset Draft
+          </button>
+        </div>
       </section>
+
+      {/* Indikator Giliran Draft Interaktif */}
+      {nextStep && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-100">
+          <span>
+            Giliran berikutnya:{' '}
+            <strong className="font-semibold text-white">{nextStep.label}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenSlot(nextStep)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-500/30"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            Isi {nextStep.label}
+          </button>
+        </div>
+      )}
 
       {/* Banner opsional jika Hero Pool masih kosong */}
       {!hasHeroPool && (
@@ -314,6 +372,7 @@ export function DraftPage({
         activePatch={activePatch}
         onQuickPick={onQuickPick}
         onQuickBan={onQuickBan}
+        onSelectHeroDetail={onSelectHeroDetail}
       />
     </div>
   )

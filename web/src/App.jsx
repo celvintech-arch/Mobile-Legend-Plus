@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Info, Loader2, Shield, Star, Swords } from 'lucide-react'
+import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
+import { createDraftHistoryEntry, loadDraftHistory, saveDraftHistory } from './lib/draftHistory'
+import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
 import { StatusBadge } from './components/StatusBadge'
 import { DraftPage } from './pages/DraftPage'
 import { HeroPoolPage } from './pages/HeroPoolPage'
 import { InfoMetaPage } from './pages/InfoMetaPage'
+import { TierListPage } from './pages/TierListPage'
 
 function createEmptyDraft() {
   return {
@@ -19,6 +22,7 @@ function createEmptyDraft() {
 
 const TABS = [
   { id: 'draft', label: 'Draft 5v5', icon: Swords },
+  { id: 'tier', label: 'Tier List', icon: Trophy },
   { id: 'pool', label: 'Hero Pool', icon: Star },
   { id: 'info', label: 'Info & Meta', icon: Info },
 ]
@@ -35,7 +39,10 @@ export default function App() {
   const [rankTier, setRankTier] = useState('all')
   const [draft, setDraft] = useState(() => createEmptyDraft())
   const [pickerTarget, setPickerTarget] = useState(null)
+  const [detailHero, setDetailHero] = useState(null)
+  const [toast, setToast] = useState(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
+  const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
 
   const fetchMeta = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
@@ -62,7 +69,25 @@ export default function App() {
     saveHeroPool(heroPool)
   }, [heroPool])
 
+  useEffect(() => {
+    saveDraftHistory(draftHistory)
+  }, [draftHistory])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), 2600)
+    return () => clearTimeout(timer)
+  }, [toast])
+
   const heroes = useMemo(() => meta?.heroes || [], [meta])
+
+  const heroesById = useMemo(() => {
+    const map = new Map()
+    for (const h of heroes) {
+      map.set(h.id, h)
+    }
+    return map
+  }, [heroes])
 
   const heroesBySlug = useMemo(() => {
     const map = new Map()
@@ -147,6 +172,26 @@ export default function App() {
     })
   }
 
+  function handleSaveDraft() {
+    const entry = createDraftHistoryEntry({
+      draft,
+      rankTier,
+      patchId: meta?.patch?.id,
+    })
+    setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
+    setToast('Draft tersimpan ke Riwayat (cek di tab Info & Meta).')
+  }
+
+  function handleUpdateHistoryResult(id, result) {
+    setDraftHistory((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, result } : e))
+    )
+  }
+
+  function handleDeleteHistoryEntry(id) {
+    setDraftHistory((prev) => prev.filter((e) => e.id !== id))
+  }
+
   function handleTogglePoolHero(lane, slug) {
     setHeroPool((prev) => {
       const current = new Set(prev[lane] || [])
@@ -173,7 +218,7 @@ export default function App() {
                 Aplikasi ML Plus
               </p>
               <p className="truncate text-[11px] text-[#94A3B8]">
-                Draft Helper · v0.1
+                Draft Helper · v0.2
               </p>
             </div>
           </div>
@@ -261,11 +306,24 @@ export default function App() {
                 rankTier={rankTier}
                 onRankTierChange={setRankTier}
                 onOpenSlot={setPickerTarget}
+                onSelectHeroDetail={setDetailHero}
                 onQuickPick={handleQuickPick}
                 onQuickBan={handleQuickBan}
+                onSaveDraft={handleSaveDraft}
                 onResetDraft={() => setDraft(createEmptyDraft())}
                 onGoToHeroPool={() => setActiveTab('pool')}
                 activePatch={meta?.patch}
+              />
+            )}
+
+            {activeTab === 'tier' && (
+              <TierListPage
+                heroes={heroes}
+                statsByHeroId={statsByHeroId}
+                heroPoolSlugs={heroPoolSlugs}
+                rankTier={rankTier}
+                onRankTierChange={setRankTier}
+                onSelectHeroDetail={setDetailHero}
               />
             )}
 
@@ -286,18 +344,32 @@ export default function App() {
                 warning={warning}
                 isRefreshing={isRefreshing}
                 onRefresh={() => fetchMeta(true)}
+                draftHistory={draftHistory}
+                onUpdateHistoryResult={handleUpdateHistoryResult}
+                onDeleteHistoryEntry={handleDeleteHistoryEntry}
+                onClearHistory={() => setDraftHistory([])}
               />
             )}
           </>
         )}
       </main>
 
+      {/* Toast feedback */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-emerald-400/40 bg-[#111827] px-4 py-2.5 text-xs font-medium text-emerald-200 shadow-lg sm:bottom-6"
+        >
+          {toast}
+        </div>
+      )}
+
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi bawah mobile"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[#24324B] bg-[#0B1120]/95 backdrop-blur pb-safe sm:hidden"
       >
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {TABS.map((tab) => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -331,6 +403,17 @@ export default function App() {
         onSelect={handleSelectHero}
         onClearSlot={handleClearSlot}
         onClose={() => setPickerTarget(null)}
+      />
+
+      {/* Hero Detail Modal */}
+      <HeroDetailModal
+        hero={detailHero}
+        stat={detailHero ? statsByHeroId.get(detailHero.id) : null}
+        heroesById={heroesById}
+        heroTags={meta?.heroTags || []}
+        heroMatchups={meta?.heroMatchups || []}
+        rankTier={rankTier}
+        onClose={() => setDetailHero(null)}
       />
     </div>
   )

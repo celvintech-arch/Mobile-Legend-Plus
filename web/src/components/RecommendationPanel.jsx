@@ -47,6 +47,7 @@ export function RecommendationPanel({
   activePatch,
   onQuickPick,
   onQuickBan,
+  onSelectHeroDetail,
 }) {
   const [subTab, setSubTab] = useState('pick')
   const [targetLane, setTargetLane] = useState('ALL')
@@ -213,7 +214,13 @@ export function RecommendationPanel({
                   <HeroAvatar hero={rec.hero} size="md" />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-sm font-semibold text-white">{rec.hero.name}</h3>
+                      <button
+                        type="button"
+                        onClick={() => onSelectHeroDetail?.(rec.hero)}
+                        className="text-left text-sm font-semibold text-white underline-offset-2 hover:text-sky-300 hover:underline"
+                      >
+                        {rec.hero.name}
+                      </button>
                       <span className="text-[11px] text-[#94A3B8]">
                         {rec.hero.lanes?.map((l) => l.replace(' Lane', '')).join('/') || rec.hero.roles?.[0] || 'Flex'}
                       </span>
@@ -284,7 +291,13 @@ export function RecommendationPanel({
                 <HeroAvatar hero={item.hero} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="truncate text-sm font-semibold text-white">{item.hero.name}</h3>
+                    <button
+                      type="button"
+                      onClick={() => onSelectHeroDetail?.(item.hero)}
+                      className="truncate text-left text-sm font-semibold text-white underline-offset-2 hover:text-amber-300 hover:underline"
+                    >
+                      {item.hero.name}
+                    </button>
                     {item.isPoolThreat && (
                       <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-200">
                         Ancaman Pool
