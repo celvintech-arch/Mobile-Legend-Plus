@@ -180,6 +180,37 @@ function buildStatLookup(heroStats = [], rankTier = 'all', activeWindow = null) 
   return buildStrictTierStatLookup(heroStats, 'all', activeWindow)
 }
 
+function hasAnyTimelineData(row) {
+  if (!row) return false
+  if (Array.isArray(row.timeline_wr) && row.timeline_wr.length > 0) return true
+  if (row.timeline_wr_by_lane && typeof row.timeline_wr_by_lane === 'object') {
+    return Object.values(row.timeline_wr_by_lane).some(
+      (entry) => Array.isArray(entry?.buckets) && entry.buckets.length > 0
+    )
+  }
+  return false
+}
+
+function laneLabelToApiKey(laneLabel) {
+  const s = String(laneLabel || '').trim().toLowerCase()
+  if (s.includes('exp')) return 'exp'
+  if (s.includes('jungle')) return 'jungle'
+  if (s.includes('mid')) return 'mid'
+  if (s.includes('gold')) return 'gold'
+  if (s.includes('roam')) return 'roam'
+  return null
+}
+
+function extractLaneBuckets(row, laneKey) {
+  if (!row) return []
+  const byLane =
+    laneKey && row.timeline_wr_by_lane && typeof row.timeline_wr_by_lane === 'object'
+      ? row.timeline_wr_by_lane[laneKey]
+      : null
+  if (Array.isArray(byLane?.buckets) && byLane.buckets.length > 0) return byLane.buckets
+  return Array.isArray(row.timeline_wr) ? row.timeline_wr : []
+}
+
 function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
   const order = []
   for (const t of [rankTier || 'all', 'mythic', 'all']) {
@@ -191,26 +222,30 @@ function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all', activeWind
         r.hero_id === heroId &&
         r.rank_tier === tier &&
         (!activeWindow || r.time_window === activeWindow) &&
-        Array.isArray(r.timeline_wr) &&
-        r.timeline_wr.length > 0
+        hasAnyTimelineData(r)
     )
     if (exact) return exact
     const fallback = heroStats.find(
-      (r) => r.hero_id === heroId && r.rank_tier === tier && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0
+      (r) => r.hero_id === heroId && r.rank_tier === tier && hasAnyTimelineData(r)
     )
     if (fallback) return fallback
   }
   return null
 }
 
-function computeLaneTimelineEdge(allyId, enemyId, heroStats = [], rankTier = 'all', activeWindow = null) {
+function computeLaneTimelineEdge(allyId, enemyId, heroStats = [], rankTier = 'all', activeWindow = null, laneLabel = null) {
   const aRow = getHeroTimelineRow(allyId, heroStats, rankTier, activeWindow)
   const eRow = getHeroTimelineRow(enemyId, heroStats, rankTier, activeWindow)
   if (!aRow || !eRow) return { avgDiff: null, edgeLabel: null }
 
+  const laneKey = laneLabelToApiKey(laneLabel)
+  const aBuckets = extractLaneBuckets(aRow, laneKey)
+  const eBuckets = extractLaneBuckets(eRow, laneKey)
+  if (aBuckets.length === 0 || eBuckets.length === 0) return { avgDiff: null, edgeLabel: null }
+
   const diffs = []
-  for (const p of aRow.timeline_wr) {
-    const q = eRow.timeline_wr.find(
+  for (const p of aBuckets) {
+    const q = eBuckets.find(
       (x) => Number(x.min) === Number(p.min) && ((p.max == null && x.max == null) || Number(x.max) === Number(p.max))
     )
     if (p.wr == null || q?.wr == null) continue
@@ -354,7 +389,8 @@ export function buildLaneDuels({
       enemy.id,
       heroStats,
       rankTier,
-      activeWindow
+      activeWindow,
+      lane
     )
     if (timelineDiff != null) {
       delta += Math.max(-1.8, Math.min(1.8, timelineDiff * 0.35))

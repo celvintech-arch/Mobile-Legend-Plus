@@ -199,10 +199,10 @@ function buildTimingVerdict(points) {
 }
 
 /**
- * Ringkas kurva durasi (timeline_wr) untuk 1 hero: titik puncak & titik terlemah,
+ * Ringkas kurva durasi (timeline_wr / timeline_wr_by_lane) untuk 1 hero: titik puncak & titik terlemah,
  * dengan fallback otomatis rankTier -> 'mythic' -> 'all'.
  */
-export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
+export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', activeWindow = null, preferredLane = null) {
   if (heroId == null) return null
   const tierOrder = resolveTierFallbackOrder(rankTier)
   let chosenTier = null
@@ -217,8 +217,22 @@ export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', act
   }
   if (!chosenRow) return null
 
+  const byLane =
+    chosenRow.timeline_wr_by_lane && typeof chosenRow.timeline_wr_by_lane === 'object'
+      ? chosenRow.timeline_wr_by_lane
+      : null
+  const availableLanes = byLane
+    ? Object.keys(byLane).filter((k) => Array.isArray(byLane[k]?.buckets) && byLane[k].buckets.length > 0)
+    : []
+  const normPref = preferredLane ? String(preferredLane).trim().toLowerCase() : null
+  const mappedPref = normPref ? LANE_KEY_MAP[preferredLane] || normPref.replace(/\s+lane$/, '') : null
+  const selectedLane =
+    mappedPref && availableLanes.includes(mappedPref)
+      ? mappedPref
+      : chosenRow.timeline_lane || availableLanes[0] || null
+
   const points = TIMELINE_BUCKETS.map((bucket) => {
-    const pt = extractBucketPoint(chosenRow, bucket)
+    const pt = extractBucketPoint(chosenRow, bucket, selectedLane)
     return {
       min: bucket.min,
       max: bucket.max,
@@ -239,6 +253,8 @@ export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', act
   return {
     tier: chosenTier,
     isFallbackTier: chosenTier !== (rankTier || 'all'),
+    availableLanes,
+    selectedLane,
     points,
     peakBucket,
     weakBucket,

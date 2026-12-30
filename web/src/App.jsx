@@ -280,6 +280,31 @@ export default function App() {
     return set
   }, [draft])
 
+  const pickerUsedSlugs = useMemo(() => {
+    if (!pickerTarget) return usedSlugs
+    const set = new Set()
+    const isBan = pickerTarget.group === 'allyBans' || pickerTarget.group === 'enemyBans'
+    const groups = isBan
+      ? [pickerTarget.group, 'allyPicks', 'enemyPicks']
+      : ['allyBans', 'enemyBans', 'allyPicks', 'enemyPicks']
+    for (const group of groups) {
+      for (const slug of draft[group]) {
+        if (slug) set.add(slug)
+      }
+    }
+    return set
+  }, [draft, pickerTarget, usedSlugs])
+
+  const allyBanBlockedSlugs = useMemo(() => {
+    const set = new Set()
+    for (const group of ['allyBans', 'allyPicks', 'enemyPicks']) {
+      for (const slug of draft[group]) {
+        if (slug) set.add(slug)
+      }
+    }
+    return set
+  }, [draft])
+
   const heroPoolSlugs = useMemo(() => {
     const set = new Set()
     for (const list of Object.values(heroPool)) {
@@ -309,9 +334,19 @@ export default function App() {
   function handleSelectHero(slug) {
     if (!pickerTarget) return
     commitDraftMutation((prev) => {
-      const nextList = [...prev[pickerTarget.group]]
+      const group = pickerTarget.group
+      const isBan = group === 'allyBans' || group === 'enemyBans'
+      const blockedGroups = isBan
+        ? [group, 'allyPicks', 'enemyPicks']
+        : ['allyBans', 'enemyBans', 'allyPicks', 'enemyPicks']
+      const currentInSlot = prev[group]?.[pickerTarget.index]
+      if (slug !== currentInSlot) {
+        const isBlocked = blockedGroups.some((g) => prev[g]?.includes(slug))
+        if (isBlocked) return prev
+      }
+      const nextList = [...prev[group]]
       nextList[pickerTarget.index] = slug
-      return { ...prev, [pickerTarget.group]: nextList }
+      return { ...prev, [group]: nextList }
     })
     setPickerTarget(null)
   }
@@ -339,6 +374,14 @@ export default function App() {
   function handleQuickBan(slug) {
     const limit = getBanLimitForRank(rankTier)
     commitDraftMutation((prev) => {
+      // Boleh double-ban lintas tim (allyBans vs enemyBans), tapi cegah duplikat di tim sendiri atau hero yg sudah di-pick
+      if (
+        prev.allyBans.includes(slug) ||
+        prev.allyPicks.includes(slug) ||
+        prev.enemyPicks.includes(slug)
+      ) {
+        return prev
+      }
       const emptyIdx = prev.allyBans.slice(0, limit).findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyBans]
@@ -348,10 +391,15 @@ export default function App() {
   }
 
   function handleQuickFillSlot(group, slug, explicitIndex = null) {
-    const limit = group === 'allyBans' || group === 'enemyBans' ? getBanLimitForRank(rankTier) : 5
+    const isBan = group === 'allyBans' || group === 'enemyBans'
+    const limit = isBan ? getBanLimitForRank(rankTier) : 5
     commitDraftMutation((prev) => {
       const list = prev[group]
       if (!Array.isArray(list)) return prev
+      const blockedGroups = isBan
+        ? [group, 'allyPicks', 'enemyPicks']
+        : ['allyBans', 'enemyBans', 'allyPicks', 'enemyPicks']
+      if (blockedGroups.some((g) => prev[g]?.includes(slug))) return prev
       const targetIdx =
         explicitIndex != null && explicitIndex >= 0 && explicitIndex < limit && !list[explicitIndex]
           ? explicitIndex
@@ -889,7 +937,7 @@ export default function App() {
         slotTone={pickerTarget?.tone || 'ally'}
         heroes={heroes}
         statsByHeroId={statsByHeroId}
-        usedSlugs={usedSlugs}
+        usedSlugs={pickerUsedSlugs}
         heroPoolSlugs={heroPoolSlugs}
         currentHeroSlug={currentPickerSlug}
         onSelect={handleSelectHero}
@@ -917,7 +965,7 @@ export default function App() {
         canQuickBan={Boolean(
           activeTab === 'draft' &&
           detailHero &&
-          !usedSlugs.has(detailHero.slug) &&
+          !allyBanBlockedSlugs.has(detailHero.slug) &&
           draft.allyBans.slice(0, getBanLimitForRank(rankTier)).some((s) => !s)
         )}
         onSelectHero={setDetailHero}

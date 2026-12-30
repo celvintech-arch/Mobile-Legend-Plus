@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Ban, Gem, Star, Swords, TrendingUp, TriangleAlert, X } from 'lucide-react'
 import { getHeroBaseBuildAdvice } from '../lib/adaptiveBuild'
 import { summarizeHeroCurve } from '../lib/powerCurve'
@@ -39,6 +39,12 @@ export function HeroDetailModal({
   onQuickBan,
   onClose,
 }) {
+  const [curveLane, setCurveLane] = useState(null)
+
+  useEffect(() => {
+    setCurveLane(null)
+  }, [hero?.id])
+
   useEffect(() => {
     if (!hero) return
     function onKey(e) {
@@ -91,13 +97,13 @@ export function HeroDetailModal({
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id === hero.id ? m.target_hero_id : m.hero_id) }))
       .filter((m) => m.other)
-    const timeline = summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow)
+    const timeline = summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow, curveLane)
     const tierStats = heroStats.filter((s) => s.rank_tier === rankTier && (!activeWindow || s.time_window === activeWindow))
     const tierCtx = computeTierContext(tierStats.length > 0 ? tierStats : heroStats.filter((s) => s.rank_tier === rankTier))
     const metaSignal = classifyMetaSignal(stat, tierCtx)
     const baseBuild = getHeroBaseBuildAdvice({ hero, items })
     return { tags, strongAgainst, counteredBy, synergies, timeline, metaSignal, baseBuild }
-  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, stat])
+  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, stat, curveLane])
 
   if (!hero || !details) return null
 
@@ -296,12 +302,34 @@ export function HeroDetailModal({
 
           {curveSvg && (
             <div className="space-y-1.5 p-4">
-              <div className="flex items-center justify-between text-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                 <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#C4CAD4]">
                   <TrendingUp className="h-3 w-3 text-[#E2B455]" aria-hidden="true" />
                   <span>Win Rate per Durasi</span>
                 </span>
-                <span className="uppercase text-[#8F96A3]">Data: {details.timeline.tier}</span>
+                <div className="flex items-center gap-1.5">
+                  {details.timeline?.availableLanes?.length >= 2 && (
+                    <div className="inline-flex overflow-hidden rounded border border-[#2F3644] bg-[#0E1013]">
+                      {details.timeline.availableLanes.map((laneKey) => {
+                        const active = details.timeline.selectedLane === laneKey
+                        const label = laneKey === 'exp' ? 'EXP' : laneKey.charAt(0).toUpperCase() + laneKey.slice(1)
+                        return (
+                          <button
+                            key={laneKey}
+                            type="button"
+                            onClick={() => setCurveLane(laneKey)}
+                            className={`px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                              active ? 'bg-[#E2B455] text-[#0E1013]' : 'text-[#A5ACB8] hover:text-white'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <span className="uppercase text-[#8F96A3]">Data: {details.timeline.tier}</span>
+                </div>
               </div>
               <svg viewBox={`0 0 ${curveSvg.W} ${curveSvg.H}`} className="h-auto w-full rounded bg-[#0E1013]">
                 <line x1={curveSvg.padL} y1={curveSvg.padT} x2={curveSvg.W - curveSvg.padR} y2={curveSvg.padT} stroke="#232732" strokeWidth="0.75" />

@@ -236,6 +236,37 @@ export function PersonalStatsPanel({
                       ? `${analytics.evaluatedPredictions} match non-netral`
                       : `${analytics.evaluatedPredictions}/5 sampel`}
                   </p>
+                  {analytics.calibrationMetricsReady ? (
+                    <p
+                      title="Semakin kecil semakin akurat (baseline tebak 50%: Brier 0.250 • Log-Loss 0.693)"
+                      className="mt-1 text-[9px] text-[#A5ACB8] tabular-nums"
+                    >
+                      Brier <strong className="text-[#ECEEF2]">{analytics.brierScore.toFixed(3)}</strong> · LL{' '}
+                      <strong className="text-[#ECEEF2]">{analytics.logLoss.toFixed(3)}</strong>
+                    </p>
+                  ) : analytics.evaluatedAllPredictions > 0 ? (
+                    <p className="mt-1 text-[9px] text-[#8F96A3] tabular-nums">
+                      {analytics.evaluatedAllPredictions}/10 untuk Brier/LL
+                    </p>
+                  ) : null}
+                  {analytics.predictionBuckets.some((b) => b.games > 0) && (
+                    <div className="mt-1 flex flex-wrap gap-1 text-[9px] tabular-nums">
+                      {analytics.predictionBuckets
+                        .filter((b) => b.games > 0)
+                        .map((b) => (
+                          <span
+                            key={b.id}
+                            title={`Prediksi rata-rata ${b.avgPredictedPct}% vs WR aktual ${b.winRate}% (${b.games} match)`}
+                            className="rounded bg-[#1B202B] px-1 py-0.5 text-[#C4CAD4]"
+                          >
+                            {b.label} {b.winRate}%
+                            {b.calibrationGap != null
+                              ? ` (${b.calibrationGap > 0 ? '+' : ''}${b.calibrationGap})`
+                              : ''}
+                          </span>
+                        ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded border border-[#262B36] bg-[#12151B] p-2.5">

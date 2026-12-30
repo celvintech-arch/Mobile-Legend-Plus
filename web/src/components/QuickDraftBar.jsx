@@ -66,18 +66,40 @@ export function QuickDraftBar({
 
   const liveBanChips = useMemo(() => {
     if (query.trim() || !isEffectiveBan) return []
+    // Saat giliran Ban Musuh, balik perspektif agar hero yg sudah di-ban Tim masih bisa di-ban Musuh (aturan MLBB)
+    const banDraft =
+      nextTurn?.side === 'enemy'
+        ? {
+            allyBans: draft.enemyBans,
+            enemyBans: draft.allyBans,
+            allyPicks: draft.enemyPicks,
+            enemyPicks: draft.allyPicks,
+          }
+        : draft
     const bans = getSmartBanRecommendations({
       heroes,
       heroMatchups,
       heroStats,
-      draft,
-      heroPool,
+      draft: banDraft,
+      heroPool: nextTurn?.side === 'enemy' ? {} : heroPool,
       rankTier,
       activeWindow: activePatch?.active_window || null,
+      allowCrossTeamBan: true,
       limit: 8,
     })
     return bans.map((b) => ({ hero: b.hero, tag: `${b.banRate.toFixed(0)}%` }))
-  }, [query, isEffectiveBan, heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch])
+  }, [query, isEffectiveBan, nextTurn?.side, heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch])
+
+  const blockedSlugsForTurn = useMemo(() => {
+    if (!isEffectiveBan || !nextTurn?.group) return usedSlugs
+    const set = new Set()
+    for (const group of [nextTurn.group, 'allyPicks', 'enemyPicks']) {
+      for (const slug of draft[group] || []) {
+        if (slug) set.add(slug)
+      }
+    }
+    return set
+  }, [isEffectiveBan, nextTurn?.group, draft, usedSlugs])
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -86,7 +108,7 @@ export function QuickDraftBar({
 
     return heroes
       .filter((hero) => {
-        if (usedSlugs.has(hero.slug)) return false
+        if (blockedSlugsForTurn.has(hero.slug)) return false
         if (!q) return true
         return (
           hero.name.toLowerCase().includes(q) ||
@@ -107,7 +129,7 @@ export function QuickDraftBar({
       })
       .slice(0, 8)
       .map((hero) => ({ hero, tag: null }))
-  }, [query, livePickSlugs, liveBanChips, heroes, statsByHeroId, usedSlugs])
+  }, [query, livePickSlugs, liveBanChips, heroes, statsByHeroId, blockedSlugsForTurn])
 
   function commitPick(slug) {
     if (!slug || !nextTurn) return

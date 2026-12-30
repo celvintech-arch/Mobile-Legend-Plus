@@ -966,12 +966,13 @@ export function getSmartBanRecommendations({
   activeWindow = null,
   targetRole = 'ALL',
   prioritizeHeroPool = true,
+  allowCrossTeamBan = true,
   limit = 10,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const usedSlugs = new Set([
     ...(draft.allyBans || []),
-    ...(draft.enemyBans || []),
+    ...(allowCrossTeamBan ? [] : draft.enemyBans || []),
     ...(draft.allyPicks || []),
     ...(draft.enemyPicks || []),
   ].filter(Boolean))

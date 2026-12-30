@@ -1708,4 +1708,79 @@ assert.equal(highBkt.winRate, 100)
 assert.equal(highBkt.calibrationGap, 35)
 console.log(`PASS [61] draftAnalytics calibration OK (BS=${calFull.brierScore}, LL=${calFull.logLoss}, gap=+${highBkt.calibrationGap}pp)`)
 
-console.log('\nSEMUA 61 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 62 & 63: timeline_wr_by_lane di summarizeHeroCurve & buildLaneDuels
+const sumJg = summarizeHeroCurve(101, flexStats, 'mythic', '7d', 'jungle')
+const sumExp = summarizeHeroCurve(101, flexStats, 'mythic', '7d', 'exp')
+assert.deepEqual(sumJg.availableLanes.sort(), ['exp', 'jungle'])
+assert.equal(sumJg.selectedLane, 'jungle')
+assert.equal(sumJg.peakBucket.wr, 54.0)
+assert.equal(sumExp.selectedLane, 'exp')
+assert.equal(sumExp.peakBucket.wr, 50.0)
+console.log(`PASS [62] summarizeHeroCurve multi-lane OK (JG peak=${sumJg.peakBucket.wr}% | EXP peak=${sumExp.peakBucket.wr}%)`)
+
+const duelFlexStats = [
+  ...flexStats,
+  {
+    hero_id: 104,
+    rank_tier: 'mythic',
+    time_window: '7d',
+    timeline_lane: 'exp',
+    timeline_total_wr: 50.0,
+    timeline_wr: [{ min: 10, max: 12, wr: 50.0 }, { min: 12, max: 14, wr: 50.0 }, { min: 20, max: null, wr: 50.0 }],
+  },
+]
+const duelFlexHeroes = [
+  ...flexHeroes,
+  { id: 104, slug: 'yu-zhong', name: 'Yu Zhong', roles: ['Fighter'], lanes: ['EXP Lane'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+]
+const duelAsJg = buildLaneDuels({
+  heroes: duelFlexHeroes,
+  heroTags: [],
+  heroStats: duelFlexStats,
+  matchups: [],
+  allyPickSlugs: ['julian'],
+  enemyPickSlugs: ['fanny'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'Jungle')
+const duelAsExp = buildLaneDuels({
+  heroes: duelFlexHeroes,
+  heroTags: [],
+  heroStats: duelFlexStats,
+  matchups: [],
+  allyPickSlugs: ['julian', 'fanny'], // Julian tergeser ke EXP Lane
+  enemyPickSlugs: ['yu-zhong'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'EXP Lane')
+assert.ok(duelAsJg.delta > duelAsExp.delta, `Duel Julian Jungle (${duelAsJg.delta}) harus memakai kurva JG lebih tinggi dari kurva EXP (${duelAsExp.delta})`)
+console.log(`PASS [63] buildLaneDuels multi-lane timeline_wr_by_lane OK (JG=${duelAsJg.delta} > EXP=${duelAsExp.delta})`)
+
+// Skenario 64: Aturan MLBB ban lintas tim — hero yg sudah di-ban musuh masih boleh di-ban tim kita (tapi tidak dobel 1 tim / tidak yg sudah di-pick)
+const crossBanAllow = getSmartBanRecommendations({
+  heroes: HEROES,
+  heroMatchups: HERO_MATCHUPS,
+  heroStats: HERO_STATS,
+  draft: { allyBans: ['tigreal'], enemyBans: ['fanny'], allyPicks: ['brody'], enemyPicks: ['ling'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  allowCrossTeamBan: true,
+  limit: 12,
+}).map((b) => b.hero.slug)
+assert.ok(crossBanAllow.includes('fanny'), 'Hero yang sudah di-ban musuh (Fanny) harus tetap bisa di-ban tim kita')
+assert.ok(!crossBanAllow.includes('tigreal'), 'Hero yang sudah di-ban tim kita sendiri tidak boleh dobel')
+assert.ok(!crossBanAllow.includes('brody') && !crossBanAllow.includes('ling'), 'Hero yang sudah di-pick tidak boleh muncul di Smart Ban')
+const crossBanDeny = getSmartBanRecommendations({
+  heroes: HEROES,
+  heroMatchups: HERO_MATCHUPS,
+  heroStats: HERO_STATS,
+  draft: { allyBans: [], enemyBans: ['fanny'], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  allowCrossTeamBan: false,
+  limit: 12,
+}).map((b) => b.hero.slug)
+assert.ok(!crossBanDeny.includes('fanny'), 'allowCrossTeamBan=false tetap harus menyembunyikan ban musuh')
+console.log('PASS [64] Ban lintas tim MLBB OK (double-ban beda tim diizinkan, duplikat 1 tim & pick diblok)')
+
+console.log('\nSEMUA 64 SKENARIO (+ BONUS SMART BAN) LULUS!')
