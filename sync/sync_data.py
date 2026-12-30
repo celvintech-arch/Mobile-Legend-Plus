@@ -1248,6 +1248,276 @@ def create_supabase_client():
     return create_client(url, secret_key)
 
 
+DRIFT_WR_THRESHOLD = _env_float("DRIFT_WR_THRESHOLD", 3.0)
+DRIFT_BR_THRESHOLD = _env_float("DRIFT_BR_THRESHOLD", 8.0)
+DRIFT_PR_THRESHOLD = _env_float("DRIFT_PR_THRESHOLD", 3.0)
+DRIFT_TRACKED_RANKS = ("mythic", "all")
+
+
+def _norm_seq(values: Any) -> list[str]:
+    if not isinstance(values, list):
+        return []
+    return [str(v).strip() for v in values if str(v).strip()]
+
+
+def build_patch_drift_report(
+    prev_patch: Any = None,
+    new_patch: Optional[dict[str, Any]] = None,
+    prev_heroes_rows: Optional[list[dict[str, Any]]] = None,
+    new_heroes: Optional[list[dict[str, Any]]] = None,
+    prev_stats_rows: Optional[list[dict[str, Any]]] = None,
+    new_stats: Optional[list[dict[str, Any]]] = None,
+    hero_tags: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """
+    Pure helper pembanding snapshot DB sebelumnya vs payload sync baru.
+    Tahan terhadap data None/kosong agar tidak pernah menggagalkan sync utama.
+    """
+    prev_patch_id = (
+        prev_patch.get("id")
+        if isinstance(prev_patch, dict)
+        else (str(prev_patch).strip() if isinstance(prev_patch, str) and prev_patch.strip() else None)
+    )
+    new_patch_obj = new_patch if isinstance(new_patch, dict) else {}
+    new_patch_id = new_patch_obj.get("id")
+    data_status = new_patch_obj.get("data_status") or "live"
+    patch_changed = bool(prev_patch_id is not None and new_patch_id and new_patch_id != prev_patch_id)
+
+    prev_heroes = [r for r in (prev_heroes_rows or []) if isinstance(r, dict)]
+    curr_heroes = [r for r in (new_heroes or []) if isinstance(r, dict)]
+    prev_by_slug = {r["slug"]: r for r in prev_heroes if r.get("slug")}
+
+    new_heroes_added: list[str] = []
+    hero_metadata_changes: list[dict[str, Any]] = []
+    for h in curr_heroes:
+        slug = h.get("slug")
+        if not slug:
+            continue
+        prev = prev_by_slug.get(slug)
+        if prev is None:
+            if prev_heroes:
+                new_heroes_added.append(h.get("name") or slug)
+            continue
+        old_roles = _norm_seq(prev.get("roles"))
+        new_roles = _norm_seq(h.get("roles"))
+        old_lanes = _norm_seq(prev.get("lanes"))
+        new_lanes = _norm_seq(h.get("lanes"))
+        changed_fields: list[str] = []
+        if old_roles and new_roles and {r.lower() for r in old_roles} != {r.lower() for r in new_roles}:
+            changed_fields.append(f"roles: {old_roles} -> {new_roles}")
+        old_primary_lane = old_lanes[0].lower() if old_lanes else ""
+        new_primary_lane = new_lanes[0].lower() if new_lanes else ""
+        if old_lanes and new_lanes and (
+            old_primary_lane != new_primary_lane
+            or {l.lower() for l in old_lanes} != {l.lower() for l in new_lanes}
+        ):
+            changed_fields.append(f"lanes: {old_lanes} -> {new_lanes}")
+        if changed_fields:
+            hero_metadata_changes.append({
+                "slug": slug,
+                "name": h.get("name") or prev.get("name") or slug,
+                "changes": changed_fields,
+            })
+
+    # Peta id <-> slug/name dari gabungan snapshot
+    id_to_slug: dict[Any, str] = {}
+    slug_to_name: dict[str, str] = {}
+    for r in prev_heroes:
+        slug = r.get("slug")
+        if r.get("id") is not None and slug:
+            id_to_slug[r["id"]] = slug
+        if slug:
+            slug_to_name[slug] = r.get("name") or slug
+    for h in curr_heroes:
+        slug = h.get("slug")
+        if h.get("id") is not None and slug:
+            id_to_slug[h["id"]] = slug
+        if slug:
+            slug_to_name[slug] = h.get("name") or slug_to_name.get(slug) or slug
+
+    # Pergeseran meta ekstrem (hanya 'mythic' & 'all', WAJIB time_window identik!)
+    prev_stats_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for s in (prev_stats_rows or []):
+        if not isinstance(s, dict):
+            continue
+        tier = str(s.get("rank_tier") or "").lower()
+        window = str(s.get("time_window") or "")
+        slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
+        if slug and tier and window:
+            prev_stats_map[(slug, tier, window)] = s
+
+    shifts_by_slug: dict[str, dict[str, Any]] = {}
+    for s in (new_stats or []):
+        if not isinstance(s, dict):
+            continue
+        tier = str(s.get("rank_tier") or "").lower()
+        if tier not in DRIFT_TRACKED_RANKS:
+            continue
+        window = str(s.get("time_window") or "")
+        slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
+        if not slug or not window:
+            continue
+        prev = prev_stats_map.get((slug, tier, window))
+        if not prev:
+            # Berbeda time_window (mis. 3d -> 7d) atau data baru -> jangan hitung delta palsu
+            continue
+
+        # Guard sampel sangat kecil agar noise tidak memicu false alarm
+        curr_pr = to_float(s.get("pick_rate"))
+        curr_conf = to_float(s.get("sample_confidence"))
+        if (curr_pr is not None and curr_pr < 0.2) or (curr_conf is not None and curr_conf < 0.25):
+            continue
+
+        d_wr = round(to_float(s.get("win_rate")) - to_float(prev.get("win_rate")), 2) if (
+            to_float(s.get("win_rate")) is not None and to_float(prev.get("win_rate")) is not None
+        ) else 0.0
+        d_br = round(to_float(s.get("ban_rate")) - to_float(prev.get("ban_rate")), 2) if (
+            to_float(s.get("ban_rate")) is not None and to_float(prev.get("ban_rate")) is not None
+        ) else 0.0
+        d_pr = round(to_float(s.get("pick_rate")) - to_float(prev.get("pick_rate")), 2) if (
+            to_float(s.get("pick_rate")) is not None and to_float(prev.get("pick_rate")) is not None
+        ) else 0.0
+
+        if abs(d_wr) >= DRIFT_WR_THRESHOLD or abs(d_br) >= DRIFT_BR_THRESHOLD or abs(d_pr) >= DRIFT_PR_THRESHOLD:
+            mag = round(abs(d_wr) * 2.0 + abs(d_br) * 0.8 + abs(d_pr) * 2.0, 2)
+            existing = shifts_by_slug.get(slug)
+            if not existing or mag > existing["magnitude"]:
+                shifts_by_slug[slug] = {
+                    "slug": slug,
+                    "name": slug_to_name.get(slug, slug),
+                    "rank_tier": tier,
+                    "time_window": window,
+                    "delta_wr": d_wr,
+                    "delta_br": d_br,
+                    "delta_pr": d_pr,
+                    "magnitude": mag,
+                }
+
+    meta_shifts = sorted(shifts_by_slug.values(), key=lambda x: x["magnitude"], reverse=True)[:10]
+
+    # Health audit
+    effective_heroes = curr_heroes if curr_heroes else prev_heroes
+    tagged_hero_ids = {
+        t.get("hero_id") for t in (hero_tags or []) if isinstance(t, dict) and t.get("hero_id") is not None
+    }
+    tagged_slugs = {
+        id_to_slug[hid] for hid in tagged_hero_ids if hid in id_to_slug
+    }
+    for t in (hero_tags or []):
+        if isinstance(t, dict) and t.get("hero_slug"):
+            tagged_slugs.add(t["hero_slug"])
+
+    heroes_without_tags: list[str] = []
+    non_canonical_exp_lane = 0
+    for h in effective_heroes:
+        slug = h.get("slug")
+        hid = h.get("id")
+        if (hid is None or hid not in tagged_hero_ids) and (not slug or slug not in tagged_slugs):
+            heroes_without_tags.append(h.get("name") or slug or "unknown")
+        for lane in _norm_seq(h.get("lanes")):
+            if "exp" in lane.lower() and lane != "EXP Lane":
+                non_canonical_exp_lane += 1
+
+    timeline_coverage: dict[str, dict[str, int]] = {}
+    for tier in ("all", "mythic"):
+        # Hitung dari baris final pasca-merge last_known_good (prev_stats_rows + new_stats)
+        merged_tl: dict[str, bool] = {}
+        for src in ((prev_stats_rows or []), (new_stats or [])):
+            for s in src:
+                if not isinstance(s, dict) or str(s.get("rank_tier") or "").lower() != tier:
+                    continue
+                slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
+                if not slug:
+                    continue
+                has_tl = s.get("timeline_wr") is not None
+                merged_tl[slug] = bool(merged_tl.get(slug, False) or has_tl)
+        timeline_coverage[tier] = {
+            "covered": sum(1 for v in merged_tl.values() if v),
+            "total": len(merged_tl),
+        }
+
+    return {
+        "patch_changed": patch_changed,
+        "prev_patch_id": prev_patch_id,
+        "new_patch_id": new_patch_id,
+        "data_status": data_status,
+        "new_heroes_added": sorted(set(new_heroes_added)),
+        "hero_metadata_changes": hero_metadata_changes,
+        "meta_shifts": meta_shifts,
+        "health": {
+            "heroes_total": len(effective_heroes),
+            "heroes_without_tags": sorted(set(heroes_without_tags)),
+            "heroes_without_tags_count": len(set(heroes_without_tags)),
+            "non_canonical_exp_lane": non_canonical_exp_lane,
+            "timeline_coverage": timeline_coverage,
+        },
+    }
+
+
+def format_drift_summary_md(report: Optional[dict[str, Any]]) -> str:
+    """Format laporan drift & health audit menjadi Markdown ringkas untuk GitHub Summary."""
+    r = report if isinstance(report, dict) else {}
+    health = r.get("health") if isinstance(r.get("health"), dict) else {}
+    lines: list[str] = []
+
+    if r.get("patch_changed"):
+        lines.append(
+            f"> **PATCH BARU TERDETEKSI:** `{r.get('prev_patch_id')}` -> `{r.get('new_patch_id')}`"
+        )
+        lines.append("")
+
+    added = r.get("new_heroes_added") or []
+    if added:
+        lines.append(f"- **Hero baru terdeteksi ({len(added)}):** {', '.join(added[:15])}")
+
+    meta_changes = r.get("hero_metadata_changes") or []
+    if meta_changes:
+        preview = "; ".join(f"{c['name']} ({', '.join(c['changes'])})" for c in meta_changes[:10])
+        lines.append(f"- **Perubahan roles/lanes ({len(meta_changes)}):** {preview}")
+
+    shifts = r.get("meta_shifts") or []
+    if shifts:
+        lines.append("")
+        lines.append("#### Hero Perlu Review Tag (Top Meta Shift)")
+        lines.append("| Hero | Rank | ΔWR | ΔBR | ΔPR |")
+        lines.append("|---|---|---:|---:|---:|")
+        for s in shifts[:10]:
+            lines.append(
+                f"| {s.get('name', '-')} | `{s.get('rank_tier', '-')}` | "
+                f"{s.get('delta_wr', 0):+.2f}% | {s.get('delta_br', 0):+.2f}% | {s.get('delta_pr', 0):+.2f}% |"
+            )
+
+    tl_cov = health.get("timeline_coverage") if isinstance(health.get("timeline_coverage"), dict) else {}
+    tl_all = tl_cov.get("all") or {"covered": 0, "total": 0}
+    tl_mythic = tl_cov.get("mythic") or {"covered": 0, "total": 0}
+    untagged_cnt = health.get("heroes_without_tags_count", 0)
+    non_canon_exp = health.get("non_canonical_exp_lane", 0)
+    lines.append("")
+    lines.append(
+        f"**Health Audit:** Heroes `{health.get('heroes_total', 0)}` · "
+        f"Tanpa tag `{untagged_cnt}` · "
+        f"Exp Lane non-kanonik `{non_canon_exp}` · "
+        f"Timeline `all {tl_all.get('covered', 0)}/{tl_all.get('total', 0)}` | "
+        f"`mythic {tl_mythic.get('covered', 0)}/{tl_mythic.get('total', 0)}`"
+    )
+    return "\n".join(lines)
+
+
+def should_send_drift_discord_alert(report: Optional[dict[str, Any]]) -> bool:
+    """Kirim alert Discord hanya saat ada kejadian bermakna agar tidak spam harian."""
+    r = report if isinstance(report, dict) else {}
+    health = r.get("health") if isinstance(r.get("health"), dict) else {}
+    return bool(
+        r.get("patch_changed")
+        or r.get("data_status") == "fallback"
+        or health.get("heroes_without_tags_count", 0) > 0
+        or health.get("non_canonical_exp_lane", 0) > 0
+        or len(r.get("new_heroes_added") or []) >= 1
+        or len(r.get("hero_metadata_changes") or []) >= 1
+        or len(r.get("meta_shifts") or []) >= 1
+    )
+
+
 def sync_to_supabase(
     client: Any,
     payload: SyncPayload,
@@ -1302,7 +1572,7 @@ def sync_to_supabase(
     # 2. Upsert heroes (jaga damage_type, power_spike, aliases & icon_url kurasi manual)
     existing_heroes_rows = fetch_all_rows(
         lambda: client.table("heroes")
-        .select("id, slug, damage_type, power_spike, aliases, icon_url, external_id")
+        .select("id, slug, name, roles, lanes, damage_type, power_spike, aliases, icon_url, external_id")
     )
     existing_heroes = {r["slug"]: r for r in existing_heroes_rows}
     ext_owner_hero = {
@@ -1360,7 +1630,7 @@ def sync_to_supabase(
     #    (ambil semua window pada patch_id agar tetap cocok jika active_window berubah dari release_date DB)
     prev_stats_rows = fetch_all_rows(
         lambda: client.table("hero_stats")
-        .select("hero_id, rank_tier, time_window, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, synced_at")
+        .select("hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, synced_at")
         .eq("patch_id", patch_id)
     )
     prev_stats_map = {
@@ -1492,6 +1762,25 @@ def sync_to_supabase(
         for batch in chunked(item_rows, size=100):
             client.table("items").upsert(batch, on_conflict="slug").execute()
         report["items_upserted"] = len(item_rows)
+
+    # 6. Hitung drift & health audit secara defensif (tidak pernah menggagalkan sync utama)
+    try:
+        drift_heroes = []
+        for h in hero_rows_to_upsert:
+            hid = ext_to_id.get(h.get("external_id")) or slug_to_id.get(h["slug"])
+            drift_heroes.append({**h, "id": hid})
+        report["drift"] = build_patch_drift_report(
+            prev_patch={"id": prev_active_ids[0]} if prev_active_ids else None,
+            new_patch=patch_row,
+            prev_heroes_rows=existing_heroes_rows,
+            new_heroes=drift_heroes,
+            prev_stats_rows=prev_stats_rows,
+            new_stats=stats_rows_to_upsert,
+            hero_tags=tagged_rows,
+        )
+    except Exception as exc:
+        logger.warning("Gagal menyusun laporan drift (sync tetap sukses): %s", exc)
+        report["drift"] = None
 
     return report
 
@@ -1709,14 +1998,26 @@ def main() -> int:
     if payload.warnings:
         md_lines.append("- **Catatan:** " + " | ".join(payload.warnings))
 
+    drift_report = report.get("drift")
+    drift_md = format_drift_summary_md(drift_report) if drift_report else ""
+    if drift_md:
+        md_lines.append("")
+        md_lines.append(drift_md)
+        print("\n" + drift_md)
+
     write_github_summary(md_lines)
 
-    if report["patch_changed"] or report["new_heroes_without_tags"]:
-        send_discord_alert(
-            f"[MLBB Sync Info] Patch `{report['patch_id']}` "
-            f"(berubah: {report['patch_changed']}). "
-            f"Hero tanpa `hero_tags`: {len(report['new_heroes_without_tags'])}."
-        )
+    if should_send_drift_discord_alert(drift_report):
+        health = (drift_report or {}).get("health") or {}
+        shifts = (drift_report or {}).get("meta_shifts") or []
+        parts = [
+            f"[MLBB Sync Alert] Patch `{report['patch_id']}` (berubah: {report['patch_changed']}, status: {payload.patch['data_status']})",
+            f"Tanpa tag: {health.get('heroes_without_tags_count', 0)} | Exp Lane non-kanonik: {health.get('non_canonical_exp_lane', 0)}",
+        ]
+        if shifts:
+            top_names = ", ".join(f"{s['name']} ({s['delta_wr']:+.1f}% WR)" for s in shifts[:5])
+            parts.append(f"Meta shift ({len(shifts)}): {top_names}")
+        send_discord_alert("\n".join(parts))
     return 0
 
 

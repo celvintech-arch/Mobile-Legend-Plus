@@ -146,6 +146,12 @@ def main() -> int:
     assert by_hid1[12]["timeline_total_wr"] == 50.34
     print("PASS [C] Case 1 (cooldown skip / SYNC_TIMELINE=false): old timeline_wr utuh 100%")
 
+    # Verifikasi Health Audit timeline_wr pasca-merge pada run sore (14:00 UTC) tetap 2/2, bukan 0/2
+    report1 = sync_data.sync_to_supabase(FakeClient(make_db()[0]), payload1, evening)
+    tl_all_cov = report1["drift"]["health"]["timeline_coverage"]["all"]
+    assert tl_all_cov == {"covered": 2, "total": 2}, f"Cakupan timeline pasca-merge salah: {tl_all_cov}"
+    print("PASS [C2] Health Audit run sore (14:00 UTC) tetap melaporkan timeline all 2/2 (pasca-merge)")
+
     fresh_khufra_tl = [{"min": 10, "max": 12, "wr": 58.5}, {"min": 20, "max": None, "wr": 55.1}]
     db2, _, old_brody_tl = make_db()
     payload2 = sync_data.SyncPayload(
@@ -163,6 +169,102 @@ def main() -> int:
     assert by_hid2[1]["timeline_wr"] == fresh_khufra_tl and by_hid2[1]["timeline_total_wr"] == 57.0
     assert by_hid2[12]["timeline_wr"] == old_brody_tl and by_hid2[12]["timeline_lane"] == "gold" and by_hid2[12]["timeline_total_wr"] == 50.34
     print("PASS [D] Case 2 (partial timeout 1 hero): khufra update baru, brody tetap last_known_good 100%")
+
+    # --- TEST E: Deteksi patch_changed=True & perubahan lanes/roles hero ---
+    drift_e = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.39", "data_status": "live"},
+        prev_heroes_rows=[
+            {"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]},
+            {"id": 12, "slug": "brody", "name": "Brody", "roles": ["Marksman"], "lanes": ["Gold Lane"]},
+        ],
+        new_heroes=[
+            {"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank", "Support"], "lanes": ["Roam"]},
+            {"id": 12, "slug": "brody", "name": "Brody", "roles": ["Marksman"], "lanes": ["Gold Lane", "Mid Lane"]},
+            {"id": 99, "slug": "hero-baru", "name": "Hero Baru", "roles": ["Mage"], "lanes": ["Mid Lane"]},
+        ],
+        prev_stats_rows=[],
+        new_stats=[],
+        hero_tags=[{"hero_id": 1}, {"hero_id": 12}, {"hero_id": 99}],
+    )
+    assert drift_e["patch_changed"] is True
+    assert drift_e["new_heroes_added"] == ["Hero Baru"]
+    assert len(drift_e["hero_metadata_changes"]) == 2
+    assert sync_data.should_send_drift_discord_alert(drift_e) is True
+    print("PASS [E] Patch drift detector: patch_changed=True, hero baru & perubahan lanes/roles OK")
+
+    # --- TEST F: Lonjakan meta ekstrem pada window sama & guard window berubah (3d -> 7d) ---
+    drift_f = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.38", "data_status": "live"},
+        prev_heroes_rows=[
+            {"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]},
+            {"id": 12, "slug": "brody", "name": "Brody", "roles": ["Marksman"], "lanes": ["Gold Lane"]},
+            {"id": 15, "slug": "marcel", "name": "Marcel", "roles": ["Support"], "lanes": ["Roam"]},
+        ],
+        new_heroes=[
+            {"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]},
+            {"id": 12, "slug": "brody", "name": "Brody", "roles": ["Marksman"], "lanes": ["Gold Lane"]},
+            {"id": 15, "slug": "marcel", "name": "Marcel", "roles": ["Support"], "lanes": ["Roam"]},
+        ],
+        prev_stats_rows=[
+            {"hero_id": 1, "rank_tier": "mythic", "time_window": "7d", "win_rate": 50.0, "ban_rate": 10.0, "pick_rate": 1.0, "timeline_wr": old_khufra_tl},
+            {"hero_id": 12, "rank_tier": "all", "time_window": "7d", "win_rate": 49.0, "ban_rate": 5.0, "pick_rate": 1.0, "timeline_wr": old_brody_tl},
+            # Marcel sebelumnya di window 3d -> TIDAK boleh memicu false positive di 7d
+            {"hero_id": 15, "rank_tier": "mythic", "time_window": "3d", "win_rate": 45.0, "ban_rate": 2.0, "pick_rate": 0.5},
+        ],
+        new_stats=[
+            {"hero_id": 1, "hero_slug": "khufra", "rank_tier": "mythic", "time_window": "7d", "win_rate": 54.0, "ban_rate": 12.0, "pick_rate": 1.2},
+            {"hero_id": 12, "hero_slug": "brody", "rank_tier": "all", "time_window": "7d", "win_rate": 49.5, "ban_rate": 15.0, "pick_rate": 1.1},
+            {"hero_id": 15, "hero_slug": "marcel", "rank_tier": "mythic", "time_window": "7d", "win_rate": 58.0, "ban_rate": 40.0, "pick_rate": 3.0},
+        ],
+        hero_tags=[{"hero_id": 1}, {"hero_id": 12}, {"hero_id": 15}],
+    )
+    shifted_slugs = [s["slug"] for s in drift_f["meta_shifts"]]
+    assert "khufra" in shifted_slugs and "brody" in shifted_slugs
+    assert "marcel" not in shifted_slugs, "Window berubah (3d -> 7d) tidak boleh memicu false positive!"
+    # Pastikan sampel kecil (pick_rate < 0.2 / conf < 0.25) tidak memicu false alarm
+    drift_tiny = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.38", "data_status": "live"},
+        prev_heroes_rows=[{"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank", "Support"], "lanes": ["Roam"]}],
+        new_heroes=[{"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Support", "Tank"], "lanes": ["Roam"]}],
+        prev_stats_rows=[{"hero_id": 1, "rank_tier": "mythic", "time_window": "7d", "win_rate": 50.0, "ban_rate": 5.0, "pick_rate": 0.1}],
+        new_stats=[{"hero_id": 1, "hero_slug": "khufra", "rank_tier": "mythic", "time_window": "7d", "win_rate": 60.0, "ban_rate": 25.0, "pick_rate": 0.15, "sample_confidence": 0.15}],
+        hero_tags=[{"hero_id": 1}],
+    )
+    assert len(drift_tiny["meta_shifts"]) == 0, "Sampel kecil tidak boleh memicu meta shift"
+    assert len(drift_tiny["hero_metadata_changes"]) == 0, "Urutan roles saja tidak boleh memicu metadata change"
+    print("PASS [F] Meta shift detector: |dWR|>=3 / |dBR|>=8 terdeteksi, window mismatch & sampel kecil diabaikan")
+
+    # --- TEST G: Health audit (hero tanpa tag & Exp Lane non-kanonik) + formatter tahan data kosong ---
+    drift_g = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.38", "data_status": "live"},
+        prev_heroes_rows=[],
+        new_heroes=[
+            {"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]},
+            {"id": 16, "slug": "sora", "name": "Sora", "roles": ["Fighter"], "lanes": ["Exp Lane"]},
+        ],
+        prev_stats_rows=[],
+        new_stats=[],
+        hero_tags=[{"hero_id": 1}],
+    )
+    assert drift_g["health"]["heroes_without_tags"] == ["Sora"]
+    assert drift_g["health"]["non_canonical_exp_lane"] == 1
+    assert sync_data.should_send_drift_discord_alert(drift_g) is True
+    md_empty = sync_data.format_drift_summary_md({})
+    assert "Health Audit:" in md_empty
+    md_patch = sync_data.format_drift_summary_md(drift_e)
+    assert "PATCH BARU TERDETEKSI" in md_patch
+    quiet = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.38", "data_status": "live"},
+        new_heroes=[{"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]}],
+        hero_tags=[{"hero_id": 1}],
+    )
+    assert sync_data.should_send_drift_discord_alert(quiet) is False
+    print("PASS [G] Health audit (tanpa tag & Exp Lane non-kanonik), quiet alert & empty MD OK")
     return 0
 
 
