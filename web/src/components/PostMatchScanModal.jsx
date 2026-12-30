@@ -226,7 +226,7 @@ export function PostMatchScanModal({
                 className="max-h-28 w-auto rounded border border-[#262B36] object-contain"
               />
             ) : (
-              <Upload className="h-6 w-6 text-[#676E7D]" aria-hidden="true" />
+              <Upload className="h-6 w-6 text-[#8F96A3]" aria-hidden="true" />
             )}
 
             <button
@@ -238,7 +238,7 @@ export function PostMatchScanModal({
               <Camera className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{previewUrl ? 'Ganti Screenshot' : 'Pilih Screenshot'}</span>
             </button>
-            <span className="text-[10px] text-[#676E7D]">
+            <span className="text-[10px] text-[#9A9FA9]">
               Mendukung PNG/JPG/WebP (maks. 15 MB) · drag &amp; drop atau Ctrl+V
             </span>
             <input

@@ -339,7 +339,7 @@ export function PersonalStatsPanel({
                               <HeroAvatar key={`ha-${entry.id}-${h.slug}`} hero={h} size="xs" className="h-5 w-5 rounded-sm border-[#3360A8]" />
                             ))}
                           </div>
-                          <span className="px-0.5 text-[9px] font-bold text-[#676E7D]">VS</span>
+                          <span className="px-0.5 text-[9px] font-bold text-[#8F96A3]">VS</span>
                           <div className="flex items-center gap-0.5">
                             {enemyObjs.slice(0, 5).map((h) => (
                               <HeroAvatar key={`he-${entry.id}-${h.slug}`} hero={h} size="xs" className="h-5 w-5 rounded-sm border-[#9E3644]" />

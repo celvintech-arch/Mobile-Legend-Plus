@@ -98,7 +98,7 @@ export function HeroPortraitTile({
       {/* Top-right pool star or check */}
       {showCheck ? (
         <span
-          title={selected ? 'Terpilih sebagai hero andalan (ketuk untuk lepas)' : 'Ketuk untuk tandai sebagai hero andalan'}
+          title={selected ? 'Terpilih sebagai hero andalan (ketuk untuk atur lane)' : 'Ketuk untuk tandai sebagai hero andalan'}
           className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded border ${
             selected
               ? 'border-[#E2B455] bg-[#E2B455] text-[#0E1013]'

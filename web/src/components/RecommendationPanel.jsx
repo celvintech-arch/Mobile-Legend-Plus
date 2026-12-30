@@ -32,7 +32,7 @@ const DUEL_STATUS_STYLE = {
   advantage: 'border-[#284D3D] bg-[#111D18] text-[#8CD5B2]',
   even: 'border-[#2F3644] bg-[#161922] text-[#C4CAD4]',
   warning: 'border-[#562A32] bg-[#241316] text-[#F4A6AF]',
-  pending: 'border-[#262B36] bg-[#12151B] text-[#676E7D]',
+  pending: 'border-[#262B36] bg-[#12151B] text-[#8F96A3]',
 }
 
 const TEMPO_STYLE = {
@@ -396,7 +396,7 @@ export function RecommendationPanel({
                   className="anim-row-in flex items-center gap-2 bg-[#15181E] px-2.5 py-2 transition-colors hover:bg-[#1B1F28]"
                 >
                   <span className={`font-display w-4 shrink-0 text-center text-sm font-bold tabular-nums ${
-                    idx === 0 ? 'text-[#E2B455]' : 'text-[#676E7D]'
+                    idx === 0 ? 'text-[#E2B455]' : 'text-[#8F96A3]'
                   }`}>
                     {idx + 1}
                   </span>
@@ -560,6 +560,24 @@ export function RecommendationPanel({
             </button>
           </div>
 
+          {showScoreHelp && (
+            <div
+              role="note"
+              className="flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318] px-3 py-1.5 text-[10px] text-[#C4CAD4]"
+            >
+              <span>
+                <strong className="text-[#F4A6AF]">Skor Ban:</strong> gabungan Ban Rate, tren lonjakan ban, WR (meredam Trap Pick), &amp; ancaman counter ke Tim/Pool.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowScoreHelp(false)}
+                className="shrink-0 font-semibold text-[#9A9FA9] hover:text-white"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           {banRecommendations.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-[#9A9FA9]">
               Tidak ada kandidat ban untuk role ini.
@@ -574,7 +592,7 @@ export function RecommendationPanel({
                     className="anim-row-in flex items-center gap-2 bg-[#15181E] px-2.5 py-2 transition-colors hover:bg-[#1B1F28]"
                   >
                     <span className={`font-display w-4 shrink-0 text-center text-sm font-bold tabular-nums ${
-                      idx === 0 ? 'text-[#E05263]' : 'text-[#676E7D]'
+                      idx === 0 ? 'text-[#E05263]' : 'text-[#8F96A3]'
                     }`}>
                       {idx + 1}
                     </span>
@@ -614,8 +632,13 @@ export function RecommendationPanel({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <div className="text-right leading-none" title="Skor prioritas ban (Ban Rate + tren naik + ancaman counter ke tim/pool)">
-                        <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3]">
+                      <button
+                        type="button"
+                        onClick={() => setShowScoreHelp((v) => !v)}
+                        title="Ketuk untuk penjelasan skor Ban"
+                        className="text-right leading-none hover:opacity-90"
+                      >
+                        <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3] underline decoration-[#4E5564] decoration-dotted underline-offset-2">
                           Skor
                         </span>
                         <span className={`font-display text-lg font-bold leading-none tabular-nums ${
@@ -623,7 +646,7 @@ export function RecommendationPanel({
                         }`}>
                           {item.score.toFixed(0)}
                         </span>
-                      </div>
+                      </button>
                       {hasEmptyAllyBan && (
                         <button
                           type="button"
