@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { idbDelete, idbGet, idbSet, isValidMetaSnapshot } from '../src/lib/idbCache.js'
 import { parsePostMatchText } from '../src/lib/ocrParser.js'
 import {
+  buildEffectiveStatsMap,
+  buildMatchupIndex,
   classifyMetaSignal,
   computeDraftPrediction,
   computeTeamProfile,
@@ -1536,4 +1538,78 @@ assert.ok(!allFlagSlugs(karAdv).some((s) => magSlugs.has(s) || s === 'flask-of-t
 assert.ok(!allFlagSlugs(mageAdv).some((s) => atkSlugs.has(s) || s === 'flask-of-the-oasis'), 'Mage tidak boleh dapat item attack baru / Flask')
 console.log('PASS [54] Batch 11 SQL sanity & adaptiveBuild smoke (0 leak termasuk Flask di Tank/Support/MM/Mage/Fighter/Assassin/Karrie) OK')
 
-console.log('\nSEMUA 54 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 55: buildMatchupIndex rank-stratified (manual > exact rankTier > mythic > all)
+const rsMatchups = [
+  { hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 2.5, source: 'stats', rank_tier: 'all' },
+  { hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 3.8, source: 'stats', rank_tier: 'mythic' },
+  { hero_id: 1, target_hero_id: 5, relation_type: 'counter', delta_score: 2.0, source: 'stats', rank_tier: 'all' },
+  { hero_id: 1, target_hero_id: 5, relation_type: 'counter', delta_score: 3.1, source: 'stats', rank_tier: 'mythic' },
+  { hero_id: 1, target_hero_id: 5, relation_type: 'counter', delta_score: 4.5, source: 'manual', rank_tier: 'all' },
+]
+const idxMyth = buildMatchupIndex(rsMatchups, { rankTier: 'mythic' })
+const idxGlory = buildMatchupIndex(rsMatchups, { rankTier: 'glory' })
+const idxAll = buildMatchupIndex(rsMatchups, { rankTier: 'all' })
+assert.equal(idxMyth.bestByPair.get('1:6:counter').delta_score, 3.8, 'Mythic harus memilih stats mythic')
+assert.equal(idxMyth.bestByPair.get('1:6:counter').rank_tier, 'mythic')
+assert.equal(idxGlory.bestByPair.get('1:6:counter').rank_tier, 'mythic', 'Glory harus fallback ke mythic > all')
+assert.equal(idxAll.bestByPair.get('1:6:counter').delta_score, 2.5, 'All harus memilih stats all')
+assert.equal(idxMyth.bestByPair.get('1:5:counter').source, 'manual', 'Manual (rank_tier=all) harus selalu mengalahkan stats mythic')
+console.log('PASS [55] buildMatchupIndex rank-stratified OK (manual > mythic > all, fallback glory->mythic)')
+
+// Skenario 56: normalizeMatchupDelta memakai pick_rate tier 'mythic' saat membaca stats mythic & 'all' saat stats all
+const tierPrStats = [
+  { hero_id: 5, rank_tier: 'all', time_window: '7d', win_rate: 50, pick_rate: 0.10, ban_rate: 1 },
+  { hero_id: 6, rank_tier: 'all', time_window: '7d', win_rate: 50, pick_rate: 0.10, ban_rate: 1 },
+  { hero_id: 5, rank_tier: 'mythic', time_window: '7d', win_rate: 50, pick_rate: 2.50, ban_rate: 1 },
+  { hero_id: 6, rank_tier: 'mythic', time_window: '7d', win_rate: 50, pick_rate: 2.50, ban_rate: 1 },
+]
+const duelTierAll = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: [],
+  heroStats: tierPrStats,
+  matchups: [{ hero_id: 5, target_hero_id: 6, relation_type: 'counter', delta_score: 4.0, source: 'stats', rank_tier: 'all' }],
+  allyPickSlugs: ['ling'],
+  enemyPickSlugs: ['fanny'],
+  rankTier: 'all',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'Jungle')
+const duelTierMyth = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: [],
+  heroStats: tierPrStats,
+  matchups: [{ hero_id: 5, target_hero_id: 6, relation_type: 'counter', delta_score: 4.0, source: 'stats', rank_tier: 'mythic' }],
+  allyPickSlugs: ['ling'],
+  enemyPickSlugs: ['fanny'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'Jungle')
+assert.ok(duelTierMyth.delta > duelTierAll.delta, `Mythic PR tinggi (${duelTierMyth.delta}) harus lebih tajam dari All PR rendah (${duelTierAll.delta})`)
+console.log(`PASS [56] Tier-matched EB shrinkage OK (mythic=${duelTierMyth.delta} > all=${duelTierAll.delta})`)
+
+// Skenario 57 & 58: Low-Pick Stabilization (7d+15d) & window isolation (15d sebelum 7d tetap pilih 7d)
+const blendStats = [
+  // Sengaja taruh 15d SEBELUM 7d untuk menguji window isolation
+  { hero_id: 1, rank_tier: 'all', time_window: '15d', win_rate: 60.0, pick_rate: 0.20, ban_rate: 12.0, sample_confidence: 0.30 },
+  { hero_id: 1, rank_tier: 'all', time_window: '7d', win_rate: 52.0, pick_rate: 0.20, ban_rate: 20.0, sample_confidence: 0.20 },
+  { hero_id: 2, rank_tier: 'all', time_window: '15d', win_rate: 60.0, pick_rate: 1.50, ban_rate: 8.0, sample_confidence: 0.65 },
+  { hero_id: 2, rank_tier: 'all', time_window: '7d', win_rate: 50.0, pick_rate: 1.50, ban_rate: 9.0, sample_confidence: 0.65 },
+]
+const mapYoungPatch = buildEffectiveStatsMap(blendStats, 'all', '7d', {
+  releaseDate: '2026-12-25',
+  referenceDate: '2026-12-30T00:00:00Z',
+})
+const mapOldPatch = buildEffectiveStatsMap(blendStats, 'all', '7d', {
+  releaseDate: '2026-12-16',
+  referenceDate: '2026-12-30T00:00:00Z',
+})
+assert.equal(mapYoungPatch.get(1).win_rate, 52.0, 'Patch umur 5 hari tidak boleh mengaktifkan blend 15d')
+assert.equal(Boolean(mapYoungPatch.get(1).isStabilized15d), false)
+assert.equal(mapOldPatch.get(1).isStabilized15d, true, 'Patch umur 14 hari + pr=0.20% wajib ter-stabilisasi 15d')
+assert.ok(mapOldPatch.get(1).win_rate > 52.0 && mapOldPatch.get(1).win_rate < 60.0, `WR harus ter-blend 7d+15d, dapat ${mapOldPatch.get(1).win_rate}`)
+assert.equal(mapOldPatch.get(1).ban_rate, 20.0, 'ban_rate harian harus tetap responsif (tidak ikut ter-blend)')
+assert.equal(mapOldPatch.get(2).win_rate, 50.0, 'Hero pr>=0.35% tidak boleh ter-blend')
+assert.equal(Boolean(mapOldPatch.get(2).isStabilized15d), false)
+console.log(`PASS [57] Low-pick 7d+15d blending OK (pr=0.20%: 52.0 -> ${mapOldPatch.get(1).win_rate} | pr=1.50%: 50.0 | patch 5d=off)`)
+console.log('PASS [58] Window isolation OK (15d sebelum 7d tetap memilih row 7d)')
+
+console.log('\nSEMUA 58 SKENARIO (+ BONUS SMART BAN) LULUS!')

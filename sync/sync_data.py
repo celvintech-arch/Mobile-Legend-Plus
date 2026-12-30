@@ -90,6 +90,18 @@ API_ENDPOINTS: dict[str, str] = {
 RONE_API_RANK_TIERS = {"all", "epic", "legend", "mythic", "honor", "glory"}
 API_PAGE_SIZE = _env_int("API_PAGE_SIZE", 200)
 SYNC_COMPATIBILITY = _env_str("SYNC_COMPATIBILITY", "false").lower() in ("1", "true", "yes")
+SYNC_COMPATIBILITY_RANKS = [
+    t.strip().lower()
+    for t in _env_str("SYNC_COMPATIBILITY_RANKS", "all,mythic").split(",")
+    if t.strip()
+]
+SYNC_15D_MIN_PATCH_AGE_DAYS = _env_int("SYNC_15D_MIN_PATCH_AGE_DAYS", 12)
+SYNC_15D_RANKS = [
+    t.strip().lower()
+    for t in _env_str("SYNC_15D_RANKS", "all,mythic").split(",")
+    if t.strip()
+]
+SYNC_15D_STATS_MODE = _env_str("SYNC_15D_STATS", "auto").lower()
 SYNC_TIMELINE = _env_str("SYNC_TIMELINE", "true").lower() in ("1", "true", "yes")
 SYNC_TIMELINE_RANKS = [
     t.strip().lower()
@@ -674,10 +686,32 @@ def normalize_hero_stats(
     return list(rows_by_key.values())
 
 
+def _compute_patch_age_days(release_date_str: Optional[str], now_utc: dt.datetime) -> Optional[int]:
+    if not release_date_str:
+        return None
+    try:
+        rel_date = dt.date.fromisoformat(str(release_date_str)[:10])
+    except ValueError:
+        return None
+    return max(0, (now_utc.date() - rel_date).days)
+
+
+def _should_fetch_15d_stats(patch: dict[str, Any], now_utc: dt.datetime) -> bool:
+    if SYNC_15D_STATS_MODE in ("0", "false", "no"):
+        return False
+    if SYNC_15D_STATS_MODE in ("1", "true", "yes"):
+        return True
+    age_days = _compute_patch_age_days(patch.get("release_date"), now_utc)
+    if age_days is None:
+        return False
+    return age_days >= SYNC_15D_MIN_PATCH_AGE_DAYS
+
+
 def normalize_matchups(
     raw: Any,
     patch_id: str,
     default_relation_type: str = "counter",
+    rank_tier: str = "all",
 ) -> list[dict[str, Any]]:
     """
     Normalisasi relasi counter/synergy.
@@ -733,6 +767,7 @@ def normalize_matchups(
                     "relation_type": rel_type,
                     "delta_score": delta_pct,
                     "source": "stats",  # JANGAN pernah menulis source='manual' dari skrip sync!
+                    "rank_tier": rank_tier,
                     "reason": reason,
                 }
             continue
@@ -758,6 +793,7 @@ def normalize_matchups(
             "relation_type": rel_type,
             "delta_score": round(delta_score, 2),
             "source": "stats",  # JANGAN pernah menulis source='manual' dari skrip sync!
+            "rank_tier": rank_tier,
             "reason": str(reason).strip() if reason else None,
         }
     return list(dedup.values())
@@ -938,6 +974,7 @@ def fetch_live_payload(
     hero_stats: list[dict[str, Any]] = []
     hero_matchups: list[dict[str, Any]] = []
     all_rank_raw: list[dict[str, Any]] = []
+    mythic_rank_raw: list[dict[str, Any]] = []
 
     for tier in DEFAULT_RANK_TIERS:
         if tier not in VALID_RANK_TIERS:
@@ -957,46 +994,76 @@ def fetch_live_payload(
             )
             if tier == "all":
                 all_rank_raw = stats_raw
+            elif tier == "mythic":
+                mythic_rank_raw = stats_raw
         except Exception as exc:
             warnings.append(f"Gagal ambil hero_stats untuk tier '{tier}': {exc}")
 
-    # Ekstrak counter matchup (source='stats') langsung dari sub_hero di /heroes/rank (rank=all)
+    # Patch-age aware 15d stats (default all + mythic bila umur patch >= 12 hari) untuk stabilisasi low-pick
+    if _should_fetch_15d_stats(patch, now_utc) and active_window != "15d":
+        target_15d_ranks = [r for r in SYNC_15D_RANKS if r in RONE_API_RANK_TIERS]
+        for tier in target_15d_ranks:
+            try:
+                stats_15d_raw = client.get_paginated_records(
+                    API_ENDPOINTS["hero_stats"],
+                    params={"rank": tier, "days": "15"},
+                    page_size=API_PAGE_SIZE,
+                )
+                hero_stats.extend(
+                    normalize_hero_stats(stats_15d_raw, patch["id"], tier, "15d", now_iso)
+                )
+            except Exception as exc:
+                warnings.append(f"Gagal ambil hero_stats 15d untuk tier '{tier}': {exc}")
+        logger.info("Statistik stabilisasi 15d selesai untuk ranks=%s.", target_15d_ranks)
+
+    # Ekstrak counter matchup (source='stats') dari /heroes/rank untuk 'all' & 'mythic' (+0 request ekstra!)
     if all_rank_raw:
         hero_matchups.extend(
-            normalize_matchups(all_rank_raw, patch["id"], default_relation_type="counter")
+            normalize_matchups(all_rank_raw, patch["id"], default_relation_type="counter", rank_tier="all")
         )
     else:
-        warnings.append("Counter matchups dilewati karena data rank 'all' tidak tersedia.")
+        warnings.append("Counter matchups rank 'all' dilewati karena data tidak tersedia.")
+    if mythic_rank_raw:
+        hero_matchups.extend(
+            normalize_matchups(mythic_rank_raw, patch["id"], default_relation_type="counter", rank_tier="mythic")
+        )
 
-    # Synergy (/compatibility) bersifat per-hero (~134 request ekstra), default dilewati agar sopan
+    # Synergy (/compatibility) bersifat per-hero (~134 request ekstra/rank), default dilewati agar sopan
     if SYNC_COMPATIBILITY and heroes:
-        synergy_ok = 0
-        for h in heroes:
-            ident = h["external_id"] if h["external_id"] is not None else h["slug"]
-            try:
-                compat_raw = client.get_json(
-                    API_ENDPOINTS["hero_compatibility"].format(hero_identifier=ident),
-                    params={"rank": "all", "days": days_param, "size": 5, "index": 1},
-                )
-                hero_matchups.extend(
-                    normalize_matchups(compat_raw, patch["id"], default_relation_type="synergy")
-                )
-                synergy_ok += 1
-            except Exception as exc:
-                warnings.append(f"Compatibility dilewati untuk '{h['name']}': {exc}")
-        logger.info("Compatibility (synergy) selesai untuk %d/%d hero.", synergy_ok, len(heroes))
+        compat_ranks = [r for r in SYNC_COMPATIBILITY_RANKS if r in RONE_API_RANK_TIERS]
+        for c_rank in compat_ranks:
+            synergy_ok = 0
+            for h in heroes:
+                ident = h["external_id"] if h["external_id"] is not None else h["slug"]
+                try:
+                    compat_raw = client.get_json(
+                        API_ENDPOINTS["hero_compatibility"].format(hero_identifier=ident),
+                        params={"rank": c_rank, "days": days_param, "size": 5, "index": 1},
+                    )
+                    hero_matchups.extend(
+                        normalize_matchups(
+                            compat_raw,
+                            patch["id"],
+                            default_relation_type="synergy",
+                            rank_tier=c_rank,
+                        )
+                    )
+                    synergy_ok += 1
+                except Exception as exc:
+                    warnings.append(f"Compatibility ({c_rank}) dilewati untuk '{h['name']}': {exc}")
+            logger.info("Compatibility (synergy/%s) selesai untuk %d/%d hero.", c_rank, synergy_ok, len(heroes))
     else:
         warnings.append(
             "Synergy matchups (/compatibility) dilewati default untuk menghemat request API "
             "(aktifkan via SYNC_COMPATIBILITY=true)."
         )
 
-    # Win-rate timeline per durasi pertandingan (default hanya all & mythic, hormati cooldown 24 jam)
+    # Win-rate timeline per durasi pertandingan (default hanya all & mythic di active_window, hormati cooldown 24 jam)
     if SYNC_TIMELINE and heroes and hero_stats:
         target_ranks = [r for r in SYNC_TIMELINE_RANKS if r in RONE_API_RANK_TIERS]
         stats_lookup: dict[tuple[str, str], dict[str, Any]] = {}
         for row in hero_stats:
-            if row.get("hero_slug"):
+            if row.get("hero_slug") and row.get("time_window") == active_window:
                 stats_lookup[(row["hero_slug"], row["rank_tier"])] = row
         tl_ok = 0
         tl_skipped = 0
@@ -1368,6 +1435,7 @@ def build_patch_drift_report(
         if slug and tier and window:
             prev_stats_map[(slug, tier, window)] = s
 
+    active_win_filter = str((new_patch or {}).get("active_window") or "").strip()
     shifts_by_slug: dict[str, dict[str, Any]] = {}
     for s in (new_stats or []):
         if not isinstance(s, dict):
@@ -1376,6 +1444,9 @@ def build_patch_drift_report(
         if tier not in DRIFT_TRACKED_RANKS:
             continue
         window = str(s.get("time_window") or "")
+        if active_win_filter and window != active_win_filter:
+            # Jangan memicu false alarm drift dari window stabilisasi 15d
+            continue
         slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
         if not slug or not window:
             continue
@@ -1708,14 +1779,17 @@ def sync_to_supabase(
 
     # 4. Upsert hero_matchups (HANYA source='stats', kurasi 'manual' tetap utuh)
     if payload.hero_matchups:
-        dedup_matchups: dict[tuple[str, int, int, str, str], dict[str, Any]] = {}
+        dedup_matchups: dict[tuple[str, int, int, str, str, str], dict[str, Any]] = {}
         for m in payload.hero_matchups:
             hid = ext_to_id.get(m.get("hero_external_id")) or slug_to_id.get(m.get("hero_slug"))
             tid = ext_to_id.get(m.get("target_external_id")) or slug_to_id.get(m.get("target_slug"))
             if hid is None or tid is None or hid == tid:
                 report["skipped_matchups"] += 1
                 continue
-            key = (m["patch_id"], hid, tid, m["relation_type"], "stats")
+            rank_tier = str(m.get("rank_tier") or "all").strip().lower()
+            if rank_tier not in VALID_RANK_TIERS or rank_tier == "immortal":
+                rank_tier = "all"
+            key = (m["patch_id"], hid, tid, m["relation_type"], "stats", rank_tier)
             dedup_matchups[key] = {
                 "patch_id": m["patch_id"],
                 "hero_id": hid,
@@ -1723,6 +1797,7 @@ def sync_to_supabase(
                 "relation_type": m["relation_type"],
                 "delta_score": m["delta_score"],
                 "source": "stats",
+                "rank_tier": rank_tier,
                 "reason": m["reason"],
             }
 
@@ -1730,7 +1805,7 @@ def sync_to_supabase(
         for batch in chunked(matchup_rows, size=200):
             client.table("hero_matchups").upsert(
                 batch,
-                on_conflict="patch_id,hero_id,target_hero_id,relation_type,source",
+                on_conflict="patch_id,hero_id,target_hero_id,relation_type,source,rank_tier",
             ).execute()
         report["matchups_upserted"] = len(matchup_rows)
 

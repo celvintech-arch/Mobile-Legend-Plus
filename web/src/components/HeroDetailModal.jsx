@@ -53,20 +53,40 @@ export function HeroDetailModal({
     const tags = heroTags
       .filter((t) => t.hero_id === hero.id)
       .sort((a, b) => (Number(b.weight) || 1) - (Number(a.weight) || 1))
-    const strongAgainst = heroMatchups
-      .filter((m) => m.relation_type === 'counter' && m.hero_id === hero.id && Number(m.delta_score) > 0)
+    const matchRankPrio = (m) => {
+      const mTier = String(m.rank_tier || 'all').toLowerCase()
+      const tierBonus = mTier === rankTier ? 0.3 : mTier === 'mythic' ? 0.2 : mTier === 'all' ? 0.1 : 0
+      return (m.source === 'manual' ? 4 : m.source === 'hybrid' ? 3 : 1) + tierBonus
+    }
+    const dedupMatchupsByOther = (rows, getOtherId) => {
+      const best = new Map()
+      for (const m of rows) {
+        const oid = getOtherId(m)
+        const prev = best.get(oid)
+        if (!prev || matchRankPrio(m) > matchRankPrio(prev)) best.set(oid, m)
+      }
+      return [...best.values()]
+    }
+    const strongAgainst = dedupMatchupsByOther(
+      heroMatchups.filter((m) => m.relation_type === 'counter' && m.hero_id === hero.id && Number(m.delta_score) > 0),
+      (m) => m.target_hero_id
+    )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.target_hero_id) }))
       .filter((m) => m.other)
-    const counteredBy = heroMatchups
-      .filter((m) => m.relation_type === 'counter' && m.target_hero_id === hero.id && Number(m.delta_score) > 0)
+    const counteredBy = dedupMatchupsByOther(
+      heroMatchups.filter((m) => m.relation_type === 'counter' && m.target_hero_id === hero.id && Number(m.delta_score) > 0),
+      (m) => m.hero_id
+    )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id) }))
       .filter((m) => m.other)
-    const synergies = heroMatchups
-      .filter((m) => m.relation_type === 'synergy' && (m.hero_id === hero.id || m.target_hero_id === hero.id))
+    const synergies = dedupMatchupsByOther(
+      heroMatchups.filter((m) => m.relation_type === 'synergy' && (m.hero_id === hero.id || m.target_hero_id === hero.id)),
+      (m) => (m.hero_id === hero.id ? m.target_hero_id : m.hero_id)
+    )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id === hero.id ? m.target_hero_id : m.hero_id) }))
@@ -211,8 +231,16 @@ export function HeroDetailModal({
           </div>
 
           {/* Sinyal Meta & Tren Singkat */}
-          {(details.metaSignal || stat?.trend_delta_ban != null || stat?.trend_delta_pick != null) && (
+          {(details.metaSignal || stat?.isStabilized15d || stat?.trend_delta_ban != null || stat?.trend_delta_pick != null) && (
             <div className="flex flex-wrap items-center gap-2 bg-[#12151B] px-4 py-2 text-[11px]">
+              {stat?.isStabilized15d && (
+                <span
+                  title={`WR distabilkan gabungan 7d (${stat.rawWinRate7d?.toFixed(1)}%) & 15d (${stat.rawWinRate15d?.toFixed(1)}%) karena pick rate < 0.35%.`}
+                  className="inline-flex items-center gap-1 rounded bg-[#232938] px-2 py-0.5 text-[10px] font-semibold text-[#C4CAD4]"
+                >
+                  Stabilisasi 15d
+                </span>
+              )}
               {details.metaSignal?.id === 'hidden_gem' && (
                 <span className="inline-flex items-center gap-1 rounded bg-[#4CC38A]/18 px-2 py-0.5 text-[10px] font-bold uppercase text-[#8CD5B2]">
                   <Gem className="h-3 w-3" aria-hidden="true" />

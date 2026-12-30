@@ -152,6 +152,8 @@ function softScale(delta, maxMag = 46, scale = 34) {
 }
 
 export const MATCHUP_PR_SHRINK_K = 0.30
+export const LOW_PICK_STABILIZE_THRESHOLD = 0.35
+export const MIN_PATCH_AGE_FOR_15D_DAYS = 12
 
 export const TAG_MATCHUP_MULTIPLIER = {
   manual: 0.10,
@@ -181,12 +183,96 @@ function computePickRateShrink(source, options) {
   return rawShrink
 }
 
-function getPickRateOpts(allStatsMap, heroId, targetId) {
-  if (!allStatsMap) return null
-  const heroPr = allStatsMap.get(heroId)?.pick_rate
-  const targetPr = allStatsMap.get(targetId)?.pick_rate
+function getPickRateOpts(statsMapsByTier, heroId, targetId, sourceRankTier = 'all') {
+  if (!statsMapsByTier) return null
+  const tierKey = sourceRankTier === 'mythic' && statsMapsByTier.mythic?.size > 0 ? 'mythic' : 'all'
+  const chosenMap = statsMapsByTier[tierKey] || statsMapsByTier.all || statsMapsByTier
+  if (!chosenMap || typeof chosenMap.get !== 'function') return null
+  const heroPr = chosenMap.get(heroId)?.pick_rate
+  const targetPr = chosenMap.get(targetId)?.pick_rate
   if (heroPr == null || targetPr == null) return null
   return { heroPickRate: Number(heroPr), targetPickRate: Number(targetPr) }
+}
+
+export function computePatchAgeDays(releaseDate, referenceDate = null) {
+  if (!releaseDate) return null
+  const rel = new Date(`${String(releaseDate).slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(rel.getTime())) return null
+  const ref = referenceDate ? new Date(referenceDate) : new Date()
+  if (Number.isNaN(ref.getTime())) return null
+  const diffMs = Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), ref.getUTCDate()) - rel.getTime()
+  return Math.max(0, Math.floor(diffMs / 86400000))
+}
+
+/**
+ * Bangun peta statistik efektif per hero untuk rankTier & activeWindow tertentu.
+ * Memisahkan window ketat (anti bocor 15d -> 7d) sekaligus menerapkan
+ * Low-Pick Stabilization (blend win_rate 7d + 15d) bila umur patch >= 12 hari
+ * dan pick_rate 7d < 0.35%.
+ */
+export function buildEffectiveStatsMap(
+  heroStats = [],
+  rankTier = 'all',
+  activeWindow = '7d',
+  { releaseDate = null, referenceDate = null } = {}
+) {
+  const baseMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  if (!activeWindow || activeWindow === '15d') return baseMap
+
+  const patchAge = computePatchAgeDays(releaseDate, referenceDate)
+  if (patchAge == null || patchAge < MIN_PATCH_AGE_FOR_15D_DAYS) return baseMap
+
+  const map15d = new Map()
+  for (const row of heroStats) {
+    if (row.rank_tier === rankTier && row.time_window === '15d') {
+      map15d.set(row.hero_id, row)
+    }
+  }
+  if (map15d.size === 0) return baseMap
+
+  const blended = new Map()
+  for (const [heroId, stat7] of baseMap.entries()) {
+    if (stat7.time_window !== activeWindow) {
+      blended.set(heroId, stat7)
+      continue
+    }
+    const stat15 = map15d.get(heroId)
+    const pr7 = stat7.pick_rate != null ? Number(stat7.pick_rate) : null
+    const wr7 = stat7.win_rate != null ? Number(stat7.win_rate) : null
+    const wr15 = stat15?.win_rate != null ? Number(stat15.win_rate) : null
+
+    if (
+      stat15 &&
+      pr7 != null &&
+      Number.isFinite(pr7) &&
+      pr7 < LOW_PICK_STABILIZE_THRESHOLD &&
+      wr7 != null &&
+      wr15 != null &&
+      Number.isFinite(wr7) &&
+      Number.isFinite(wr15)
+    ) {
+      const w7 = clamp(pr7 / LOW_PICK_STABILIZE_THRESHOLD, 0.25, 1.0)
+      const w15 = 1 - w7
+      const wrBlend = Number((w7 * wr7 + w15 * wr15).toFixed(2))
+      const baseConf =
+        stat7.sample_confidence != null
+          ? Number(stat7.sample_confidence)
+          : pr7 / (pr7 + CONFIDENCE_K_PICK_RATE)
+      const confBlend = Number(clamp(baseConf + w15 * 0.15, 0, 1).toFixed(3))
+      blended.set(heroId, {
+        ...stat7,
+        win_rate: wrBlend,
+        sample_confidence: confBlend,
+        isStabilized15d: true,
+        blendWeight15d: Number(w15.toFixed(2)),
+        rawWinRate7d: wr7,
+        rawWinRate15d: wr15,
+      })
+    } else {
+      blended.set(heroId, stat7)
+    }
+  }
+  return blended
 }
 
 /**
@@ -237,8 +323,18 @@ function buildStatsMap(heroStats = [], rankTier = 'all', activeWindow = null) {
   return map
 }
 
-function buildMatchupIndex(heroMatchups = []) {
-  // key: `${heroId}:${targetHeroId}:${relationType}` -> prefer manual/hybrid over stats
+function matchupTierRank(rowTier, targetTier) {
+  const mt = String(rowTier || 'all').toLowerCase()
+  const tt = String(targetTier || 'all').toLowerCase()
+  if (mt === tt) return 0.3
+  if (mt === 'mythic') return 0.2
+  if (mt === 'all') return 0.1
+  return 0
+}
+
+export function buildMatchupIndex(heroMatchups = [], { rankTier = 'all' } = {}) {
+  // key: `${heroId}:${targetHeroId}:${relationType}`
+  // manual (rank_tier='all') selalu prioritas tertinggi (4), hybrid (3+tier), stats fallback targetTier->mythic->all (1+tier)
   const bestByPair = new Map()
   const allCountersByHero = new Map()
   const allCountersByTarget = new Map()
@@ -250,15 +346,25 @@ function buildMatchupIndex(heroMatchups = []) {
     const rel = String(m.relation_type || '').toLowerCase()
     if (rel !== 'counter' && rel !== 'synergy') continue
 
+    const mTier = String(m.rank_tier || 'all').toLowerCase()
     const key = `${m.hero_id}:${m.target_hero_id}:${rel}`
     const existing = bestByPair.get(key)
-    const priority = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
+    const priority =
+      m.source === 'manual'
+        ? 4
+        : m.source === 'hybrid'
+          ? 3 + matchupTierRank(mTier, rankTier)
+          : 1 + matchupTierRank(mTier, rankTier)
     const existingPriority = existing
-      ? existing.source === 'manual' ? 3 : existing.source === 'hybrid' ? 2 : 1
+      ? existing.source === 'manual'
+        ? 4
+        : existing.source === 'hybrid'
+          ? 3 + matchupTierRank(existing.rank_tier, rankTier)
+          : 1 + matchupTierRank(existing.rank_tier, rankTier)
       : 0
 
     if (!existing || priority > existingPriority) {
-      bestByPair.set(key, m)
+      bestByPair.set(key, { ...m, rank_tier: mTier })
     }
   }
 
@@ -343,7 +449,7 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
     let pairDelta = 0
     if (direct) {
       const rawDs = Number(direct.delta_score) || 0
-      const prOpts = getPickRateOpts(allStatsMap, hero.id, enemy.id)
+      const prOpts = getPickRateOpts(allStatsMap, hero.id, enemy.id, direct.rank_tier)
       const effDs = normalizeMatchupDelta(rawDs, direct.source, prOpts)
       pairDelta += effDs * 5.4
       if (rawDs > 0) {
@@ -360,7 +466,7 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
     // Penalti reverse hanya bila direct matchup belum bernilai negatif (cegah double-penalty pada data simetris)
     const reverse = matchupIndex.bestByPair.get(`${enemy.id}:${hero.id}:counter`)
     if (reverse && Number(reverse.delta_score) > 0 && (directDelta != null || !direct || Number(direct.delta_score) >= 0)) {
-      const revOpts = getPickRateOpts(allStatsMap, enemy.id, hero.id)
+      const revOpts = getPickRateOpts(allStatsMap, enemy.id, hero.id, reverse.rank_tier)
       const effRev = normalizeMatchupDelta(reverse.delta_score, reverse.source, revOpts)
       pairDelta -= effRev * (direct ? 2.6 : 4.2)
     }
@@ -427,7 +533,7 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction
     let pairDelta = 0
     if (syn) {
       const rawDs = Number(syn.delta_score) || 0
-      const prOpts = getPickRateOpts(allStatsMap, hero.id, ally.id)
+      const prOpts = getPickRateOpts(allStatsMap, hero.id, ally.id, syn.rank_tier)
       const effDs = normalizeMatchupDelta(rawDs, syn.source, prOpts)
       pairDelta += effDs * 5.6
       if (rawDs > 0) {
@@ -707,6 +813,7 @@ export function getDraftRecommendations({
   heroPool = {},
   rankTier = 'all',
   activeWindow = null,
+  releaseDate = null,
   dataStatus = 'live',
   targetLane = 'ALL',
   targetRole = 'ALL',
@@ -725,10 +832,13 @@ export function getDraftRecommendations({
   const enemies = (draft.enemyPicks || []).map((s) => bySlug.get(s)).filter(Boolean)
 
   const tagMap = buildTagMap(heroTags)
-  const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
-  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
+  const statsMap = buildEffectiveStatsMap(heroStats, rankTier, activeWindow, { releaseDate })
+  const statsMapsByTier = {
+    all: buildStatsMap(heroStats, 'all', activeWindow),
+    mythic: buildStatsMap(heroStats, 'mythic', activeWindow),
+  }
   const tierContext = computeTierContext([...statsMap.values()])
-  const matchupIndex = buildMatchupIndex(heroMatchups)
+  const matchupIndex = buildMatchupIndex(heroMatchups, { rankTier })
   const byId = new Map(heroes.map((h) => [h.id, h]))
   const usedIds = new Set([...usedSlugs].map((s) => bySlug.get(s)?.id).filter((id) => id != null))
   const phase = detectDraftPhase(enemies.length)
@@ -745,8 +855,8 @@ export function getDraftRecommendations({
 
     const stat = statsMap.get(hero.id) || null
     const metaSignal = classifyMetaSignal(stat, tierContext)
-    const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex, { allStatsMap })
-    const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex, { allStatsMap })
+    const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex, { allStatsMap: statsMapsByTier })
+    const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex, { allStatsMap: statsMapsByTier })
     const balance = computeBalanceScore(hero, allies, tagMap, targetLane)
     const meta = computeMetaScore(stat)
     const comfort = computeComfortScore(hero, heroPool, targetLane)
@@ -759,7 +869,11 @@ export function getDraftRecommendations({
         .filter((m) => !usedIds.has(m.hero_id) && m.hero_id !== hero.id && Number(m.delta_score) > 0)
         .map((m) => ({
           heroId: m.hero_id,
-          eff: normalizeMatchupDelta(m.delta_score, m.source, getPickRateOpts(allStatsMap, m.hero_id, hero.id)),
+          eff: normalizeMatchupDelta(
+            m.delta_score,
+            m.source,
+            getPickRateOpts(statsMapsByTier, m.hero_id, hero.id, m.rank_tier)
+          ),
         }))
         .sort((a, b) => b.eff - a.eff)
         .slice(0, 3)
@@ -876,8 +990,11 @@ export function getSmartBanRecommendations({
   const protectedIds = new Map(protectedHeroes.map((h) => [h.id, h]))
 
   const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
-  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
-  const matchupIndex = buildMatchupIndex(heroMatchups)
+  const statsMapsByTier = {
+    all: buildStatsMap(heroStats, 'all', activeWindow),
+    mythic: buildStatsMap(heroStats, 'mythic', activeWindow),
+  }
+  const matchupIndex = buildMatchupIndex(heroMatchups, { rankTier })
 
   const results = []
   const roleFilterLower = targetRole && targetRole !== 'ALL' ? targetRole.toLowerCase() : null
@@ -915,7 +1032,11 @@ export function getSmartBanRecommendations({
     for (const m of outgoingCounters) {
       const target = protectedIds.get(m.target_hero_id)
       const rawDs = Number(m.delta_score) || 0
-      const effDs = normalizeMatchupDelta(rawDs, m.source, getPickRateOpts(allStatsMap, hero.id, m.target_hero_id))
+      const effDs = normalizeMatchupDelta(
+        rawDs,
+        m.source,
+        getPickRateOpts(statsMapsByTier, hero.id, m.target_hero_id, m.rank_tier)
+      )
       if (target && rawDs > 0) {
         const isPicked = (draft.allyPicks || []).includes(target.slug)
         if (!isPicked && !prioritizeHeroPool) continue
@@ -1322,9 +1443,14 @@ export function computeDraftPrediction({
 
   const tagMap = buildTagMap(heroTags)
   const activeWindow = activePatch?.active_window || null
-  const statMap = buildStatsMap(heroStats, rankTier, activeWindow)
-  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
-  const matchupIndex = buildMatchupIndex(heroMatchups)
+  const statMap = buildEffectiveStatsMap(heroStats, rankTier, activeWindow, {
+    releaseDate: activePatch?.release_date || null,
+  })
+  const statsMapsByTier = {
+    all: buildStatsMap(heroStats, 'all', activeWindow),
+    mythic: buildStatsMap(heroStats, 'mythic', activeWindow),
+  }
+  const matchupIndex = buildMatchupIndex(heroMatchups, { rankTier })
 
   const blueBreakdown = evaluateSideScore({
     team: allyTeam,
@@ -1333,7 +1459,7 @@ export function computeDraftPrediction({
     tagMap,
     matchupIndex,
     statMap,
-    allStatsMap,
+    allStatsMap: statsMapsByTier,
     activePatch,
   })
   const redBreakdown = evaluateSideScore({
@@ -1343,7 +1469,7 @@ export function computeDraftPrediction({
     tagMap,
     matchupIndex,
     statMap,
-    allStatsMap,
+    allStatsMap: statsMapsByTier,
     activePatch,
   })
 

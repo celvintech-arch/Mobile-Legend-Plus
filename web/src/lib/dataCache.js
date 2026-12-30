@@ -196,7 +196,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
       ),
       fetchAllRows(
         'hero_matchups',
-        'patch_id, hero_id, target_hero_id, relation_type, delta_score, source, reason',
+        'patch_id, hero_id, target_hero_id, relation_type, delta_score, source, rank_tier, reason',
         'id',
         { patch_id: activePatch.id }
       ),

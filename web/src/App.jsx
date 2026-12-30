@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
+import { buildEffectiveStatsMap } from './lib/scoring'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import {
   applyDraftOutcomePatch,
@@ -261,17 +262,13 @@ export default function App() {
     setToast(`Waktu habis — otomatis memilih untuk ${simStep.label}.`)
   }, [simConfig.enabled, simConfig.paused, simStep, simSecondsLeft, applySimChoice])
 
-  const statsByHeroId = useMemo(() => {
-    const map = new Map()
-    const stats = meta?.heroStats || []
-    const activeWindow = meta?.patch?.active_window
-    for (const s of stats) {
-      if (s.rank_tier !== rankTier) continue
-      if (activeWindow && s.time_window !== activeWindow && map.has(s.hero_id)) continue
-      map.set(s.hero_id, s)
-    }
-    return map
-  }, [meta, rankTier])
+  const statsByHeroId = useMemo(
+    () =>
+      buildEffectiveStatsMap(meta?.heroStats || [], rankTier, meta?.patch?.active_window || '7d', {
+        releaseDate: meta?.patch?.release_date || null,
+      }),
+    [meta, rankTier]
+  )
 
   const usedSlugs = useMemo(() => {
     const set = new Set()

@@ -155,16 +155,22 @@ CREATE TABLE IF NOT EXISTS public.hero_matchups (
   delta_score     NUMERIC(5,2) NOT NULL DEFAULT 0.00, -- selisih relative win rate / skor mekanik
   source          TEXT NOT NULL DEFAULT 'manual'
                   CHECK (source IN ('stats', 'manual', 'hybrid')),
+  rank_tier       TEXT NOT NULL DEFAULT 'all'
+                  CHECK (rank_tier IN ('all', 'epic', 'legend', 'mythic', 'honor', 'glory')),
   reason          TEXT,                               -- penjelasan singkat 1 baris di UI draft
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT chk_matchup_diff_hero CHECK (hero_id <> target_hero_id),
-  CONSTRAINT uq_hero_matchup_key UNIQUE (patch_id, hero_id, target_hero_id, relation_type, source)
+  CONSTRAINT uq_hero_matchup_key UNIQUE (patch_id, hero_id, target_hero_id, relation_type, source, rank_tier)
 );
 
 CREATE INDEX IF NOT EXISTS idx_matchups_hero
   ON public.hero_matchups (patch_id, hero_id, relation_type);
 CREATE INDEX IF NOT EXISTS idx_matchups_target
   ON public.hero_matchups (patch_id, target_hero_id, relation_type);
+CREATE INDEX IF NOT EXISTS idx_matchups_patch_rank_hero
+  ON public.hero_matchups (patch_id, rank_tier, hero_id, relation_type);
+CREATE INDEX IF NOT EXISTS idx_matchups_patch_rank_target
+  ON public.hero_matchups (patch_id, rank_tier, target_hero_id, relation_type);
 
 -- ----------------------------------------------------------------------------
 -- 6. TABEL: items

@@ -306,6 +306,64 @@ def main() -> int:
     assert by_slug_item["dominance-ice"]["reason_template"] == "Anti-heal"
     assert len(sync_data.LEGACY_ITEM_SLUGS) == 15
     print(f"PASS [H] LEGACY_ITEM_SLUGS guard OK ({len(sync_data.LEGACY_ITEM_SLUGS)} slug dipaksa is_active=False, baris & kurasi tetap utuh)")
+
+    # --- TEST I: hero_matchups menyimpan rank_tier='all' & 'mythic' berdampingan (on_conflict 6 kolom) ---
+    db_mu = {
+        "patches": [{"id": "2.2.38", "is_active": True, "last_synced_at": "2026-12-30T01:00:00+00:00"}],
+        "heroes": [
+            {"id": 1, "slug": "khufra", "name": "Khufra", "external_id": 78, "lanes": ["Roam"], "roles": ["Tank"], "damage_type": "physical", "power_spike": "mid", "aliases": [], "icon_url": None, "is_active": True},
+            {"id": 6, "slug": "fanny", "name": "Fanny", "external_id": 17, "lanes": ["Jungle"], "roles": ["Assassin"], "damage_type": "physical", "power_spike": "early", "aliases": [], "icon_url": None, "is_active": True},
+        ],
+        "hero_tags": [{"hero_id": 1}, {"hero_id": 6}],
+        "hero_stats": [],
+        "hero_matchups": [
+            {"patch_id": "2.2.38", "hero_id": 1, "target_hero_id": 6, "relation_type": "counter", "delta_score": 4.5, "source": "manual", "rank_tier": "all", "reason": "Manual universal"},
+        ],
+        "items": [],
+        "upserts": [],
+    }
+    payload_mu = sync_data.SyncPayload(
+        patch={"id": "2.2.38", "release_date": "2026-12-16", "active_window": "7d", "is_active": True, "data_status": "live", "notes": ""},
+        heroes=db_mu["heroes"],
+        hero_stats=[],
+        hero_matchups=[
+            {"patch_id": "2.2.38", "hero_external_id": 78, "target_external_id": 17, "hero_slug": "khufra", "target_slug": "fanny", "relation_type": "counter", "delta_score": 2.86, "source": "stats", "rank_tier": "all", "reason": "all"},
+            {"patch_id": "2.2.38", "hero_external_id": 78, "target_external_id": 17, "hero_slug": "khufra", "target_slug": "fanny", "relation_type": "counter", "delta_score": 3.81, "source": "stats", "rank_tier": "mythic", "reason": "mythic"},
+        ],
+        items=[],
+    )
+    sync_data.sync_to_supabase(FakeClient(db_mu), payload_mu, evening)
+    mu_batches = [rows for name, rows in db_mu["upserts"] if name == "hero_matchups"]
+    mu_rows = [r for b in mu_batches for r in b]
+    assert len(mu_rows) == 2, f"Harus menyimpan all & mythic berdampingan (dapat {len(mu_rows)})"
+    assert {(r["rank_tier"], r["delta_score"], r["source"]) for r in mu_rows} == {
+        ("all", 2.86, "stats"),
+        ("mythic", 3.81, "stats"),
+    }
+    assert db_mu["hero_matchups"][0]["source"] == "manual" and db_mu["hero_matchups"][0]["rank_tier"] == "all"
+    print("PASS [I] hero_matchups rank_tier='all' & 'mythic' berdampingan tanpa menimpa manual")
+
+    # --- TEST J: patch-age gate untuk 15d & drift.meta_shifts mengabaikan window 15d ---
+    assert sync_data._should_fetch_15d_stats({"release_date": "2026-12-25"}, evening) is False  # umur 5 hari
+    assert sync_data._should_fetch_15d_stats({"release_date": "2026-12-16"}, evening) is True   # umur 14 hari
+    drift_j = sync_data.build_patch_drift_report(
+        prev_patch={"id": "2.2.38"},
+        new_patch={"id": "2.2.38", "active_window": "7d", "data_status": "live"},
+        prev_heroes_rows=[{"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]}],
+        new_heroes=[{"id": 1, "slug": "khufra", "name": "Khufra", "roles": ["Tank"], "lanes": ["Roam"]}],
+        prev_stats_rows=[
+            {"hero_id": 1, "rank_tier": "mythic", "time_window": "7d", "win_rate": 55.0, "ban_rate": 10.0, "pick_rate": 1.0},
+            {"hero_id": 1, "rank_tier": "mythic", "time_window": "15d", "win_rate": 50.0, "ban_rate": 10.0, "pick_rate": 1.0},
+        ],
+        new_stats=[
+            {"hero_id": 1, "hero_slug": "khufra", "rank_tier": "mythic", "time_window": "7d", "win_rate": 55.2, "ban_rate": 10.1, "pick_rate": 1.0, "sample_confidence": 0.6},
+            # Lonjakan ekstrem di 15d tidak boleh memicu false alarm karena active_window='7d'
+            {"hero_id": 1, "hero_slug": "khufra", "rank_tier": "mythic", "time_window": "15d", "win_rate": 59.0, "ban_rate": 30.0, "pick_rate": 1.2, "sample_confidence": 0.6},
+        ],
+        hero_tags=[{"hero_id": 1}],
+    )
+    assert len(drift_j["meta_shifts"]) == 0, "Window stabilisasi 15d tidak boleh memicu meta_shifts"
+    print("PASS [J] Patch-age gate (5d=skip, 14d=fetch) & drift.meta_shifts mengabaikan window 15d OK")
     return 0
 
 

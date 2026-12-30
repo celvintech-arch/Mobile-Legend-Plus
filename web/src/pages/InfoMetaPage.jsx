@@ -55,9 +55,23 @@ export function InfoMetaPage({
   const heroes = useMemo(() => meta?.heroes || [], [meta])
   const patch = meta?.patch
   const heroesCount = heroes.length
-  const statsCount = meta?.heroStats?.length || 0
-  const counterCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'counter').length
-  const synergyCount = (meta?.heroMatchups || []).filter((m) => m.relation_type === 'synergy').length
+  const activeWindow = patch?.active_window || null
+  const allStats = meta?.heroStats || []
+  const statsCount = activeWindow
+    ? allStats.filter((s) => s.time_window === activeWindow).length
+    : allStats.length
+  const stats15dCount = allStats.filter((s) => s.time_window === '15d').length
+  const allMatchups = meta?.heroMatchups || []
+  const manualMatchupCount = allMatchups.filter((m) => m.source === 'manual').length
+  const counterCount = allMatchups.filter(
+    (m) => m.relation_type === 'counter' && (m.source === 'manual' || (m.rank_tier || 'all') === 'all')
+  ).length
+  const synergyCount = allMatchups.filter(
+    (m) => m.relation_type === 'synergy' && (m.source === 'manual' || (m.rank_tier || 'all') === 'all')
+  ).length
+  const mythicStatsMatchupCount = allMatchups.filter(
+    (m) => m.source === 'stats' && m.rank_tier === 'mythic'
+  ).length
   const itemsCount = meta?.items?.length || 0
   const curatedItemsCount = getCuratedItems(meta?.items || []).length
   const heroTagsCount = meta?.heroTags?.length || 0
@@ -125,9 +139,9 @@ export function InfoMetaPage({
             <div className="px-4 py-3">
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats &amp; Matchup</dt>
               <dd className="font-display mt-0.5 text-base font-bold leading-snug text-[#ECEEF2] tabular-nums">
-                {statsCount} Stats
+                {statsCount} Stats{stats15dCount > 0 ? <span className="text-[11px] font-normal text-[#A5ACB8]"> (+{stats15dCount} 15d)</span> : null}
                 <span className="block text-[11px] font-normal text-[#A5ACB8]">
-                  {counterCount + synergyCount} Matchup ({counterCount} Counter · {synergyCount} Sinergi)
+                  {counterCount + synergyCount} Matchup ({counterCount} Counter · {synergyCount} Sinergi · {manualMatchupCount} Manual{mythicStatsMatchupCount > 0 ? ` · +${mythicStatsMatchupCount} Mythic` : ''})
                 </span>
               </dd>
             </div>

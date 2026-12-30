@@ -1,8 +1,8 @@
-# Aplikasi ML Plus — Draft Helper MLBB (v1.7a)
+# Aplikasi ML Plus — Draft Helper MLBB (v1.7b)
 
 Aplikasi pendamping (*second-screen* Web/PWA) non-komersial dan *fan-made* untuk membantu keputusan cepat saat **draft pick rank** Mobile Legends: Bang Bang (20–30 detik per giliran), sekaligus evaluasi pasca-pertandingan dan perencanaan squad mabar.
 
-> **Versi saat ini:** `v1.7a` (Scoring Engine `v2.5`) • **Patch aktif:** `2.2.38`
+> **Versi saat ini:** `v1.7b` (Scoring Engine `v2.5+` Rank-Stratified) • **Patch aktif:** `2.2.38`
 >
 > **Prinsip Keamanan Akun:** 100% pasif dan input manual di perangkat terpisah (HP kedua/laptop). Aplikasi ini **tidak** membaca memori game, tidak memodifikasi klien game, dan tidak melakukan otomatisasi input.
 
@@ -11,19 +11,19 @@ Aplikasi pendamping (*second-screen* Web/PWA) non-komersial dan *fan-made* untuk
 ## Ringkasan Evolusi (`v1.1` → `v1.5`)
 - **v1.1 & v1.1.1 (UI/UX Clarity & Mobile `360–400px`):** tombol **`Undo`** (stack 30 langkah, termasuk membatalkan Reset), tombol **`Contoh 5v5`** / **`Auto-Isi`**, kalibrasi jujur **`Est. Keunggulan Draft`** + `timingVerdict` absolut di **`Kurva Durasi`**, alasan & penjelasan **`SKOR`** pada Pick & Smart Ban, 3 sub-tab **`Pool`** (`Hero Saya` | `Riwayat & Scan` | `Mabar / Squad`), **`Glosarium Singkat`** di `Info & Meta`, serta penyesuaian kepadatan & truncating di layar `360–400px`.
 - **v1.2–v1.3 (UX Breakthrough & Scoring Engine v2):** **`HeroCompareModal`** (`VS` 2 hero), **`tagLabels.js`** ramah pemain, peningkatan **`HeroDetailModal`** (kurva `timeline_wr`, navigasi matchup, aksi cepat `+Pool / Pick / Ban`), filter Lane & compare di **`TierListPage`**, editor multi-lane flex di **`HeroPoolPage`**, serta **`Scoring Engine v2`** (`tanh` soft-cap, penalti duplikasi lane, `Smart Ban v2`, `Langsung Pick`, `Bagikan Draft`, persistensi `localStorage`).
-- **v1.4–v1.7a & Batch 8–11 (Curated Data & Scoring Engine `v2.5`):** SQL Batch 8–11 menghasilkan **`402` matchup manual** (`275` counter, `127` synergy, **`0` konflik `manual vs manual` & `0` konflik `manual vs reverse stats`**, **`134/134` hero** ter-cover manual / `57/134` tersisa `0` manual keluar), **`58` items terkurasi aktif** (+ `15` item legacy nonaktif di DB & `sync/sync_data.py`), `anti_tank` untuk **`balmond`, `martis`, `thamuz`**, tag `dps` untuk **`moskov` & `melissa`**, **`normalizeMatchupDelta`** simetris + **Empirical Bayes shrinkage (`MATCHUP_PR_SHRINK_K = 0.30`, `pick_rate` tier `all`)**, anti *double-counting* `TAG_MATCHUP_MULTIPLIER` (`0.10`/`0.15`/`0.25`, `0.65`/`0.75` tanpa matchup), **Blind-Pick Exposure Penalty** (`first_pick`/`mid_pick`), dan catatan transparansi bias *snowball / end-duration* pada `timeline_wr`.
+- **v1.4–v1.7b & Batch 8–11 (Curated Data, Rank-Stratified & `7d+15d` Blending):** SQL Batch 8–11 menghasilkan **`402` matchup manual** (`275` counter, `127` synergy, **`0` konflik `manual vs manual` & `0` konflik `manual vs reverse stats`**, **`134/134` hero** ter-cover manual / `57/134` tersisa `0` manual keluar), **`58` items terkurasi aktif** (+ `15` item legacy nonaktif di DB & `sync/sync_data.py`), `anti_tank` untuk **`balmond`, `martis`, `thamuz`**, tag `dps` untuk **`moskov` & `melissa`**, **rank-stratified `hero_matchups` (`all` + `mythic`)** dengan **`UNIQUE` 6 kolom**, ***tier-matched* Empirical Bayes shrinkage (`k=0.30`)**, anti *double-counting* `TAG_MATCHUP_MULTIPLIER` (`0.10`/`0.15`/`0.25`, `0.65`/`0.75` tanpa matchup), **Blind-Pick Exposure Penalty**, serta ***patch-age aware* `7d + 15d` low-pick stabilization** (`pr < 0.35%`, umur patch `>= 12` hari) lengkap dengan chip **`Stabilisasi 15d`**.
 
 ---
 
-## Fitur Aktif (`v1.7a`)
+## Fitur Aktif (`v1.7b`)
 
-### 1. Draft 5v5, Scoring Engine v2.5, Smart Ban & Simulasi
-- **Scoring Engine v2.5 (`web/src/lib/scoring.js`):** bobot C-Y-B-M-P dinamis per fase draft, kurva *soft-cap* `tanh`, penalti duplikasi lane saat `targetLane='ALL'`, **Empirical Bayes shrinkage berbasis `pick_rate` tier `all` (`k=0.30`)** pada `source='stats'`/`'hybrid'` (tanpa shrinkage untuk `manual`), **anti *double-counting* `TAG_MATCHUP_MULTIPLIER`** (`scoring.js` → `laneDuels.js`), **Blind-Pick Exposure Penalty** di `first_pick` (`-6.0`) / `mid_pick` (`-3.5`) berdasarkan top-3 counter terbuka (mengecualikan hero ban/pick), **`Smart Ban v2`** (meredam *Trap Pick* ber-WR rendah), serta penyelarasan halus prediksi 5v5 terhadap `timeline_wr`.
+### 1. Draft 5v5, Scoring Engine Rank-Stratified, Smart Ban & Simulasi
+- **Scoring Engine v2.5+ (`web/src/lib/scoring.js`):** bobot C-Y-B-M-P dinamis per fase draft, kurva *soft-cap* `tanh`, penalti duplikasi lane saat `targetLane='ALL'`, **rank-stratified `buildMatchupIndex`** (`manual > hybrid > exact > mythic > all`), ***tier-matched* Empirical Bayes shrinkage (`k=0.30`)** pada `source='stats'`/`'hybrid'` (`mythic` memakai `pick_rate` `mythic`, `all` memakai `all`; tanpa shrinkage untuk `manual`), **anti *double-counting* `TAG_MATCHUP_MULTIPLIER`** (`scoring.js` → `laneDuels.js`), **Blind-Pick Exposure Penalty** di `first_pick` (`-6.0`) / `mid_pick` (`-3.5`) berdasarkan top-3 counter terbuka, ***low-pick stabilization* `7d + 15d`** (`buildEffectiveStatsMap` hanya me-blend `win_rate` saat `pr < 0.35%` dan umur patch `>= 12` hari, menjaga `ban_rate`/`pick_rate`/`timeline_wr` tetap `7d`), **`Smart Ban v2`**, serta penyelarasan halus prediksi 5v5 terhadap `timeline_wr`.
 - **Alur Cepat Mobile-First (`QuickDraftBar` + `DraftPage`):** tombol **`Undo`** (stack 30 langkah, termasuk batal Reset), mode **`Langsung Pick / Lewati Ban`**, **`Contoh 5v5`** instan (10 hero unik seimbang 5 lane) terpisah dari **`Latihan Bot`** (timer 30 detik mendukung `Epic 6 Ban`, `Legend 8 Ban`, `Ranked 10-Ban`, dan `MPL`), **auto-simpan draft aktif** di `localStorage` (`mlplus_active_draft_v1`), kartu sambutan singkat 1× untuk pengguna baru, menu aksi sekunder `⋯` rapi di HP, serta tombol **`Bagikan Draft`** (`buildDraftShareUrl` + kotak salin manual fallback bila clipboard dibatasi).
 - **Team Power Meter & Power Curve `timeline_wr` (`web/src/lib/powerCurve.js`):** header jujur **`Est. Keunggulan Draft`** lengkap dengan breakdown `Komposisi · Counter · Sinergi · Meta`, label `Magic % • Phys %`, grafik mini inline SVG 6 titik (`10–12m` s.d. `20+m`) untuk tier `all` & `mythic` (fallback otomatis `tier → mythic → all`), *timing verdict* berbasis selisih absolut `p.diff`, serta catatan transparansi bias *snowball / end-duration*.
 - **5 Kartu Duel Lane (`web/src/lib/laneDuels.js`):** tab `Duel` saat 5v5 penuh yang memetakan 5 lane unik (`EXP`, `Jungle`, `Mid`, `Gold`, `Roam`), status (`Unggul` / `Seimbang` / `Waspada`), chip **`timelineEdge`**, `activeWindow` eksplisit, normalisasi tunggal `normalizeMatchupDelta`, dan 1 kalimat taktik cepat.
 - **Gameplan Patch `2.2.38` (`web/src/lib/gameplan.js`):** panduan objektif/tempo kontekstual (EXP scaling, risiko early invade +20% damage jungle sendiri, Golden Turret Hybrid Defense, respawn 18 menit pertama), variasi target sustain (`Putus Heal` / `Pecah Shield`) dengan warna prioritas berbeda, serta micro-reference **Retribution dinamis** (`1000 + 200 × menit`).
-- **`HeroDetailModal` & `HeroPickerModal`:** badge `Hidden Gem`/`Trap Pick` + tren Ban/Pick, **`Setup Dasar`** (`Sepatu`, `Spell`, `Emblem`, `overrideNote`), ringkasan **`Puncak / Lemah`** + mini SVG `timeline_wr` per hero, label tag ramah pemain (`web/src/lib/tagLabels.js`), daftar `Kuat Melawan` / `Waspada Melawan` / `Sinergi Populer` yang bisa diketuk untuk loncat antar-hero, tombol aksi cepat (`+ Hero Pool` / `Pick Tim` / `Ban`), serta filter **Lane** di `HeroPickerModal`.
+- **`HeroDetailModal` & `HeroPickerModal`:** badge `Hidden Gem`/`Trap Pick`, chip **`Stabilisasi 15d`** (tooltip `WR 7d` vs `15d` saat `pr < 0.35%` & umur patch `>= 12` hari), tren Ban/Pick, **`Setup Dasar`** (`Sepatu`, `Spell`, `Emblem`, `overrideNote`), ringkasan **`Puncak / Lemah`** + mini SVG `timeline_wr` per hero, label tag ramah pemain (`web/src/lib/tagLabels.js`), daftar `Kuat Melawan` / `Waspada Melawan` / `Sinergi Populer` yang ter-dedup rank-aware & bisa diketuk untuk loncat antar-hero, tombol aksi cepat (`+ Hero Pool` / `Pick Tim` / `Ban`), serta filter **Lane** di `HeroPickerModal`.
 
 ### 2. Tier List, Sinyal Meta & Bandingkan 2 Hero
 - Halaman **Tier List** (`web/src/pages/TierListPage.jsx`) dengan 6 rank tier aktif (`all`, `epic`, `legend`, `mythic`, `honor`, `glory`), filter **Role**, **Lane**, dan **Sinyal Meta** (collapsible di balik tombol **`Filter`** pada mobile agar Hero #1 langsung terlihat).
@@ -72,7 +72,7 @@ Browser / PWA
 ```
 
 - **Frontend (`web/`):** 4 halaman utama (**Draft 5v5**, **Tier List**, **Hero Pool Pribadi**, **Info & Meta**), PWA (`manifest.webmanifest`, `web/public/sw.js`), serta pemisahan chunk ketat (`vendor-react`, `vendor-supabase`, `vendor-icons`, dan lazy chunk OCR terpisah).
-- **Database (`supabase/`):** 6 tabel (`patches`, `heroes`, `hero_tags`, `hero_stats`, `hero_matchups`, `items`), kolom `timeline_wr`, `timeline_lane`, `timeline_total_wr` di `hero_stats`, 23 kamus tag sinkron dengan `scoring.js` (dijaga test anti-drift), **`402` matchup manual** (`275` counter + `127` synergy, **`0` konflik `manual vs manual` & `0` konflik `manual vs reverse stats`**, **`134/134` hero** ter-cover manual / `57/134` tersisa `0` manual keluar), **`58` items terkurasi aktif**, **`15` item legacy nonaktif (`is_active = false`)**, **`0` Battle Spell aktif tanpa tag**, serta RLS *read-only* publik.
+- **Database (`supabase/`):** 6 tabel (`patches`, `heroes`, `hero_tags`, `hero_stats`, `hero_matchups`, `items`), kolom `timeline_wr`, `timeline_lane`, `timeline_total_wr` di `hero_stats`, kolom `rank_tier` + **`UNIQUE` 6 kolom** di `hero_matchups` (`all` + `mythic` untuk `stats`, `all` universal untuk `manual`), 23 kamus tag sinkron dengan `scoring.js` (dijaga test anti-drift), **`402` matchup manual** (`275` counter + `127` synergy, **`0` konflik `manual vs manual` & `0` konflik `manual vs reverse stats`**, **`134/134` hero** ter-cover manual / `57/134` tersisa `0` manual keluar), **`58` items terkurasi aktif**, **`15` item legacy nonaktif (`is_active = false`)**, **`0` Battle Spell aktif tanpa tag**, serta RLS *read-only* publik.
 - **Sync & Guard (`sync/`):** `sync/sync_data.py` menormalisasi `'EXP Lane'`, melindungi data `last_known_good` saat skip/timeout/429, menghindari *cooldown deadlock* pada run 2×/hari (refresh `timeline_wr` di run pagi UTC, skip key terisi di run sore UTC kecuali `--force-timeline`), dan menghasilkan laporan **Patch Drift Detector & Health Audit** ke `$GITHUB_STEP_SUMMARY`.
 
 ---
@@ -109,7 +109,7 @@ Prasyarat: **Node.js LTS** (20+/22) dan **Python 3.10+** (CI memakai Python 3.12
    npm run dev
    ```
    *(Catatan Windows PowerShell: bila `npm.ps1` diblokir ExecutionPolicy, gunakan `npm.cmd`.)*
-4. Jalankan seluruh unit test frontend (**54 skenario + Bonus Smart Ban**, termasuk Scoring Engine v2.5: Empirical Bayes shrinkage `k=0.30`, anti *double-counting* `TAG_MATCHUP_MULTIPLIER`, *Blind-Pick Exposure Penalty*, `normalizeMatchupDelta` simetris, `LEGACY_ITEM_SLUGS`, `summarizeHeroCurve`, `getHeroBaseBuildAdvice`, penalti duplikasi lane, Smart Ban v2, Power Curve guard absolut, Lane Duels `activeWindow` & `timelineEdge`, Personal Analytics, Squad Planner, Bane/Edith/boots, anti-drift 23 tag `schema.sql` & `tagLabels.js`, `ocrParser`, `draftHistory`, `skipBans`, `pickSampleDraft5v5`, serta sanity check Batch 9–11 SQL & paritas 15 `LEGACY_ITEM_SLUGS`):
+4. Jalankan seluruh unit test frontend (**58 skenario + Bonus Smart Ban**, termasuk rank-stratified `buildMatchupIndex`, *tier-matched* EB shrinkage `k=0.30`, *low-pick stabilization* `7d+15d`, window isolation, anti *double-counting* `TAG_MATCHUP_MULTIPLIER`, *Blind-Pick Exposure Penalty*, `normalizeMatchupDelta` simetris, `LEGACY_ITEM_SLUGS`, `summarizeHeroCurve`, `getHeroBaseBuildAdvice`, penalti duplikasi lane, Smart Ban v2, Power Curve guard absolut, Lane Duels `activeWindow` & `timelineEdge`, Personal Analytics, Squad Planner, Bane/Edith/boots, anti-drift 23 tag `schema.sql` & `tagLabels.js`, `ocrParser`, `draftHistory`, `skipBans`, `pickSampleDraft5v5`, serta sanity check Batch 9–11 SQL):
    ```powershell
    npm run test:scoring
    ```
@@ -118,7 +118,7 @@ Prasyarat: **Node.js LTS** (20+/22) dan **Python 3.10+** (CI memakai Python 3.12
    npm run build
    ```
 
-### Worker Sync & Safety Tests (`sync/`)
+### Worker Sync & Safety Tests (`sync/` — `PASS [A]–[J]`)
 ```powershell
 pip install -r sync/requirements.txt
 python sync/test_sync_safety.py

@@ -115,15 +115,36 @@ function buildTagMap(heroTags = []) {
   return map
 }
 
-function buildMatchupLookup(matchups = []) {
+function duelTierRank(rowTier, targetTier) {
+  const mt = String(rowTier || 'all').toLowerCase()
+  const tt = String(targetTier || 'all').toLowerCase()
+  if (mt === tt) return 0.3
+  if (mt === 'mythic') return 0.2
+  if (mt === 'all') return 0.1
+  return 0
+}
+
+function buildMatchupLookup(matchups = [], rankTier = 'all') {
   const map = new Map()
   for (const m of matchups) {
     if (m.relation_type !== 'counter' || m.hero_id == null || m.target_hero_id == null) continue
+    const mTier = String(m.rank_tier || 'all').toLowerCase()
     const key = `${m.hero_id}:${m.target_hero_id}`
     const existing = map.get(key)
-    const prio = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
-    const oldPrio = existing ? (existing.source === 'manual' ? 3 : existing.source === 'hybrid' ? 2 : 1) : 0
-    if (!existing || prio > oldPrio) map.set(key, m)
+    const prio =
+      m.source === 'manual'
+        ? 4
+        : m.source === 'hybrid'
+          ? 3 + duelTierRank(mTier, rankTier)
+          : 1 + duelTierRank(mTier, rankTier)
+    const oldPrio = existing
+      ? existing.source === 'manual'
+        ? 4
+        : existing.source === 'hybrid'
+          ? 3 + duelTierRank(existing.rank_tier, rankTier)
+          : 1 + duelTierRank(existing.rank_tier, rankTier)
+      : 0
+    if (!existing || prio > oldPrio) map.set(key, { ...m, rank_tier: mTier })
   }
   return map
 }
@@ -143,9 +164,12 @@ function buildStrictTierStatLookup(heroStats = [], rankTier = 'all', activeWindo
   return map
 }
 
-function getPickRateOpts(allStatMap, heroId, targetId) {
-  const hPr = allStatMap.get(heroId)?.pick_rate
-  const tPr = allStatMap.get(targetId)?.pick_rate
+function getPickRateOpts(statsMapsByTier, heroId, targetId, sourceRankTier = 'all') {
+  const tierKey = sourceRankTier === 'mythic' && statsMapsByTier.mythic?.size > 0 ? 'mythic' : 'all'
+  const chosenMap = statsMapsByTier[tierKey] || statsMapsByTier.all
+  if (!chosenMap) return null
+  const hPr = chosenMap.get(heroId)?.pick_rate
+  const tPr = chosenMap.get(targetId)?.pick_rate
   if (hPr == null || tPr == null) return null
   return { heroPickRate: Number(hPr), targetPickRate: Number(tPr) }
 }
@@ -243,9 +267,12 @@ export function buildLaneDuels({
   const allyByLane = assignOptimalLanes(allyPickSlugs, bySlug)
   const enemyByLane = assignOptimalLanes(enemyPickSlugs, bySlug)
   const tagMap = buildTagMap(heroTags)
-  const matchupMap = buildMatchupLookup(matchups)
+  const matchupMap = buildMatchupLookup(matchups, rankTier)
   const statMap = buildStatLookup(heroStats, rankTier, activeWindow)
-  const allStatMap = buildStrictTierStatLookup(heroStats, 'all', activeWindow)
+  const statsMapsByTier = {
+    all: buildStrictTierStatLookup(heroStats, 'all', activeWindow),
+    mythic: buildStrictTierStatLookup(heroStats, 'mythic', activeWindow),
+  }
 
   return DUEL_LANES.map(({ id: lane, shortLabel }) => {
     const ally = allyByLane.get(lane) || null
@@ -275,12 +302,12 @@ export function buildLaneDuels({
     let directSource = null
     if (direct && Number(direct.delta_score) > 0) {
       directSource = direct.source || 'stats'
-      delta += normalizeMatchupDelta(direct.delta_score, direct.source, getPickRateOpts(allStatMap, ally.id, enemy.id))
+      delta += normalizeMatchupDelta(direct.delta_score, direct.source, getPickRateOpts(statsMapsByTier, ally.id, enemy.id, direct.rank_tier))
       sources.push(direct.source === 'manual' ? 'Counter mekanik' : 'Data counter')
     }
     if (reverse && Number(reverse.delta_score) > 0) {
       if (!directSource || reverse.source === 'manual') directSource = reverse.source || 'stats'
-      delta -= normalizeMatchupDelta(reverse.delta_score, reverse.source, getPickRateOpts(allStatMap, enemy.id, ally.id))
+      delta -= normalizeMatchupDelta(reverse.delta_score, reverse.source, getPickRateOpts(statsMapsByTier, enemy.id, ally.id, reverse.rank_tier))
       sources.push(reverse.source === 'manual' ? 'Ter-counter mekanik' : 'Kalah statistik')
     }
 

@@ -137,6 +137,7 @@ export function RecommendationPanel({
         heroPool,
         rankTier,
         activeWindow: activePatch?.active_window || null,
+        releaseDate: activePatch?.release_date || null,
         dataStatus: activePatch?.data_status || 'live',
         targetLane,
         targetRole,
