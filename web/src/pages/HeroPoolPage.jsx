@@ -4,6 +4,7 @@ import { STANDARD_ROLES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
 import { HeroPortraitTile } from '../components/HeroPortraitTile'
 import { PersonalStatsPanel } from '../components/PersonalStatsPanel'
+import { SquadPanel } from '../components/SquadPanel'
 import { ROLE_META } from '../components/RoleMeta'
 
 export function HeroPoolPage({
@@ -13,6 +14,13 @@ export function HeroPoolPage({
   onToggleHero,
   onReplacePool,
   onClearPool,
+  heroStats = [],
+  heroTags = [],
+  heroMatchups = [],
+  rankTier = 'all',
+  onLoadSquadToDraft,
+  pendingSquadInvite = null,
+  onConsumeSquadInvite = null,
   draftHistory = [],
   onUpdateOutcome,
   onReplaceHistory,
@@ -239,6 +247,18 @@ export function HeroPoolPage({
           ))}
         </div>
       )}
+
+      <SquadPanel
+        heroes={heroes}
+        heroPool={heroPool}
+        heroStats={heroStats}
+        heroTags={heroTags}
+        heroMatchups={heroMatchups}
+        rankTier={rankTier}
+        onLoadSquadToDraft={onLoadSquadToDraft}
+        pendingSquadInvite={pendingSquadInvite}
+        onConsumeSquadInvite={onConsumeSquadInvite}
+      />
 
       <PersonalStatsPanel
         heroes={heroes}

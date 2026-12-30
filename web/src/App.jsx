@@ -9,6 +9,7 @@ import {
   saveDraftHistory,
 } from './lib/draftHistory'
 import { parseDraftFromSearch } from './lib/draftShare'
+import { decodeSquadInvite } from './lib/squadPlanner'
 import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
@@ -52,6 +53,7 @@ export default function App() {
   const [toastText, setToastText] = useState('')
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
+  const [pendingSquadInvite, setPendingSquadInvite] = useState(null)
   const [simConfig, setSimConfig] = useState({
     enabled: false,
     formatId: 'ranked',
@@ -108,12 +110,32 @@ export default function App() {
     return map
   }, [heroes])
 
-  // Muat draft dari tautan URL (?ap=...&ep=...&ab=...&eb=...&rt=...) satu kali saat data hero siap
+  // Muat draft dari tautan URL (?ap=...&ep=...&ab=...&eb=...&rt=...) atau undangan squad (?sq=...)
   useEffect(() => {
     if (hydratedFromUrlRef.current || heroesBySlug.size === 0) return
     hydratedFromUrlRef.current = true
     if (typeof window === 'undefined' || !window.location.search) return
-    const parsed = parseDraftFromSearch(window.location.search, heroesBySlug)
+
+    const params = new URLSearchParams(window.location.search)
+    const sqParam = params.get('sq')
+    if (sqParam) {
+      const validSlugs = new Set(heroesBySlug.keys())
+      const decodedFriend = decodeSquadInvite(sqParam, validSlugs)
+      if (decodedFriend) {
+        setPendingSquadInvite({ member: decodedFriend, rawCode: sqParam, nonce: Date.now() })
+        setActiveTab('pool')
+        setToast(`Undangan squad dari ${decodedFriend.name} dibuka.`)
+      } else {
+        setToast('Tautan undangan squad tidak valid.')
+      }
+      params.delete('sq')
+      const nextQuery = params.toString()
+      const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash || ''}`
+      window.history.replaceState({}, '', cleanUrl)
+      if (!params.toString()) return
+    }
+
+    const parsed = parseDraftFromSearch(`?${params.toString()}`, heroesBySlug)
     if (!parsed) return
     setDraft(parsed.draft)
     if (parsed.rankTier) setRankTier(parsed.rankTier)
@@ -392,6 +414,39 @@ export default function App() {
     setDraftHistory((prev) => prev.filter((e) => e.id !== id))
   }
 
+  function handleLoadSquadToDraft(allySlugs = []) {
+    const padded = [null, null, null, null, null]
+    const squadSet = new Set()
+    let idx = 0
+    for (const s of allySlugs) {
+      if (!s || squadSet.has(s) || !heroesBySlug.has(s) || idx >= 5) continue
+      padded[idx] = s
+      squadSet.add(s)
+      idx += 1
+    }
+    let clearedConflicts = 0
+    const stripConflicts = (arr = []) =>
+      arr.map((slug) => {
+        if (slug && squadSet.has(slug)) {
+          clearedConflicts += 1
+          return null
+        }
+        return slug
+      })
+    setDraft({
+      allyPicks: padded,
+      enemyPicks: stripConflicts(draft.enemyPicks),
+      allyBans: stripConflicts(draft.allyBans),
+      enemyBans: stripConflicts(draft.enemyBans),
+    })
+    setActiveTab('draft')
+    setToast(
+      clearedConflicts > 0
+        ? `Kombo Squad dimuat (${clearedConflicts} slot konflik dibersihkan).`
+        : 'Kombo Squad dimuat ke Draft 5v5!'
+    )
+  }
+
   return (
     <div className="min-h-dvh bg-[#0E1013] text-[#ECEEF2]">
       {/* Esports Broadcast Top Navigation Bar */}
@@ -580,6 +635,13 @@ export default function App() {
                 onToggleHero={handleTogglePoolHero}
                 onReplacePool={setHeroPool}
                 onClearPool={() => setHeroPool(createEmptyPool())}
+                heroStats={meta?.heroStats || []}
+                heroTags={meta?.heroTags || []}
+                heroMatchups={meta?.heroMatchups || []}
+                rankTier={rankTier}
+                onLoadSquadToDraft={handleLoadSquadToDraft}
+                pendingSquadInvite={pendingSquadInvite}
+                onConsumeSquadInvite={() => setPendingSquadInvite(null)}
                 draftHistory={draftHistory}
                 onUpdateOutcome={handleUpdateOutcome}
                 onReplaceHistory={setDraftHistory}

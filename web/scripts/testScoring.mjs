@@ -20,6 +20,14 @@ import {
 } from '../src/lib/draftSimulator.js'
 import { computeHistoryStats, exportDraftHistoryJson, importDraftHistoryJson, normalizeHistoryEntry } from '../src/lib/draftHistory.js'
 import { computePersonalAnalytics } from '../src/lib/draftAnalytics.js'
+import {
+  buildSquadInviteUrl,
+  decodeSquadInvite,
+  decodeSquadRoom,
+  encodeSquadInvite,
+  encodeSquadRoom,
+  optimizeSquadAssignments,
+} from '../src/lib/squadPlanner.js'
 import { computeGameplan, getRetributionDamage, RETRIBUTION_REFERENCE } from '../src/lib/gameplan.js'
 import { computeTeamPowerCurve } from '../src/lib/powerCurve.js'
 import { assignOptimalLanes, buildLaneDuels } from '../src/lib/laneDuels.js'
@@ -874,4 +882,75 @@ assert.ok(pa.poolSuggestions.addToPool.some((h) => h.slug === 'lunox'), 'Lunox 3
 assert.ok(pa.poolSuggestions.reviewFromPool.some((h) => h.slug === 'brody'), 'Brody 0W-3L di dalam pool harus disarankan ditinjau')
 console.log(`PASS [27] computePersonalAnalytics OK (tiltAlert=true | akurasi=${pa.predictionAccuracyPct}% | nemesis=${pa.nemesisList[0].slug} | add=${pa.poolSuggestions.addToPool[0].slug}, rev=${pa.poolSuggestions.reviewFromPool[0].slug})`)
 
-console.log('\nSEMUA 27 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 28: encodeSquadInvite/decodeSquadInvite & encodeSquadRoom round-trip + guard kode rusak
+const sampleMember = {
+  id: 'm1',
+  name: 'Raka',
+  pool: {
+    'EXP Lane': ['yu-zhong', 'minsitthar'],
+    Jungle: ['ling', 'fanny'],
+    'Mid Lane': [],
+    'Gold Lane': [],
+    Roam: ['khufra'],
+  },
+  preferredLanes: ['Jungle', 'EXP Lane'],
+}
+const inviteCode = encodeSquadInvite(sampleMember)
+const inviteUrl = buildSquadInviteUrl(sampleMember, 'https://mlplus.example/')
+const decodedFromCode = decodeSquadInvite(inviteCode, validSlugs)
+const decodedFromUrl = decodeSquadInvite(inviteUrl, validSlugs)
+assert.ok(decodedFromCode && decodedFromUrl)
+assert.equal(decodedFromCode.name, 'Raka')
+assert.deepEqual(decodedFromCode.pool.Jungle, ['ling', 'fanny'])
+assert.deepEqual(decodedFromCode.preferredLanes, ['Jungle', 'EXP Lane'])
+assert.equal(decodedFromUrl.name, 'Raka')
+assert.equal(decodeSquadInvite('bukan-kode-valid', validSlugs), null)
+assert.equal(decodeSquadInvite('mlp1.!!!rusak!!!', validSlugs), null)
+assert.equal(decodeSquadInvite(inviteCode.slice(0, 12), validSlugs), null, 'Kode terpotong wajib ditolak')
+
+const roomCode = encodeSquadRoom([sampleMember, { name: 'Dina', pool: { Roam: ['angela'] }, preferredLanes: ['Roam'] }])
+const decodedRoom = decodeSquadRoom(roomCode, validSlugs)
+assert.equal(decodedRoom?.length, 2)
+assert.equal(decodedRoom[1].name, 'Dina')
+console.log(`PASS [28] Squad invite & room encode/decode round-trip + corrupt guard OK (${inviteCode.length} chars)`)
+
+// Skenario 29: optimizeSquadAssignments (5 pemain unik + sinergi, & 3 pemain -> 2 lane terbuka)
+const fiveSquad = [
+  { id: 'p1', name: 'Aji', pool: { 'EXP Lane': ['yu-zhong', 'minsitthar'] }, preferredLanes: ['EXP Lane'] },
+  { id: 'p2', name: 'Bima', pool: { Jungle: ['ling', 'fanny'] }, preferredLanes: ['Jungle'] },
+  { id: 'p3', name: 'Citra', pool: { 'Mid Lane': ['xavier', 'lunox'] }, preferredLanes: ['Mid Lane'] },
+  { id: 'p4', name: 'Dina', pool: { 'Gold Lane': ['karrie', 'brody'] }, preferredLanes: ['Gold Lane'] },
+  { id: 'p5', name: 'Eko', pool: { Roam: ['tigreal', 'angela', 'khufra'] }, preferredLanes: ['Roam'] },
+]
+const strongSynergies = [
+  { hero_id: 2, target_hero_id: 10, relation_type: 'synergy', delta_score: 6.0, source: 'manual' }, // tigreal + xavier
+  { hero_id: 4, target_hero_id: 5, relation_type: 'synergy', delta_score: 3.5, source: 'manual' },  // angela + ling
+]
+const plan5 = optimizeSquadAssignments(fiveSquad, {
+  heroesBySlug,
+  heroStats: HERO_STATS,
+  heroTags: HERO_TAGS,
+  matchups: strongSynergies,
+  rankTier: 'all',
+})
+assert.equal(plan5.openLanes.length, 0, '5 pemain harus mengisi seluruh 5 lane')
+assert.equal(new Set(plan5.assignments.map((a) => a.member?.id)).size, 5, 'Tiap pemain harus mendapat lane unik')
+assert.equal(new Set(plan5.assignments.map((a) => a.hero?.slug)).size, 5, 'Tidak boleh ada hero duplikat')
+assert.ok(plan5.summary.synergyPairs >= 1, 'Optimizer harus menemukan pasangan sinergi')
+const midPick = plan5.assignments.find((a) => a.lane === 'Mid Lane')?.hero?.slug
+const roamPick = plan5.assignments.find((a) => a.lane === 'Roam')?.hero?.slug
+assert.ok(midPick === 'xavier' && roamPick === 'tigreal', `Sinergi Tigreal+Xavier harus terpilih (got ${roamPick}+${midPick})`)
+
+const threeSquad = fiveSquad.slice(0, 3)
+const plan3 = optimizeSquadAssignments(threeSquad, {
+  heroesBySlug,
+  heroStats: HERO_STATS,
+  heroTags: HERO_TAGS,
+  matchups: strongSynergies,
+  rankTier: 'all',
+})
+assert.equal(plan3.openLanes.length, 2, '3 pemain harus melaporkan 2 lane terbuka')
+assert.equal(plan3.summary.coveredLanes, 3)
+console.log(`PASS [29] optimizeSquadAssignments OK (5p: ${roamPick}+${midPick}, syn=${plan5.summary.synergyPairs} | 3p: open=${plan3.openLanes.map((l) => l.shortLabel).join(',')})`)
+
+console.log('\nSEMUA 29 SKENARIO (+ BONUS SMART BAN) LULUS!')
