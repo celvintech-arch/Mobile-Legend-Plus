@@ -3,9 +3,21 @@ import { Download, Search, Trash2, Upload, X } from 'lucide-react'
 import { STANDARD_ROLES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
 import { HeroPortraitTile } from '../components/HeroPortraitTile'
+import { PersonalStatsPanel } from '../components/PersonalStatsPanel'
 import { ROLE_META } from '../components/RoleMeta'
 
-export function HeroPoolPage({ heroes, heroPool, heroPoolSlugs, onToggleHero, onReplacePool, onClearPool }) {
+export function HeroPoolPage({
+  heroes,
+  heroPool,
+  heroPoolSlugs,
+  onToggleHero,
+  onReplacePool,
+  onClearPool,
+  draftHistory = [],
+  onUpdateOutcome,
+  onReplaceHistory,
+  onDeleteHistoryEntry,
+}) {
   const [activeRole, setActiveRole] = useState(STANDARD_ROLES[0])
   const [query, setQuery] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
@@ -227,6 +239,16 @@ export function HeroPoolPage({ heroes, heroPool, heroPoolSlugs, onToggleHero, on
           ))}
         </div>
       )}
+
+      <PersonalStatsPanel
+        heroes={heroes}
+        heroPool={heroPool}
+        draftHistory={draftHistory}
+        onUpdateOutcome={onUpdateOutcome}
+        onReplaceHistory={onReplaceHistory}
+        onDeleteHistoryEntry={onDeleteHistoryEntry}
+        onQuickAddPoolHero={(hero) => hero && onToggleHero(hero, hero.roles?.[0])}
+      />
     </div>
   )
 }

@@ -6,10 +6,12 @@ on:
       - main
     paths:
       - 'web/**'
+      - 'sync/**'
       - '.github/workflows/web-ci.yml'
   pull_request:
     paths:
       - 'web/**'
+      - 'sync/**'
       - '.github/workflows/web-ci.yml'
 
 permissions:
@@ -41,3 +43,22 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+  sync-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install minimal dependency
+        run: pip install requests
+
+      - name: Run sync safety tests
+        run: python sync/test_sync_safety.py

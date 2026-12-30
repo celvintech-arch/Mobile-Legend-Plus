@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
+import {
+  applyDraftOutcomePatch,
+  createDraftHistoryEntry,
+  loadDraftHistory,
+  saveDraftHistory,
+} from './lib/draftHistory'
 import { parseDraftFromSearch } from './lib/draftShare'
 import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
 import { HeroDetailModal } from './components/HeroDetailModal'
@@ -45,6 +51,7 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [toastText, setToastText] = useState('')
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
+  const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [simConfig, setSimConfig] = useState({
     enabled: false,
     formatId: 'ranked',
@@ -75,6 +82,10 @@ export default function App() {
   useEffect(() => {
     saveHeroPool(heroPool)
   }, [heroPool])
+
+  useEffect(() => {
+    saveDraftHistory(draftHistory)
+  }, [draftHistory])
 
   useEffect(() => {
     if (!toast) return
@@ -351,6 +362,36 @@ export default function App() {
     })
   }
 
+  function handleSaveDraft(predictedWinPct = null) {
+    const entry = createDraftHistoryEntry({
+      draft,
+      rankTier,
+      patchId: meta?.patch?.id || '-',
+      predictedWinPct,
+    })
+    const keyOf = (a, e, rt) => `${rt}|${(a || []).join(',')}|${(e || []).join(',')}`
+    const nextKey = keyOf(entry.allyPicks, entry.enemyPicks, entry.rankTier)
+    const latest = draftHistory[0]
+    if (
+      latest &&
+      latest.outcome === null &&
+      keyOf(latest.allyPicks, latest.enemyPicks, latest.rankTier) === nextKey
+    ) {
+      setToast('Draft ini sudah tersimpan — catat W/L di tab Pool.')
+      return
+    }
+    setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
+    setToast('Draft disimpan — catat W/L di tab Pool.')
+  }
+
+  function handleUpdateOutcome(id, patch) {
+    setDraftHistory((prev) => applyDraftOutcomePatch(prev, id, patch))
+  }
+
+  function handleDeleteHistoryEntry(id) {
+    setDraftHistory((prev) => prev.filter((e) => e.id !== id))
+  }
+
   return (
     <div className="min-h-dvh bg-[#0E1013] text-[#ECEEF2]">
       {/* Esports Broadcast Top Navigation Bar */}
@@ -505,6 +546,7 @@ export default function App() {
                 onQuickClearSlot={handleQuickClearSlot}
                 usedSlugs={usedSlugs}
                 onResetDraft={() => setDraft(createEmptyDraft())}
+                onSaveDraft={handleSaveDraft}
                 activePatch={meta?.patch}
                 simConfig={simConfig}
                 simStep={simStep}
@@ -538,6 +580,10 @@ export default function App() {
                 onToggleHero={handleTogglePoolHero}
                 onReplacePool={setHeroPool}
                 onClearPool={() => setHeroPool(createEmptyPool())}
+                draftHistory={draftHistory}
+                onUpdateOutcome={handleUpdateOutcome}
+                onReplaceHistory={setDraftHistory}
+                onDeleteHistoryEntry={handleDeleteHistoryEntry}
               />
             )}
 

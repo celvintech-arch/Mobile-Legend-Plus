@@ -18,7 +18,8 @@ import {
   getNextDraftTurn,
   getNextSimStep,
 } from '../src/lib/draftSimulator.js'
-import { computeHistoryStats } from '../src/lib/draftHistory.js'
+import { computeHistoryStats, exportDraftHistoryJson, importDraftHistoryJson, normalizeHistoryEntry } from '../src/lib/draftHistory.js'
+import { computePersonalAnalytics } from '../src/lib/draftAnalytics.js'
 import { computeGameplan, getRetributionDamage, RETRIBUTION_REFERENCE } from '../src/lib/gameplan.js'
 import { computeTeamPowerCurve } from '../src/lib/powerCurve.js'
 import { assignOptimalLanes, buildLaneDuels } from '../src/lib/laneDuels.js'
@@ -774,4 +775,103 @@ const duelsRev = buildLaneDuels({
 assert.equal(duelsRev.find((d) => d.lane === 'Jungle')?.status, 'warning', 'Fanny vs Khufra harus Waspada')
 console.log(`PASS [25] buildLaneDuels OK (JG: ${jgDuel.ally.name} vs ${jgDuel.enemy.name} -> ${jgDuel.statusLabel} ${jgDuel.delta} | rev: Waspada)`)
 
-console.log('\nSEMUA 25 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 26: Backward-compat draftHistory + export/import JSON + guard JSON rusak
+const legacyEntry = {
+  id: 'legacy-1',
+  createdAt: '2026-12-20T10:00:00.000Z',
+  patchId: '2.2.38',
+  rankTier: 'mythic',
+  result: 'win',
+  allyPicks: ['khufra', 'xavier'],
+  enemyPicks: ['fanny', 'estes'],
+}
+const normalizedLegacy = normalizeHistoryEntry(legacyEntry)
+assert.equal(normalizedLegacy.outcome, 'win', 'Entry lama result=win wajib terbaca sebagai outcome=win')
+assert.equal(normalizedLegacy.playedHeroSlug, null)
+assert.equal(normalizedLegacy.playedLane, null)
+assert.equal(normalizedLegacy.nemesisHeroSlug, null)
+assert.equal(normalizedLegacy.predictedWinPct, null)
+
+const exported = exportDraftHistoryJson([normalizedLegacy])
+const corruptImport = importDraftHistoryJson('{bukan json', [normalizedLegacy])
+assert.equal(corruptImport.ok, false)
+assert.equal(corruptImport.entries.length, 1, 'JSON rusak tidak boleh menghapus riwayat lama')
+const validImport = importDraftHistoryJson(exported, [normalizedLegacy])
+assert.equal(validImport.ok, true)
+assert.equal(validImport.entries.length, 1, 'Import id duplikat harus ter-deduplikasi')
+const mergedImport = importDraftHistoryJson(
+  JSON.stringify([
+    {
+      id: 'new-2',
+      createdAt: '2026-12-21T10:00:00.000Z',
+      patchId: '2.2.38',
+      rankTier: 'legend',
+      outcome: 'loss',
+      playedLane: 'exp lane',
+      predictedWinPct: 120,
+      allyPicks: ['yu-zhong'],
+      enemyPicks: ['fanny'],
+    },
+  ]),
+  [normalizedLegacy]
+)
+assert.equal(mergedImport.entries.length, 2)
+assert.equal(mergedImport.entries[0].playedLane, 'EXP Lane', 'Lane wajib dinormalisasi ke kanonik EXP Lane')
+assert.equal(mergedImport.entries[0].predictedWinPct, 100, 'predictedWinPct wajib di-clamp 0..100')
+console.log(`PASS [26] draftHistory backward-compat & safe JSON export/import OK`)
+
+// Skenario 27: computePersonalAnalytics (kalibrasi <5 vs >=5, Nemesis min 2, tiltAlert=3L, saran Pool)
+const mkMatch = (id, ts, outcome, opts = {}) => ({
+  id,
+  createdAt: ts,
+  outcomeUpdatedAt: ts,
+  patchId: '2.2.38',
+  rankTier: 'mythic',
+  outcome,
+  playedHeroSlug: opts.played || null,
+  playedLane: opts.lane || null,
+  nemesisHeroSlug: opts.nemesis || null,
+  predictedWinPct: opts.pred ?? null,
+  allyPicks: opts.ally || [],
+  enemyPicks: opts.enemy || [],
+})
+// Guard < 5 prediksi non-netral
+const smallPred = computePersonalAnalytics(
+  [
+    mkMatch('a1', '2026-12-25T10:00:00Z', 'win', { pred: 65 }),
+    mkMatch('a2', '2026-12-25T11:00:00Z', 'loss', { pred: 40 }),
+    mkMatch('a3', '2026-12-25T12:00:00Z', 'win', { pred: 50 }), // netral
+  ],
+  { heroPool: {}, heroesBySlug }
+)
+assert.equal(smallPred.evaluatedPredictions, 2)
+assert.equal(smallPred.predictionAccuracyReady, false)
+assert.equal(smallPred.predictionAccuracyPct, null, 'Akurasi prediksi tidak boleh aktif sebelum >= 5 sampel')
+
+// Sampel lengkap: 3 kalah beruntun (tiltAlert), 5+ prediksi non-netral, Nemesis >=2, saran Pool
+const fullEntries = [
+  mkMatch('m1', '2026-12-25T10:00:00Z', 'win', { played: 'lunox', lane: 'Mid Lane', pred: 62, enemy: ['tigreal'] }),
+  mkMatch('m2', '2026-12-25T11:00:00Z', 'win', { played: 'lunox', lane: 'Mid Lane', pred: 58, enemy: ['brody'] }),
+  mkMatch('m3', '2026-12-25T12:00:00Z', 'win', { played: 'lunox', lane: 'Mid Lane', pred: 60, enemy: ['estes'] }),
+  mkMatch('m4', '2026-12-25T13:00:00Z', 'loss', { played: 'brody', lane: 'Gold Lane', pred: 42, enemy: ['fanny', 'ling'], nemesis: 'fanny' }),
+  mkMatch('m5', '2026-12-25T14:00:00Z', 'loss', { played: 'brody', lane: 'Gold Lane', pred: 61, enemy: ['fanny', 'khufra'], nemesis: 'fanny' }),
+  mkMatch('m6', '2026-12-25T15:00:00Z', 'loss', { played: 'brody', lane: 'Gold Lane', pred: 38, enemy: ['ling'] }),
+]
+const pa = computePersonalAnalytics(fullEntries, {
+  heroPool: { 'Gold Lane': ['brody'] },
+  heroesBySlug,
+})
+assert.equal(pa.tiltAlert, true, '3 kalah beruntun wajib memicu tiltAlert')
+assert.equal(pa.currentStreak.type, 'loss')
+assert.equal(pa.currentStreak.count, 3)
+assert.equal(pa.predictionAccuracyReady, true)
+assert.equal(pa.predictionAccuracyPct, 83, `Prediksi benar 5/6 = 83%, dapat: ${pa.predictionAccuracyPct}`)
+assert.equal(pa.nemesisList[0].slug, 'fanny', 'Fanny muncul 2x sebagai nemesis manual (bobot 1.5x)')
+assert.equal(pa.nemesisList[0].score, 3.0)
+assert.ok(pa.nemesisList.every((n) => n.appearances >= 2))
+assert.ok(!pa.nemesisList.some((n) => n.slug === 'khufra'), 'Hero musuh yg hanya 1x kalah tidak boleh masuk Nemesis')
+assert.ok(pa.poolSuggestions.addToPool.some((h) => h.slug === 'lunox'), 'Lunox 3W-0L di luar pool harus disarankan masuk Pool')
+assert.ok(pa.poolSuggestions.reviewFromPool.some((h) => h.slug === 'brody'), 'Brody 0W-3L di dalam pool harus disarankan ditinjau')
+console.log(`PASS [27] computePersonalAnalytics OK (tiltAlert=true | akurasi=${pa.predictionAccuracyPct}% | nemesis=${pa.nemesisList[0].slug} | add=${pa.poolSuggestions.addToPool[0].slug}, rev=${pa.poolSuggestions.reviewFromPool[0].slug})`)
+
+console.log('\nSEMUA 27 SKENARIO (+ BONUS SMART BAN) LULUS!')

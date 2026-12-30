@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, Plus, Star, X } from 'lucide-react'
+import { Ban, BookmarkPlus, Plus, Star, X } from 'lucide-react'
 import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
+import { computeDraftPrediction } from '../lib/scoring'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
@@ -207,6 +208,7 @@ export function DraftPage({
   onQuickFillSlot,
   onQuickClearSlot,
   onResetDraft,
+  onSaveDraft,
   usedSlugs = new Set(),
   activePatch,
   simConfig,
@@ -238,6 +240,20 @@ export function DraftPage({
   }, [draft, banLimit])
 
   const isDraftComplete = filledCounts.allyPicks === 5 && filledCounts.enemyPicks === 5
+
+  const draftPrediction = useMemo(() => {
+    if (!isDraftComplete) return null
+    return computeDraftPrediction({
+      allyPickSlugs: draft.allyPicks,
+      enemyPickSlugs: draft.enemyPicks,
+      heroes,
+      heroTags,
+      heroStats,
+      heroMatchups,
+      rankTier,
+      activePatch,
+    })
+  }, [isDraftComplete, draft.allyPicks, draft.enemyPicks, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch])
 
   const nextStep = useMemo(() => {
     if (simConfig?.enabled && simStep) {
@@ -416,9 +432,22 @@ export function DraftPage({
               </div>
             </div>
 
-            <span className="font-display px-1 text-xs font-bold tracking-widest text-[#676E7D] sm:text-sm">
-              VS
-            </span>
+            <div className="flex items-center gap-1.5 px-1">
+              <span className="font-display text-xs font-bold tracking-widest text-[#676E7D] sm:text-sm">
+                VS
+              </span>
+              {onSaveDraft && (
+                <button
+                  type="button"
+                  onClick={() => onSaveDraft(draftPrediction?.bluePct ?? null)}
+                  title="Simpan draft & prediksi ke Statistik Saya"
+                  className="press-tactile inline-flex min-h-7 items-center gap-1 rounded border border-[#E2B455]/70 bg-[#E2B455]/15 px-2 text-[10px] font-bold uppercase tracking-wide text-[#F1D28A] hover:bg-[#E2B455]/25"
+                >
+                  <BookmarkPlus className="h-3 w-3" aria-hidden="true" />
+                  <span className="hidden sm:inline">Simpan</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
               <div className="flex items-center gap-1.5">
