@@ -39,6 +39,8 @@ export function DraftSimulatorBar({
             className="min-h-8 rounded border border-[#3A3528] bg-[#111318] px-2 text-[11px] font-semibold text-[#ECEEF2]"
           >
             <option value="ranked">Ranked 10-Ban</option>
+            <option value="legend">Legend (8 Ban)</option>
+            <option value="epic">Epic (6 Ban)</option>
             <option value="mpl">MPL / Turnamen</option>
           </select>
 
@@ -48,8 +50,8 @@ export function DraftSimulatorBar({
             onChange={(e) => onChangeConfig({ playerSide: e.target.value })}
             className="min-h-8 rounded border border-[#3A3528] bg-[#111318] px-2 text-[11px] font-semibold text-[#ECEEF2]"
           >
-            <option value="ally">Kamu: Tim (FP)</option>
-            <option value="enemy">Kamu: Musuh (SP)</option>
+            <option value="ally">Kamu: Tim</option>
+            <option value="enemy">Kamu: Musuh</option>
             <option value="both">Manual Keduanya</option>
           </select>
         </div>

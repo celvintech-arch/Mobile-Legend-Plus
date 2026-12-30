@@ -8,9 +8,9 @@ import {
   loadDraftHistory,
   saveDraftHistory,
 } from './lib/draftHistory'
-import { parseDraftFromSearch } from './lib/draftShare'
+import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
 import { decodeSquadInvite } from './lib/squadPlanner'
-import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep } from './lib/draftSimulator'
+import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep, pickSampleDraft5v5 } from './lib/draftSimulator'
 import { HeroDetailModal } from './components/HeroDetailModal'
 import { HeroPickerModal } from './components/HeroPickerModal'
 import { StatusBadge } from './components/StatusBadge'
@@ -19,12 +19,34 @@ import { HeroPoolPage } from './pages/HeroPoolPage'
 import { InfoMetaPage } from './pages/InfoMetaPage'
 import { TierListPage } from './pages/TierListPage'
 
+const ACTIVE_DRAFT_SESSION_KEY = 'mlplus_active_draft_v1'
+
 function createEmptyDraft() {
   return {
     allyBans: [null, null, null, null, null],
     enemyBans: [null, null, null, null, null],
     allyPicks: [null, null, null, null, null],
     enemyPicks: [null, null, null, null, null],
+  }
+}
+
+function loadSessionDraft() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return createEmptyDraft()
+    const raw = window.localStorage.getItem(ACTIVE_DRAFT_SESSION_KEY)
+    if (!raw) return createEmptyDraft()
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return createEmptyDraft()
+    const norm = (arr) =>
+      Array.from({ length: 5 }, (_, i) => (typeof arr?.[i] === 'string' && arr[i] ? arr[i] : null))
+    return {
+      allyBans: norm(parsed.allyBans),
+      enemyBans: norm(parsed.enemyBans),
+      allyPicks: norm(parsed.allyPicks),
+      enemyPicks: norm(parsed.enemyPicks),
+    }
+  } catch {
+    return createEmptyDraft()
   }
 }
 
@@ -47,13 +69,15 @@ export default function App() {
 
   const [rankTier, setRankTier] = useState('all')
   const [isFirstPick, setIsFirstPick] = useState(true)
-  const [draft, setDraft] = useState(() => createEmptyDraft())
+  const [skipBans, setSkipBans] = useState(false)
+  const [draft, setDraft] = useState(() => loadSessionDraft())
   const [draftUndoStack, setDraftUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
   const [toast, setToast] = useState(null)
   const [toastText, setToastText] = useState('')
   const [toastAction, setToastAction] = useState(null)
+  const [manualShareUrl, setManualShareUrl] = useState(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [pendingSquadInvite, setPendingSquadInvite] = useState(null)
@@ -91,6 +115,16 @@ export default function App() {
   useEffect(() => {
     saveDraftHistory(draftHistory)
   }, [draftHistory])
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(ACTIVE_DRAFT_SESSION_KEY, JSON.stringify(draft))
+      }
+    } catch {
+      // Abaikan bila localStorage dibatasi
+    }
+  }, [draft])
 
   useEffect(() => {
     if (!toast) return
@@ -408,6 +442,45 @@ export default function App() {
     })
   }
 
+  function handleToggleHeroLane(hero, lane) {
+    const slug = hero?.slug
+    if (!slug || !lane) return
+    setHeroPool((prev) => {
+      const current = Array.isArray(prev[lane]) ? prev[lane] : []
+      const exists = current.includes(slug)
+      return {
+        ...prev,
+        [lane]: exists ? current.filter((s) => s !== slug) : [...new Set([...current, slug])],
+      }
+    })
+  }
+
+  function handleLoadSampleDraft() {
+    if (heroes.length === 0) return
+    const sample = pickSampleDraft5v5({
+      heroes,
+      heroStats: meta?.heroStats || [],
+      rankTier,
+      activeWindow: meta?.patch?.active_window || null,
+    })
+    commitDraftMutation(sample)
+    setSimConfig((prev) => ({ ...prev, enabled: false, paused: false }))
+    setToast('Contoh draft 5v5 dimuat — cek Gameplan, Build & Duel!')
+  }
+
+  async function handleShareDraft() {
+    const url = buildDraftShareUrl({ draft, rankTier })
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(url)
+      setManualShareUrl(null)
+      setToast('Tautan draft disalin ke clipboard!')
+    } catch {
+      setManualShareUrl(url)
+      setToast('Salin tautan draft dari kotak di bawah.')
+    }
+  }
+
   function handleSaveDraft(predictedWinPct = null) {
     const entry = createDraftHistoryEntry({
       draft,
@@ -643,6 +716,8 @@ export default function App() {
                 onRankTierChange={setRankTier}
                 isFirstPick={isFirstPick}
                 onToggleFirstPick={setIsFirstPick}
+                skipBans={skipBans}
+                onToggleSkipBans={setSkipBans}
                 onOpenSlot={setPickerTarget}
                 onSelectHeroDetail={setDetailHero}
                 onQuickPick={handleQuickPick}
@@ -651,6 +726,8 @@ export default function App() {
                 onQuickClearSlot={handleQuickClearSlot}
                 onUndoDraft={handleUndoDraft}
                 canUndo={draftUndoStack.length > 0}
+                onLoadSampleDraft={handleLoadSampleDraft}
+                onShareDraft={handleShareDraft}
                 usedSlugs={usedSlugs}
                 onResetDraft={() => commitDraftMutation(createEmptyDraft())}
                 onSaveDraft={handleSaveDraft}
@@ -671,11 +748,15 @@ export default function App() {
             {activeTab === 'tier' && (
               <TierListPage
                 heroes={heroes}
+                heroStats={meta?.heroStats || []}
+                heroTags={meta?.heroTags || []}
                 statsByHeroId={statsByHeroId}
                 heroPoolSlugs={heroPoolSlugs}
                 rankTier={rankTier}
+                activeWindow={meta?.patch?.active_window || null}
                 onRankTierChange={setRankTier}
                 onSelectHeroDetail={setDetailHero}
+                onTogglePoolHero={handleTogglePoolHero}
               />
             )}
 
@@ -685,6 +766,7 @@ export default function App() {
                 heroPool={heroPool}
                 heroPoolSlugs={heroPoolSlugs}
                 onToggleHero={handleTogglePoolHero}
+                onToggleHeroLane={handleToggleHeroLane}
                 onReplacePool={setHeroPool}
                 onClearPool={() => setHeroPool(createEmptyPool())}
                 heroStats={meta?.heroStats || []}
@@ -717,6 +799,34 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Kotak salin manual bila clipboard dibatasi browser/WebView */}
+      {manualShareUrl && (
+        <div
+          role="dialog"
+          aria-label="Salin tautan draft"
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-lg rounded-lg border border-[#E2B455]/70 bg-[#15181E] p-3 shadow-2xl sm:bottom-16"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#F1D28A]">
+            <span>Salin tautan draft manual</span>
+            <button
+              type="button"
+              onClick={() => setManualShareUrl(null)}
+              className="text-[#9A9FA9] hover:text-white"
+            >
+              Tutup
+            </button>
+          </div>
+          <input
+            type="text"
+            readOnly
+            value={manualShareUrl}
+            onFocus={(e) => e.target.select()}
+            aria-label="URL tautan draft"
+            className="w-full rounded border border-[#2F3644] bg-[#0E1013] px-2.5 py-2 font-mono text-[11px] text-[#ECEEF2]"
+          />
+        </div>
+      )}
 
       {/* Toast (symmetric enter/exit transition) */}
       <div
@@ -795,8 +905,26 @@ export default function App() {
         stat={detailHero ? statsByHeroId.get(detailHero.id) : null}
         heroesById={heroesById}
         heroTags={meta?.heroTags || []}
+        heroStats={meta?.heroStats || []}
         heroMatchups={meta?.heroMatchups || []}
         rankTier={rankTier}
+        inPool={Boolean(detailHero && heroPoolSlugs.has(detailHero.slug))}
+        canQuickPick={Boolean(
+          activeTab === 'draft' &&
+          detailHero &&
+          !usedSlugs.has(detailHero.slug) &&
+          draft.allyPicks.some((s) => !s)
+        )}
+        canQuickBan={Boolean(
+          activeTab === 'draft' &&
+          detailHero &&
+          !usedSlugs.has(detailHero.slug) &&
+          draft.allyBans.slice(0, getBanLimitForRank(rankTier)).some((s) => !s)
+        )}
+        onSelectHero={setDetailHero}
+        onTogglePool={handleTogglePoolHero}
+        onQuickPick={handleQuickPick}
+        onQuickBan={handleQuickBan}
         onClose={() => setDetailHero(null)}
       />
     </div>

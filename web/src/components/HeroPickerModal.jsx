@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { STANDARD_ROLES } from '../lib/dataCache'
+import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
 import { HeroPortraitTile } from './HeroPortraitTile'
 import { ROLE_META } from './RoleMeta'
 import { computeTierPower } from './TierBadge'
@@ -20,6 +20,7 @@ export function HeroPickerModal({
 }) {
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('ALL')
+  const [laneFilter, setLaneFilter] = useState('ALL')
   const [damageFilter, setDamageFilter] = useState('ALL')
   const searchInputRef = useRef(null)
 
@@ -27,6 +28,7 @@ export function HeroPickerModal({
     if (isOpen) {
       setQuery('')
       setRoleFilter('ALL')
+      setLaneFilter('ALL')
       setDamageFilter('ALL')
       const timer = setTimeout(() => searchInputRef.current?.focus(), 40)
       return () => clearTimeout(timer)
@@ -49,6 +51,10 @@ export function HeroPickerModal({
         if (roleFilter !== 'ALL') {
           const roles = Array.isArray(hero.roles) ? hero.roles : []
           if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
+        }
+        if (laneFilter !== 'ALL') {
+          const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
+          if (!lanes.some((l) => l.toLowerCase() === laneFilter.toLowerCase())) return false
         }
         if (damageFilter !== 'ALL') {
           const dt = (hero.damage_type || '').toLowerCase()
@@ -74,7 +80,7 @@ export function HeroPickerModal({
         if (aInPool !== bInPool) return aInPool - bInPool
         return a.name.localeCompare(b.name)
       })
-  }, [heroes, statsByHeroId, query, roleFilter, damageFilter, heroPoolSlugs])
+  }, [heroes, statsByHeroId, query, roleFilter, laneFilter, damageFilter, heroPoolSlugs])
 
   if (!isOpen) return null
 
@@ -135,9 +141,9 @@ export function HeroPickerModal({
                 )
                 if (firstSelectable) onSelect(firstSelectable.slug)
               }}
-              placeholder="Cari nama/alias + Enter untuk pilih..."
+              placeholder="Cari nama atau alias..."
               autoComplete="off"
-              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-9 pr-8 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
+              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#0E1013] pl-9 pr-8 text-xs text-[#ECEEF2] placeholder:text-[#8F96A3] focus:border-[#E2B455] focus:outline-none"
             />
             {query && (
               <button
@@ -172,6 +178,31 @@ export function HeroPickerModal({
                 >
                   <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
                   <span>{role === 'ALL' ? 'All' : role}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex w-full gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane hero">
+            {['ALL', ...STANDARD_LANES].map((lane) => {
+              const active = laneFilter === lane
+              const shortLabel = lane === 'ALL' ? 'Semua Lane' : lane.replace(' Lane', '')
+              const mobileLabel = lane === 'ALL' ? 'Semua' : shortLabel
+              return (
+                <button
+                  key={lane}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setLaneFilter(lane)}
+                  className={`press-tactile h-8 flex-auto shrink-0 whitespace-nowrap rounded border px-2 text-[10px] font-semibold sm:flex-initial sm:text-[11px] ${
+                    active
+                      ? 'border-[#4D93F6] bg-[#4D93F6]/20 text-[#9CC0F8]'
+                      : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+                  }`}
+                >
+                  <span className="sm:hidden">{mobileLabel}</span>
+                  <span className="hidden sm:inline">{shortLabel}</span>
                 </button>
               )
             })}
@@ -218,6 +249,7 @@ export function HeroPickerModal({
                 onClick={() => {
                   setQuery('')
                   setRoleFilter('ALL')
+                  setLaneFilter('ALL')
                   setDamageFilter('ALL')
                 }}
                 className="press-tactile min-h-10 rounded border border-[#2F3644] bg-[#1D212A] px-4 text-xs font-semibold text-[#ECEEF2]"

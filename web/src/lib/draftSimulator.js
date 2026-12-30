@@ -142,17 +142,19 @@ export function getDraftFormatForRank(rankTier = 'all', isFirstPick = true) {
 
 /**
  * Cari langkah berikutnya yang slotnya masih kosong mengikuti urutan rankTier & First/Second Pick.
+ * Jika skipBans=true, lewati fase ban dan langsung arahkan ke Pick Tim/Musuh.
  */
-export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null, isFirstPick = true) {
+export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null, isFirstPick = true, skipBans = false) {
   const base = formatOverride
     ? DRAFT_FORMATS[formatOverride] || getDraftFormatForRank(rankTier, true)
     : getDraftFormatForRank(rankTier, true)
-  const steps = isFirstPick ? base.steps : flipStepsForSecondPick(base.steps)
+  const rawSteps = isFirstPick ? base.steps : flipStepsForSecondPick(base.steps)
+  const steps = skipBans ? rawSteps.filter((s) => s.type === 'pick') : rawSteps
 
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i]
     if (!draft?.[step.group]?.[step.index]) {
-      const sameTypeTotal = steps.filter((s) => s.type === step.type).length
+      const sameTypeTotal = steps.filter((s) => s.type === 'pick' ? s.type === 'pick' : s.type === step.type).length
       const sameTypeNumber = steps.slice(0, i + 1).filter((s) => s.type === step.type).length
       return {
         ...step,
@@ -166,6 +168,58 @@ export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null,
     }
   }
   return null
+}
+
+/**
+ * Buat contoh draft 5v5 instan (balanced 5 lane per sisi tanpa duplikat)
+ * agar user baru bisa langsung melihat Gameplan, Build, Duel Lane & Power Curve.
+ */
+export function pickSampleDraft5v5({ heroes = [], heroStats = [], rankTier = 'all', activeWindow = null }) {
+  const LANES = ['EXP Lane', 'Jungle', 'Mid Lane', 'Gold Lane', 'Roam']
+  const statsByHero = new Map()
+  for (const row of heroStats) {
+    if (row.rank_tier !== rankTier) continue
+    if (activeWindow && row.time_window === activeWindow) {
+      statsByHero.set(row.hero_id, row)
+    } else if (!statsByHero.has(row.hero_id)) {
+      statsByHero.set(row.hero_id, row)
+    }
+  }
+
+  const scoreHero = (h) => {
+    const s = statsByHero.get(h.id)
+    if (!s) return 0
+    return (Number(s.win_rate) || 50) + (Number(s.pick_rate) || 0) * 1.5
+  }
+
+  const active = heroes.filter((h) => h.is_active !== false).sort((a, b) => scoreHero(b) - scoreHero(a))
+  const used = new Set()
+  const pickForLane = (lane) => {
+    const primary = active.find((h) => !used.has(h.slug) && h.lanes?.[0] === lane)
+    if (primary) {
+      used.add(primary.slug)
+      return primary.slug
+    }
+    const flex = active.find((h) => !used.has(h.slug) && Array.isArray(h.lanes) && h.lanes.includes(lane))
+    if (flex) {
+      used.add(flex.slug)
+      return flex.slug
+    }
+    const any = active.find((h) => !used.has(h.slug))
+    if (any) {
+      used.add(any.slug)
+      return any.slug
+    }
+    return null
+  }
+
+  const allyPicks = LANES.map((lane) => pickForLane(lane))
+  const enemyPicks = LANES.map((lane) => pickForLane(lane))
+  const banCandidates = active.filter((h) => !used.has(h.slug)).slice(0, 10).map((h) => h.slug)
+  const allyBans = [0, 2, 4, 6, 8].map((i) => banCandidates[i] || null)
+  const enemyBans = [1, 3, 5, 7, 9].map((i) => banCandidates[i] || null)
+
+  return { allyBans, enemyBans, allyPicks, enemyPicks }
 }
 
 /**

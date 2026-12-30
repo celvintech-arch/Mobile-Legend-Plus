@@ -147,6 +147,10 @@ function clamp(value, min = 0, max = 100) {
   return Math.max(min, Math.min(max, value))
 }
 
+function softScale(delta, maxMag = 46, scale = 34) {
+  return maxMag * Math.tanh(delta / scale)
+}
+
 function buildTagMap(heroTags = []) {
   const map = new Map()
   for (const row of heroTags) {
@@ -265,7 +269,7 @@ function matchesLane(hero, lane) {
   return lanes.some((l) => l.toLowerCase() === lane.toLowerCase())
 }
 
-function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
+function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPrediction = false } = {}) {
   if (!enemies.length) {
     return { score: 50, reasons: [], targets: [] }
   }
@@ -276,15 +280,16 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
   const heroTags = getHeroTags(tagMap, hero.id)
 
   for (const enemy of enemies) {
-    const directLabel = dsLabel => (dsLabel >= 3.5 ? 'Counter kuat' : 'Counter')
+    const directLabel = (dsLabel) => (dsLabel >= 3.5 ? 'Counter kuat' : 'Counter')
 
     // 1. Direct matchup: hero_id meng-counter target_hero_id (delta_score > 0)
     const direct = matchupIndex.bestByPair.get(`${hero.id}:${enemy.id}:counter`)
     let directDelta = null
+    let pairDelta = 0
     if (direct) {
       const ds = Number(direct.delta_score) || 0
       const sourceMult = direct.source === 'manual' ? 1.15 : 1.0
-      totalDelta += ds * 6.0 * sourceMult
+      pairDelta += ds * 5.4 * sourceMult
       if (ds > 0) {
         directDelta = ds
         reasons.push({
@@ -295,21 +300,23 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
       }
     }
 
-    // Penalti bila musuh diketahui meng-counter kandidat
+    // Penalti reverse hanya bila direct matchup belum bernilai negatif (cegah double-penalty pada data simetris)
     const reverse = matchupIndex.bestByPair.get(`${enemy.id}:${hero.id}:counter`)
-    if (reverse && Number(reverse.delta_score) > 0) {
+    if (reverse && Number(reverse.delta_score) > 0 && (directDelta != null || !direct || Number(direct.delta_score) >= 0)) {
       const ds = Number(reverse.delta_score)
-      totalDelta -= ds * 4.5
+      pairDelta -= ds * (direct ? 2.8 : 4.5)
     }
 
-    // 2. Kecocokan tag mekanik (selalu utamakan label mekanik di chip agar konsisten)
+    // 2. Tag mekanik: diminishing return bila direct matchup positif sudah ada (cegah double-counting)
     const enemyTags = getHeroTags(tagMap, enemy.id)
+    const tagMult = directDelta != null && directDelta > 0 ? 0.45 : 0.72
+    let tagDeltaForPair = 0
     for (const rule of TAG_COUNTER_RULES) {
       const hw = hasAnyTag(heroTags, rule.heroTags)
       const ew = hasAnyTag(enemyTags, rule.enemyTags)
       if (hw > 0 && ew > 0) {
-        const bonus = rule.bonus * Math.min(hw, 1.5) * Math.min(ew, 1.5) * 0.75
-        totalDelta += bonus
+        const bonus = rule.bonus * Math.min(hw, 1.5) * Math.min(ew, 1.5) * tagMult
+        tagDeltaForPair += bonus
         reasons.push({
           priority: 70 + bonus,
           text: `${rule.label} vs ${enemy.name}`,
@@ -325,15 +332,22 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex) {
         }
       }
     }
+    // Cap bonus tag per pasangan agar 1 matchup tidak menenggelamkan counter terhadap 2-3 musuh lain
+    pairDelta += Math.min(tagDeltaForPair, 18)
+    totalDelta += clamp(pairDelta, -24, 28)
   }
 
-  // Normalisasi ke skala 0..100 (50 = netral)
-  const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(enemies.length)))
+  // Untuk prediksi 5v5 gunakan rata-rata per musuh (hindari inflasi sqrt(5) pada grade S/A)
+  const divisor = forPrediction ? Math.max(1, enemies.length) : Math.max(1, Math.sqrt(enemies.length))
+  const scaledDelta = totalDelta / divisor
+  const score = forPrediction
+    ? clamp(50 + softScale(scaledDelta, 44, 18))
+    : clamp(50 + softScale(scaledDelta, 48, 32))
   const targets = [...targetsById.values()].sort((a, b) => b.delta - a.delta).slice(0, 3)
   return { score, reasons, targets }
 }
 
-function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
+function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction = false } = {}) {
   if (!allies.length) {
     return { score: 50, reasons: [], targets: [] }
   }
@@ -348,9 +362,10 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
     const m2 = matchupIndex.bestByPair.get(`${ally.id}:${hero.id}:synergy`)
     const syn = m1 || m2
     let synDelta = null
+    let pairDelta = 0
     if (syn) {
       const ds = Number(syn.delta_score) || 0
-      totalDelta += ds * 6.0
+      pairDelta += ds * 5.6
       if (ds > 0) {
         synDelta = ds
         reasons.push({
@@ -367,12 +382,14 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
     }
 
     const allyTags = getHeroTags(tagMap, ally.id)
+    const tagMult = synDelta != null && synDelta > 0 ? 0.45 : 0.8
+    let tagDeltaForPair = 0
     for (const rule of TAG_SYNERGY_RULES) {
       const hw = hasAnyTag(heroTags, rule.heroTags)
       const aw = hasAnyTag(allyTags, rule.allyTags)
       if (hw > 0 && aw > 0) {
-        const bonus = rule.bonus * 0.85
-        totalDelta += bonus
+        const bonus = rule.bonus * tagMult
+        tagDeltaForPair += bonus
         reasons.push({
           priority: 45 + bonus,
           text: `${rule.label} bersama ${ally.name}`,
@@ -388,9 +405,14 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex) {
         }
       }
     }
+    pairDelta += Math.min(tagDeltaForPair, 12)
+    totalDelta += clamp(pairDelta, -14, 22)
   }
 
-  const score = clamp(50 + totalDelta / Math.max(1, Math.sqrt(allies.length)))
+  const divisor = forPrediction ? Math.max(1, allies.length) : Math.max(1, Math.sqrt(allies.length))
+  const score = forPrediction
+    ? clamp(50 + softScale(totalDelta / divisor, 40, 18))
+    : clamp(50 + softScale(totalDelta / divisor, 48, 30))
   const targets = [...targetsById.values()].sort((a, b) => b.delta - a.delta).slice(0, 2)
   return { score, reasons, targets }
 }
@@ -401,13 +423,32 @@ function computeBalanceScore(hero, allies, tagMap, targetLane) {
   const heroTags = getHeroTags(tagMap, hero.id)
   const roles = (hero.roles || []).map((r) => r.toLowerCase())
 
-  // Kesesuaian lane yang sedang ingin diisi
+  // Kesesuaian lane yang sedang ingin diisi + penalti duplikasi lane saat targetLane === 'ALL'
   if (targetLane && targetLane !== 'ALL') {
     if (matchesLane(hero, targetLane)) {
       score += 22
       reasons.push({ priority: 60, text: `Cocok untuk ${targetLane}` })
     } else {
       score -= 28
+    }
+  } else if (allies.length >= 1) {
+    const filledPrimaryLanes = new Map()
+    for (const ally of allies) {
+      const primary = String(ally.lanes?.[0] || '').trim().toLowerCase()
+      if (primary) filledPrimaryLanes.set(primary, (filledPrimaryLanes.get(primary) || 0) + 1)
+    }
+    const candidateLanes = (Array.isArray(hero.lanes) ? hero.lanes : [])
+      .map((l) => String(l || '').trim().toLowerCase())
+      .filter(Boolean)
+    if (candidateLanes.length > 0) {
+      const hasOpenLane = candidateLanes.some((l) => !filledPrimaryLanes.has(l))
+      const primaryTaken = filledPrimaryLanes.get(candidateLanes[0]) || 0
+      if (!hasOpenLane) {
+        const isCriticalDup = ['gold lane', 'jungle', 'roam'].includes(candidateLanes[0]) && allies.length >= 2
+        score -= isCriticalDup ? 26 : 18
+      } else if (primaryTaken > 0) {
+        score -= 2
+      }
     }
   }
 
@@ -423,11 +464,13 @@ function computeBalanceScore(hero, allies, tagMap, targetLane) {
     const dt = (ally.damage_type || '').toLowerCase()
     const aRoles = (ally.roles || []).map((r) => r.toLowerCase())
     const aTags = getHeroTags(tagMap, ally.id)
-    if (dt === 'magic' || aRoles.includes('mage')) magicCount += 1
-    if (dt === 'physical') physicalCount += 1
     if (dt === 'mixed') {
       magicCount += 0.5
       physicalCount += 0.5
+    } else if (dt === 'magic' || aRoles.includes('mage')) {
+      magicCount += 1
+    } else if (dt === 'physical') {
+      physicalCount += 1
     }
     if (hasAnyTag(aTags, ['frontliner', 'initiator']) > 0 || aRoles.includes('tank')) {
       frontlinerCount += 1
@@ -444,7 +487,7 @@ function computeBalanceScore(hero, allies, tagMap, targetLane) {
   }
 
   const hDt = (hero.damage_type || '').toLowerCase()
-  const isMagicHero = hDt === 'magic' || roles.includes('mage')
+  const isMagicHero = hDt !== 'mixed' && (hDt === 'magic' || roles.includes('mage'))
   const isPhysicalHero = hDt === 'physical'
 
   // Keseimbangan damage type
@@ -521,12 +564,12 @@ function computeMetaScore(stat) {
       ? Math.max(0, Math.min(1, Number(stat.sample_confidence)))
       : pr / (pr + CONFIDENCE_K_PICK_RATE)
 
-  // Win rate berpusat di 50%, ban/pick & trend memberi tambahan kekuatan meta
-  const wrPart = (wr - 50) * 5.0
-  const banPart = Math.min(br, 60) * 0.4
-  const pickPart = Math.min(pr, 4) * 3.0
+  // Soft-cap tanh agar hero S+ tetap terpisah rapi dari S/A (tidak menumpuk di plafon 100)
+  const wrPart = (wr - 50) * 4.5
+  const banPart = Math.min(br, 65) * 0.28
+  const pickPart = Math.min(pr, 4.5) * 2.2
   const trendPart = Math.max(-6, Math.min(10, trendBan * 0.8 + trendPick * 2.5))
-  const rawStatScore = clamp(50 + wrPart + banPart + pickPart + trendPart)
+  const rawStatScore = clamp(50 + softScale(wrPart + banPart + pickPart + trendPart, 46, 38))
 
   // Shrinkage ke netral (50) saat sampel kecil
   const isLowSample = pr < LOW_PICK_RATE_THRESHOLD || alpha < 0.35
@@ -748,13 +791,22 @@ export function getSmartBanRecommendations({
 
     const stat = statsMap.get(hero.id)
     const banRate = stat?.ban_rate != null ? Number(stat.ban_rate) : 0
+    const pickRate = stat?.pick_rate != null ? Number(stat.pick_rate) : 0
     const trendBan = stat?.trend_delta_ban != null ? Number(stat.trend_delta_ban) : 0
     const wr = stat?.win_rate != null ? Number(stat.win_rate) : 50
+    const conf =
+      stat?.sample_confidence != null
+        ? Math.max(0, Math.min(1, Number(stat.sample_confidence)))
+        : pickRate / (pickRate + CONFIDENCE_K_PICK_RATE)
 
-    let score = banRate * 1.15 + Math.max(0, trendBan) * 3.5 + Math.max(0, wr - 50) * 1.5
+    // Soft-cap banRate agar tidak mendominasi mutlak; WR dua arah meredam Trap Pick tanpa membunuh hero high-skill (mis. Fanny ~48.5%); trendBan dishrink sampel kecil
+    const banPart = 60 * Math.tanh(banRate / 58)
+    const trendPart = Math.max(0, trendBan) * 3.2 * Math.max(0.45, conf)
+    const wrAdj = clamp((wr - 50) * 1.9, -12, 16)
+    let score = Math.max(0, banPart + trendPart + wrAdj)
     const reasons = []
 
-    if (trendBan >= 2) {
+    if (trendBan >= 2 && conf >= 0.35) {
       reasons.push(`Lonjakan ban (+${trendBan.toFixed(1)}%)`)
     }
 
@@ -767,8 +819,8 @@ export function getSmartBanRecommendations({
       if (target && ds > 0) {
         const isPicked = (draft.allyPicks || []).includes(target.slug)
         if (!isPicked && !prioritizeHeroPool) continue
-        const threatWeight = isPicked ? 8.0 : 4.5
-        score += ds * threatWeight
+        const threatWeight = isPicked ? 8.5 : 4.5
+        score += Math.min(ds * threatWeight, isPicked ? 36 : 22)
         if (!maxThreat || ds * threatWeight > maxThreat.weight) {
           maxThreat = { target, ds, isPicked, weight: ds * threatWeight }
         }
@@ -1077,7 +1129,7 @@ function evaluateSideScore({
     metaSum += m.score
 
     if (opponents.length > 0) {
-      const c = computeCounterScore(hero, opponents, tagMap, matchupIndex)
+      const c = computeCounterScore(hero, opponents, tagMap, matchupIndex, { forPrediction: true })
       counterSum += c.score
     } else {
       counterSum += 50
@@ -1085,7 +1137,7 @@ function evaluateSideScore({
 
     const allies = team.filter((a) => a.id !== hero.id)
     if (allies.length > 0) {
-      const y = computeSynergyScore(hero, allies, tagMap, matchupIndex)
+      const y = computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction: true })
       synergySum += y.score
     } else {
       synergySum += 50
@@ -1191,10 +1243,34 @@ export function computeDraftPrediction({
     activePatch,
   })
 
-  // Sigmoid landai (divisor 15) agar selisih skor moderat tidak melompat ekstrem ke 75%/25%
+  // Penyelarasan ringan dengan rata-rata timeline_wr bila kedua sisi punya data kurva durasi
+  let timelineDiffAvg = null
+  if (allyTeam.length > 0 && enemyTeam.length > 0) {
+    const avgSideTimeline = (team) => {
+      const vals = []
+      for (const h of team) {
+        const s =
+          statMap.get(h.id) ||
+          heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'mythic' && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0) ||
+          heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'all' && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0)
+        if (!s || !Array.isArray(s.timeline_wr) || s.timeline_wr.length === 0) continue
+        const valid = s.timeline_wr.map((p) => Number(p.wr)).filter((v) => Number.isFinite(v))
+        if (valid.length > 0) vals.push(valid.reduce((a, b) => a + b, 0) / valid.length)
+      }
+      return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null
+    }
+    const aTl = avgSideTimeline(allyTeam)
+    const eTl = avgSideTimeline(enemyTeam)
+    if (aTl != null && eTl != null) {
+      timelineDiffAvg = Number((aTl - eTl).toFixed(2))
+    }
+  }
+
+  // Sigmoid landai (divisor 15) + penyelarasan halus timeline_wr (bila tersedia)
   let bluePct = 50
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    const diff = blueBreakdown.total - redBreakdown.total
+    const rawDiff = blueBreakdown.total - redBreakdown.total
+    const diff = timelineDiffAvg != null ? rawDiff * 0.85 + timelineDiffAvg * 2.0 * 0.15 : rawDiff
     const logistic = 1 / (1 + Math.exp(-diff / 15))
     bluePct = Math.round(clamp(logistic * 100, 26, 74))
   } else if (allyTeam.length > 0) {
@@ -1227,6 +1303,7 @@ export function computeDraftPrediction({
     blueGrade: allyTeam.length > 0 ? scoreToGrade(blueBreakdown.total) : '-',
     redGrade: enemyTeam.length > 0 ? scoreToGrade(redBreakdown.total) : '-',
     advantageLabel,
+    timelineDiffAvg,
     blueGaps: evaluateCompositionGaps(allyTeam, allyProfile, tagMap, enemyTeam, enemyProfile),
     redGaps: evaluateCompositionGaps(enemyTeam, enemyProfile, tagMap, allyTeam, allyProfile),
     allyProfile,

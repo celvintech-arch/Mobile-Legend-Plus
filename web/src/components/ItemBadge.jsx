@@ -11,39 +11,57 @@ const ITEM_FRAME = {
 
 export function ItemBadge({ item }) {
   const [imgFailed, setImgFailed] = useState(false)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     setImgFailed(false)
-  }, [item?.icon_url])
+    setOpen(false)
+  }, [item?.slug, item?.icon_url])
 
   const frameStyle = ITEM_FRAME[item?.category] || ITEM_FRAME.defense
+  const hasNote = Boolean(item?.note && item.note !== item.name)
 
   return (
-    <span
-      title={item?.note || item?.name}
-      className={`inline-flex items-center gap-1.5 rounded border py-1 pl-1 pr-2 text-[11px] font-semibold ${frameStyle}`}
-    >
-      {item?.icon_url && !imgFailed ? (
-        <img
-          src={item.icon_url}
-          alt={item.name}
-          width={24}
-          height={24}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
-          className="h-6 w-6 shrink-0 rounded-sm bg-black/40 object-cover"
-        />
-      ) : (
+    <span className="inline-flex max-w-full flex-col items-start gap-1">
+      <button
+        type="button"
+        onClick={() => hasNote && setOpen((v) => !v)}
+        aria-expanded={hasNote ? open : undefined}
+        title={item?.note || item?.name}
+        className={`press-tactile inline-flex items-center gap-1.5 rounded border py-1 pl-1 pr-2 text-left text-[11px] font-semibold ${
+          hasNote ? 'cursor-pointer hover:brightness-110' : 'cursor-default'
+        } ${open ? 'ring-1 ring-[#E2B455]/75' : ''} ${frameStyle}`}
+      >
+        {item?.icon_url && !imgFailed ? (
+          <img
+            src={item.icon_url}
+            alt={item.name}
+            width={24}
+            height={24}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="h-6 w-6 shrink-0 rounded-sm bg-black/40 object-cover"
+          />
+        ) : (
+          <span
+            className="font-display flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-black/35 text-[10px] font-bold"
+            aria-hidden="true"
+          >
+            {(item?.name || '?').slice(0, 2).toUpperCase()}
+          </span>
+        )}
+        <span className="truncate">{item?.name}</span>
+      </button>
+      {open && hasNote && (
         <span
-          className="font-display flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-black/35 text-[10px] font-bold"
-          aria-hidden="true"
+          role="note"
+          className="max-w-[260px] rounded border border-[#2F3644] bg-[#0E1013] px-2 py-1 text-[10px] font-normal leading-snug text-[#D6DBE4]"
         >
-          {(item?.name || '?').slice(0, 2).toUpperCase()}
+          {item.note}
         </span>
       )}
-      <span className="truncate">{item?.name}</span>
     </span>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, BookmarkPlus, Plus, Star, X } from 'lucide-react'
+import { Ban, BookmarkPlus, Plus, Share2, Star, X } from 'lucide-react'
 import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { computeDraftPrediction } from '../lib/scoring'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
@@ -203,6 +203,8 @@ export function DraftPage({
   onRankTierChange,
   isFirstPick = true,
   onToggleFirstPick,
+  skipBans = false,
+  onToggleSkipBans,
   onOpenSlot,
   onSelectHeroDetail,
   onQuickPick,
@@ -211,6 +213,8 @@ export function DraftPage({
   onQuickClearSlot,
   onUndoDraft,
   canUndo = false,
+  onLoadSampleDraft,
+  onShareDraft,
   onResetDraft,
   onSaveDraft,
   usedSlugs = new Set(),
@@ -229,6 +233,22 @@ export function DraftPage({
   const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
   const [selectedBuildHeroSlug, setSelectedBuildHeroSlug] = useState(null)
   const [buildFocusTick, setBuildFocusTick] = useState(0)
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage?.getItem('mlplus_welcome_dismissed_v1') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  function dismissWelcome() {
+    setWelcomeDismissed(true)
+    try {
+      window.localStorage?.setItem('mlplus_welcome_dismissed_v1', '1')
+    } catch {
+      // Abaikan bila localStorage dibatasi
+    }
+  }
 
   const banLimit = getBanLimitForRank(rankTier)
   const banGridClass =
@@ -274,8 +294,8 @@ export function DraftPage({
         phaseTotalSteps: simStep.phaseTotalSteps,
       }
     }
-    return getNextDraftTurn(draft, rankTier, null, isFirstPick)
-  }, [simConfig?.enabled, simStep, draft, rankTier, isFirstPick])
+    return getNextDraftTurn(draft, rankTier, null, isFirstPick, skipBans)
+  }, [simConfig?.enabled, simStep, draft, rankTier, isFirstPick, skipBans])
 
   // Shortcut keyboard '/' fokus langsung ke Mode Cepat
   useEffect(() => {
@@ -292,6 +312,49 @@ export function DraftPage({
 
   return (
     <div className="anim-tab space-y-2.5">
+      {/* Kartu sambutan singkat 1x untuk pengguna baru */}
+      {!welcomeDismissed && filledCounts.total === 0 && !simConfig?.enabled && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E2B455]/35 bg-[#191610] px-3 py-2 text-xs">
+          <span className="text-[#ECEEF2]">
+            <strong className="text-[#F1D28A]">Baru di sini?</strong> Pilih cara mulai tercepat:
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleSkipBans && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleSkipBans(true)
+                  dismissWelcome()
+                }}
+                className="press-tactile min-h-7 rounded border border-[#4D93F6]/60 bg-[#4D93F6]/18 px-2.5 text-[11px] font-semibold text-[#9CC0F8]"
+              >
+                Langsung Pick
+              </button>
+            )}
+            {onLoadSampleDraft && (
+              <button
+                type="button"
+                onClick={() => {
+                  onLoadSampleDraft()
+                  dismissWelcome()
+                }}
+                className="press-tactile min-h-7 rounded bg-[#E2B455] px-2.5 text-[11px] font-bold text-[#0E1013]"
+              >
+                Coba Contoh 5v5
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissWelcome}
+              aria-label="Tutup panduan awal"
+              className="flex h-7 w-7 items-center justify-center rounded text-[#9A9FA9] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Petunjuk singkat: mobile sentuh (< sm) vs desktop (sm:) */}
       <p className="px-0.5 text-[11px] text-[#B4BAC6] sm:hidden">
         Tap slot / cari hero · gulir ke bawah untuk saran
@@ -339,8 +402,12 @@ export function DraftPage({
         nextTurn={nextStep}
         isFirstPick={isFirstPick}
         onToggleFirstPick={onToggleFirstPick}
+        skipBans={skipBans}
+        onToggleSkipBans={onToggleSkipBans}
         onQuickFillSlot={onQuickFillSlot}
         onToggleSim={onToggleSim}
+        onLoadSampleDraft={onLoadSampleDraft}
+        onShareDraft={onShareDraft}
         onUndoDraft={onUndoDraft}
         canUndo={canUndo}
         onResetDraft={onResetDraft}
@@ -397,17 +464,30 @@ export function DraftPage({
               <span className="font-semibold text-[#9CC0F8]">
                 Ketuk hero Tim untuk ganti Build
               </span>
-              {onSaveDraft && (
-                <button
-                  type="button"
-                  onClick={() => onSaveDraft(draftPrediction?.bluePct ?? null)}
-                  title="Simpan draft & skor prediksi ke tab Pool → Riwayat & Scan"
-                  className="press-tactile inline-flex min-h-7 items-center gap-1.5 rounded border border-[#E2B455]/75 bg-[#E2B455]/18 px-2.5 text-[10px] font-bold uppercase tracking-wide text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
-                >
-                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Simpan Draft</span>
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {onShareDraft && (
+                  <button
+                    type="button"
+                    onClick={onShareDraft}
+                    title="Salin tautan draft 5v5 ini"
+                    className="press-tactile inline-flex min-h-7 items-center gap-1 rounded border border-[#2F3644] bg-[#12151B] px-2 text-[10px] font-semibold text-[#C4CAD4] hover:border-[#4D93F6] hover:text-white"
+                  >
+                    <Share2 className="h-3 w-3" aria-hidden="true" />
+                    <span>Bagikan</span>
+                  </button>
+                )}
+                {onSaveDraft && (
+                  <button
+                    type="button"
+                    onClick={() => onSaveDraft(draftPrediction?.bluePct ?? null)}
+                    title="Simpan draft & skor prediksi ke tab Pool → Riwayat & Scan"
+                    className="press-tactile inline-flex min-h-7 items-center gap-1.5 rounded border border-[#E2B455]/75 bg-[#E2B455]/18 px-2.5 text-[10px] font-bold uppercase tracking-wide text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Simpan Draft</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

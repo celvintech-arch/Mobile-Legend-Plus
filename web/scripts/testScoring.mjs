@@ -22,7 +22,9 @@ import {
   getDraftFormatForRank,
   getNextDraftTurn,
   getNextSimStep,
+  pickSampleDraft5v5,
 } from '../src/lib/draftSimulator.js'
+import { formatTagLabel, TAG_LABELS } from '../src/lib/tagLabels.js'
 import { computeHistoryStats, exportDraftHistoryJson, importDraftHistoryJson, normalizeHistoryEntry } from '../src/lib/draftHistory.js'
 import { computePersonalAnalytics } from '../src/lib/draftAnalytics.js'
 import {
@@ -1131,4 +1133,139 @@ assert.ok(scoreDiff > 0 && scoreDiff < 12, `Fixture harus punya selisih moderat,
 assert.ok(modPred.bluePct < 70 && modPred.bluePct > 50, `Selisih moderat (${scoreDiff}) tidak boleh melompat >=70%: dapat ${modPred.bluePct}%`)
 console.log(`PASS [36] computeDraftPrediction kalibrasi landai OK (diff=${scoreDiff.toFixed(1)} -> ${modPred.bluePct}%/${modPred.redPct}% "${modPred.advantageLabel}")`)
 
-console.log('\nSEMUA 36 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 37: skipBans mode & pickSampleDraft5v5 (5v5 tanpa duplikat)
+const emptyDraft = {
+  allyBans: [null, null, null, null, null],
+  enemyBans: [null, null, null, null, null],
+  allyPicks: [null, null, null, null, null],
+  enemyPicks: [null, null, null, null, null],
+}
+const turnSkipBans = getNextDraftTurn(emptyDraft, 'mythic', null, true, true)
+assert.equal(turnSkipBans.type, 'pick', 'skipBans=true harus langsung arahkan ke Pick')
+assert.equal(turnSkipBans.phaseStepNumber, 1)
+assert.equal(turnSkipBans.phaseTotalSteps, 10)
+const sample5v5 = pickSampleDraft5v5({ heroes: HEROES, heroStats: HERO_STATS, rankTier: 'all', activeWindow: '7d' })
+const samplePicked = [...sample5v5.allyPicks, ...sample5v5.enemyPicks].filter(Boolean)
+assert.equal(samplePicked.length, 10, 'Sample draft harus mengisi 5v5 penuh (10 hero)')
+assert.equal(new Set(samplePicked).size, 10, 'Sample draft tidak boleh memiliki hero duplikat')
+console.log(`PASS [37] skipBans (${turnSkipBans.label} ${turnSkipBans.phaseStepNumber}/${turnSkipBans.phaseTotalSteps}) & pickSampleDraft5v5 (10 unik) OK`)
+
+// Skenario 38: formatTagLabel ramah pemain untuk seluruh 23 kamus tag standar
+for (const tag of EXPECTED_ACTIVE_TAGS) {
+  assert.ok(TAG_LABELS[tag], `Label manusia hilang untuk tag '${tag}'`)
+  assert.ok(!formatTagLabel(tag).includes('_'), `Label '${tag}' masih mengandung underscore`)
+}
+assert.equal(formatTagLabel('anti_dash'), 'Anti-Dash')
+assert.equal(formatTagLabel('aoe_burst'), 'Burst Area')
+console.log(`PASS [38] formatTagLabel ramah pemain OK (23/23 tag terpetakan)`)
+
+// Skenario 39: Rekomendasi sepatu (boots) eksplisit di Adaptive Build v2
+const bootsVsCc = getAdaptiveBuildAdvice({
+  heroes: V3_HEROES,
+  heroTags: V3_TAGS,
+  items: V4_ITEMS,
+  enemyPickSlugs: ['tigreal', 'khufra'],
+  selectedHeroSlug: 'karrie',
+})
+const bootsVsPhys = getAdaptiveBuildAdvice({
+  heroes: V3_HEROES,
+  heroTags: V3_TAGS,
+  items: V4_ITEMS,
+  enemyPickSlugs: ['miya', 'claude'],
+  selectedHeroSlug: 'tigreal',
+})
+assert.equal(bootsVsCc.boots?.slug, 'tough-boots', `Vs CC harus Tough Boots, dapat: ${bootsVsCc.boots?.slug}`)
+assert.equal(bootsVsPhys.boots?.slug, 'warrior-boots', `Vs Phys DPS harus Warrior Boots, dapat: ${bootsVsPhys.boots?.slug}`)
+console.log(`PASS [39] Adaptive Build boots OK (vs CC: ${bootsVsCc.boots.name} | vs Phys: ${bootsVsPhys.boots.name})`)
+
+// Skenario 40: Penalti duplikasi lane saat targetLane='ALL'
+const dupLaneHeroes = [
+  { id: 201, slug: 'roam-a', name: 'Roam A', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 202, slug: 'roam-b', name: 'Roam B', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 203, slug: 'mid-a', name: 'Mid A', roles: ['Mage'], lanes: ['Mid Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 204, slug: 'gold-a', name: 'Gold A', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'physical', power_spike: 'late', is_active: true },
+]
+const dupLaneStats = dupLaneHeroes.map((h) => ({
+  hero_id: h.id, rank_tier: 'all', time_window: '7d', win_rate: 51.0, pick_rate: 1.5, ban_rate: 5.0, sample_confidence: 0.9,
+}))
+const dupLaneRecs = getDraftRecommendations({
+  heroes: dupLaneHeroes,
+  heroTags: [],
+  heroStats: dupLaneStats,
+  heroMatchups: [],
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['roam-a', 'mid-a'], enemyPicks: [] },
+  rankTier: 'all',
+  targetLane: 'ALL',
+  limit: 5,
+}).recommendations
+const roamBScore = dupLaneRecs.find((r) => r.hero.slug === 'roam-b').components.balance
+const goldAScore = dupLaneRecs.find((r) => r.hero.slug === 'gold-a').components.balance
+assert.ok(roamBScore < goldAScore, `Duplikat Roam (${roamBScore}) harus lebih rendah dari Gold Lane kosong (${goldAScore})`)
+console.log(`PASS [40] Penalti duplikasi lane OK (roam-b=${roamBScore} < gold-a=${goldAScore})`)
+
+// Skenario 41: Meta soft-cap memisahkan S+ vs S (tidak jenuh di plafon 100)
+const metaSepHeroes = [
+  { id: 301, slug: 's-plus', name: 'S Plus', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early', is_active: true },
+  { id: 302, slug: 's-tier', name: 'S Tier', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early', is_active: true },
+]
+const metaSepStats = [
+  { hero_id: 301, rank_tier: 'all', time_window: '7d', win_rate: 56.0, pick_rate: 3.5, ban_rate: 55.0, sample_confidence: 0.95 },
+  { hero_id: 302, rank_tier: 'all', time_window: '7d', win_rate: 54.0, pick_rate: 2.5, ban_rate: 30.0, sample_confidence: 0.95 },
+]
+const metaSepRecs = getDraftRecommendations({
+  heroes: metaSepHeroes,
+  heroTags: [],
+  heroStats: metaSepStats,
+  heroMatchups: [],
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  limit: 5,
+}).recommendations
+const sPlusMeta = metaSepRecs.find((r) => r.hero.slug === 's-plus').components.meta
+const sTierMeta = metaSepRecs.find((r) => r.hero.slug === 's-tier').components.meta
+assert.ok(sPlusMeta > sTierMeta && sPlusMeta < 96, `S+ (${sPlusMeta}) harus > S (${sTierMeta}) dan tidak jenuh di 100`)
+console.log(`PASS [41] Meta soft-cap OK (S+=${sPlusMeta} > S=${sTierMeta}, tidak mentok 100)`)
+
+// Skenario 42: Smart Ban v2 meredam Trap Pick (ban tinggi tapi WR rendah)
+const banHeroes = [
+  { id: 401, slug: 'trap-ban', name: 'Trap Ban', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early', is_active: true },
+  { id: 402, slug: 'lethal-ban', name: 'Lethal Ban', roles: ['Mage'], lanes: ['Mid Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+]
+const banStats = [
+  { hero_id: 401, rank_tier: 'all', time_window: '7d', win_rate: 45.5, pick_rate: 2.0, ban_rate: 58.0, sample_confidence: 0.9 },
+  { hero_id: 402, rank_tier: 'all', time_window: '7d', win_rate: 55.5, pick_rate: 2.0, ban_rate: 48.0, sample_confidence: 0.9 },
+]
+const smartBanV2 = getSmartBanRecommendations({
+  heroes: banHeroes,
+  heroMatchups: [],
+  heroStats: banStats,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  limit: 5,
+})
+assert.equal(smartBanV2[0].hero.slug, 'lethal-ban', `Hero WR 55.5% harus di atas Trap Pick WR 45.5%, dapat: ${smartBanV2[0].hero.slug}`)
+console.log(`PASS [42] Smart Ban v2 redam Trap Pick OK (#1 ${smartBanV2[0].hero.name} ${smartBanV2[0].score} > ${smartBanV2[1].hero.name} ${smartBanV2[1].score})`)
+
+// Skenario 43: Anti double-counting counter — counter 3 musuh harus > counter 1 musuh
+const c1 = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny'] },
+  rankTier: 'all',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'khufra').components.counter
+const c3 = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny', 'ling', 'karrie'] },
+  rankTier: 'all',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'khufra').components.counter
+assert.ok(c3 > c1 && c3 < 98, `Counter 3 musuh (${c3}) harus > counter 1 musuh (${c1}) dan tidak mentok 100`)
+console.log(`PASS [43] Counter monotonicity OK (vs 1=${c1} < vs 3=${c3}, anti-ceiling)`)
+
+console.log('\nSEMUA 43 SKENARIO (+ BONUS SMART BAN) LULUS!')

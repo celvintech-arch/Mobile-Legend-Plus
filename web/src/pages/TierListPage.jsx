@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { ArrowUpDown, Gem, Search, Star, TriangleAlert } from 'lucide-react'
-import { ACTIVE_RANK_TIERS, STANDARD_ROLES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { ArrowUpDown, Gem, Scale, Search, SlidersHorizontal, Star, TriangleAlert, X } from 'lucide-react'
+import { ACTIVE_RANK_TIERS, STANDARD_LANES, STANDARD_ROLES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { HeroAvatar } from '../components/HeroAvatar'
+import { HeroCompareModal } from '../components/HeroCompareModal'
 import { LaneIcon } from '../components/LaneIcon'
 import { ROLE_META } from '../components/RoleMeta'
 import { computeTierPower, TierBadge } from '../components/TierBadge'
@@ -17,16 +18,28 @@ const SORT_OPTIONS = [
 
 export function TierListPage({
   heroes,
+  heroStats = [],
+  heroTags = [],
   statsByHeroId,
   heroPoolSlugs,
   rankTier,
+  activeWindow = null,
   onRankTierChange,
   onSelectHeroDetail,
+  onTogglePoolHero = null,
 }) {
   const [roleFilter, setRoleFilter] = useState('ALL')
+  const [laneFilter, setLaneFilter] = useState('ALL')
   const [signalFilter, setSignalFilter] = useState('ALL')
   const [sortBy, setSortBy] = useState('tier')
   const [query, setQuery] = useState('')
+  const [compareMode, setCompareMode] = useState(false)
+  const [compareSlugs, setCompareSlugs] = useState([])
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const activeFilterCount =
+    (roleFilter !== 'ALL' ? 1 : 0) +
+    (laneFilter !== 'ALL' ? 1 : 0) +
+    (signalFilter !== 'ALL' ? 1 : 0)
 
   const tierContext = useMemo(
     () => computeTierContext([...statsByHeroId.values()]),
@@ -63,6 +76,10 @@ export function TierListPage({
           const roles = Array.isArray(hero.roles) ? hero.roles : []
           if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
         }
+        if (laneFilter !== 'ALL') {
+          const lanes = Array.isArray(hero.lanes) ? hero.lanes : []
+          if (!lanes.some((l) => l.toLowerCase() === laneFilter.toLowerCase())) return false
+        }
         if (signalFilter !== 'ALL' && metaSignal?.id !== signalFilter) return false
         if (!q) return true
         return (
@@ -85,7 +102,22 @@ export function TierListPage({
         if (b[field] !== a[field]) return b[field] - a[field]
         return a.hero.name.localeCompare(b.hero.name)
       })
-  }, [heroes, statsByHeroId, tierContext, roleFilter, signalFilter, sortBy, query])
+  }, [heroes, statsByHeroId, tierContext, roleFilter, laneFilter, signalFilter, sortBy, query])
+
+  const compareHeroA = compareSlugs[0] ? heroes.find((h) => h.slug === compareSlugs[0]) : null
+  const compareHeroB = compareSlugs[1] ? heroes.find((h) => h.slug === compareSlugs[1]) : null
+
+  function handleHeroRowClick(hero) {
+    if (!compareMode) {
+      onSelectHeroDetail(hero)
+      return
+    }
+    setCompareSlugs((prev) => {
+      if (prev.includes(hero.slug)) return prev.filter((s) => s !== hero.slug)
+      if (prev.length >= 2) return [prev[1], hero.slug]
+      return [...prev, hero.slug]
+    })
+  }
 
   return (
     <div className="anim-tab space-y-3">
@@ -99,56 +131,51 @@ export function TierListPage({
               Tier otomatis dihitung dari Win, Pick, dan Ban Rate aktif. Ketuk hero untuk detail.
             </p>
           </div>
-          <select
-            aria-label="Pilih Rank Tier"
-            value={rankTier}
-            onChange={(e) => onRankTierChange(e.target.value)}
-            className="min-h-10 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2]"
-          >
-            {ACTIVE_RANK_TIERS.map((tier) => (
-              <option key={tier.id} value={tier.id}>{tier.label}</option>
-            ))}
-            {UNAVAILABLE_RANK_TIERS.map((tier) => (
-              <option key={tier.id} value={tier.id} disabled>{tier.label} (Segera hadir)</option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={compareMode}
+              onClick={() => {
+                setCompareMode((v) => !v)
+                setCompareSlugs([])
+              }}
+              className={`press-tactile inline-flex min-h-10 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
+                compareMode
+                  ? 'border-[#4D93F6] bg-[#4D93F6]/20 text-[#9CC0F8]'
+                  : 'border-[#2F3644] bg-[#15181E] text-[#ECEEF2] hover:border-[#4D93F6]'
+              }`}
+            >
+              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{compareMode ? `Pilih (${compareSlugs.length}/2)` : 'Bandingkan'}</span>
+              <span className="sm:hidden">{compareMode ? `${compareSlugs.length}/2` : 'VS'}</span>
+            </button>
+            <select
+              aria-label="Pilih Rank Tier"
+              value={rankTier}
+              onChange={(e) => onRankTierChange(e.target.value)}
+              className="min-h-10 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-xs font-semibold text-[#ECEEF2]"
+            >
+              {ACTIVE_RANK_TIERS.map((tier) => (
+                <option key={tier.id} value={tier.id}>{tier.label}</option>
+              ))}
+              {UNAVAILABLE_RANK_TIERS.map((tier) => (
+                <option key={tier.id} value={tier.id} disabled>{tier.label} (Segera hadir)</option>
+              ))}
+            </select>
+          </div>
         </div>
 
+        {/* Baris ringkas selalu tampil: Search + Sort + Filter toggle (mobile) */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role tier list">
-            {['ALL', ...STANDARD_ROLES].map((role) => {
-              const active = roleFilter === role
-              const meta = ROLE_META[role] || ROLE_META.ALL
-              const Icon = meta.icon
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setRoleFilter(role)}
-                  className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
-                    active
-                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
-                      : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                  <span>{role === 'ALL' ? 'Semua' : role}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="relative min-w-[180px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
+          <div className="relative min-w-[160px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8F96A3]" aria-hidden="true" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari nama atau alias..."
               aria-label="Cari hero di Tier List"
-              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:border-[#E2B455] focus:outline-none"
+              className="min-h-10 w-full rounded border border-[#2F3644] bg-[#15181E] pl-9 pr-3 text-xs text-[#ECEEF2] placeholder:text-[#8F96A3] focus:border-[#E2B455] focus:outline-none"
             />
           </div>
 
@@ -165,10 +192,83 @@ export function TierListPage({
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            aria-expanded={mobileFiltersOpen}
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold sm:hidden ${
+              mobileFiltersOpen || activeFilterCount > 0
+                ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                : 'border-[#2F3644] bg-[#15181E] text-[#ECEEF2]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="rounded bg-[#E2B455] px-1 text-[10px] font-bold leading-4 text-[#0E1013] tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* Filter sinyal meta kompak (rata-rata WR tier aktif sebagai acuan) */}
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter sinyal meta">
+        {/* Panel filter Role + Lane + Sinyal Meta (terbuka di desktop sm+, collapsible di mobile) */}
+        <div className={`${mobileFiltersOpen ? 'space-y-2' : 'hidden'} sm:block sm:space-y-2`}>
+          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role tier list">
+            {['ALL', ...STANDARD_ROLES].map((role) => {
+              const active = roleFilter === role
+              const meta = ROLE_META[role] || ROLE_META.ALL
+              const Icon = meta.icon
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setRoleFilter(role)}
+                  className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
+                    active
+                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                      : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                  <span>{role === 'ALL' ? 'Semua' : role}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Filter Lane (selaras dengan Draft & Squad) */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane tier list">
+            {['ALL', ...STANDARD_LANES].map((lane) => {
+              const active = laneFilter === lane
+              const shortLabel = lane === 'ALL' ? 'Semua Lane' : lane.replace(' Lane', '')
+              const mobileLabel = lane === 'ALL' ? 'Semua' : shortLabel
+              return (
+                <button
+                  key={lane}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setLaneFilter(lane)}
+                  className={`press-tactile inline-flex min-h-8 flex-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded border px-2 text-[10px] font-semibold sm:flex-initial sm:text-[11px] ${
+                    active
+                      ? 'border-[#4D93F6] bg-[#4D93F6]/18 text-[#9CC0F8]'
+                      : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
+                  }`}
+                >
+                  <LaneIcon lane={lane} className="hidden h-3 w-3 sm:block" />
+                  <span className="sm:hidden">{mobileLabel}</span>
+                  <span className="hidden sm:inline">{shortLabel}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Filter sinyal meta kompak (rata-rata WR tier aktif sebagai acuan) */}
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter sinyal meta">
           <button
             type="button"
             aria-pressed={signalFilter === 'ALL'}
@@ -218,6 +318,27 @@ export function TierListPage({
           <strong className="text-[#F4A6AF]">Trap:</strong> populer, WR di bawah rata-rata tier ·{' '}
           <span className="sm:hidden tabular-nums">Acuan WR: {tierContext.avgWr.toFixed(1)}%</span>
         </p>
+        </div>
+
+        {/* Banner panduan saat mode Bandingkan aktif */}
+        {compareMode && (
+          <div className="flex items-center justify-between gap-2 rounded border border-[#4D93F6]/50 bg-[#131C2B] px-3 py-1.5 text-xs text-[#9CC0F8]">
+            <span>
+              Ketuk <strong>2 hero</strong> untuk membandingkan statistik &amp; kurva durasi ({compareSlugs.length}/2 dipilih).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCompareMode(false)
+                setCompareSlugs([])
+              }}
+              aria-label="Batalkan perbandingan"
+              className="flex h-6 w-6 items-center justify-center rounded hover:bg-white/10"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Broadcast Table */}
@@ -249,16 +370,18 @@ export function TierListPage({
           <ul className="divide-y divide-[#232732]">
             {rows.map(({ hero, stat, wr, pr, br, trendBan, metaSignal }, idx) => {
               const wrBar = wr >= 0 ? Math.max(8, Math.min(100, (wr - 40) * 5)) : 0
+              const isCompareSelected = compareMode && compareSlugs.includes(hero.slug)
+              const inPool = heroPoolSlugs.has(hero.slug)
               return (
                 <li
                   key={hero.slug}
                   style={idx < 10 ? { '--stagger-i': idx } : undefined}
-                  className={idx < 10 ? 'anim-row-in' : undefined}
+                  className={`${idx < 10 ? 'anim-row-in ' : ''}flex items-center ${isCompareSelected ? 'bg-[#17253B]' : ''}`}
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectHeroDetail(hero)}
-                    className="grid min-h-15 w-full grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[#1B1F28] md:grid-cols-[1fr_140px_100px_auto] md:gap-4"
+                    onClick={() => handleHeroRowClick(hero)}
+                    className="grid min-h-15 flex-1 grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[#1B1F28] md:grid-cols-[1fr_140px_100px_auto] md:gap-4"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="font-display w-5 shrink-0 text-center text-sm font-bold text-[#676E7D] tabular-nums">
@@ -340,12 +463,36 @@ export function TierListPage({
                       </span>
                     </div>
                   </button>
+                  {onTogglePoolHero && !compareMode && (
+                    <button
+                      type="button"
+                      aria-pressed={inPool}
+                      aria-label={inPool ? `Hapus ${hero.name} dari Hero Pool` : `Tambahkan ${hero.name} ke Hero Pool`}
+                      title={inPool ? 'Hapus dari Hero Pool' : 'Tandai sebagai Hero Andalan'}
+                      onClick={() => onTogglePoolHero(hero, hero.roles?.[0])}
+                      className="press-tactile mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded border border-transparent text-[#8F96A3] hover:border-[#2F3644] hover:text-[#E2B455]"
+                    >
+                      <Star className={`h-3.5 w-3.5 ${inPool ? 'fill-[#E2B455] text-[#E2B455]' : ''}`} aria-hidden="true" />
+                    </button>
+                  )}
                 </li>
               )
             })}
           </ul>
         )}
       </div>
+
+      <HeroCompareModal
+        heroA={compareHeroA}
+        heroB={compareHeroB}
+        heroes={heroes}
+        heroStats={heroStats}
+        heroTags={heroTags}
+        statsByHeroId={statsByHeroId}
+        rankTier={rankTier}
+        activeWindow={activeWindow}
+        onClose={() => setCompareSlugs([])}
+      />
     </div>
   )
 }

@@ -543,8 +543,70 @@ function buildSpellAndEmblemAdvice(summary, recipient, allItems) {
   }
 }
 
+function buildBootsAdvice(summary, recipient, allItems) {
+  const isMage = recipient.archetype === 'mage'
+  const isMarksman = recipient.archetype === 'marksman'
+  const isTankOrFighter = recipient.archetype === 'tank_roam' || recipient.archetype === 'fighter'
+  const isAssassin = recipient.archetype === 'assassin'
+
+  let pick = null
+  if (summary.ccCount >= 2) {
+    pick = {
+      slug: 'tough-boots',
+      name: 'Tough Boots',
+      note: 'Kurangi durasi CC musuh & tambah Magic Defense sejak early.',
+    }
+  } else if (
+    summary.magicScore >= 3 ||
+    summary.magicBurstHeroes.length >= 2 ||
+    (summary.magicScore > summary.physicalScore && summary.magicScore >= 2)
+  ) {
+    pick = {
+      slug: 'tough-boots',
+      name: 'Tough Boots',
+      note: 'Tahan poke/burst Magic musuh & pangkas durasi CC.',
+    }
+  } else if (
+    summary.physBasicDpsHeroes.length >= 2 ||
+    summary.physicalScore >= 3 ||
+    (isTankOrFighter && summary.physicalScore > summary.magicScore)
+  ) {
+    pick = {
+      slug: 'warrior-boots',
+      name: 'Warrior Boots',
+      note: 'Tambah Physical Defense terhadap basic attack & tekanan lane fisik.',
+    }
+  } else if (isMage) {
+    pick = {
+      slug: 'arcane-boots',
+      name: 'Arcane Boots',
+      note: 'Magic Penetration early untuk memperbesar burst skill mage.',
+    }
+  } else if (isMarksman) {
+    pick = {
+      slug: 'swift-boots',
+      name: 'Swift Boots',
+      note: 'Tambahan Attack Speed untuk farming & DPS lebih cepat.',
+    }
+  } else if (isAssassin) {
+    pick = {
+      slug: 'magic-shoes',
+      name: 'Magic Shoes',
+      note: 'Cooldown Reduction untuk rotasi & eksekusi skill lebih sering.',
+    }
+  } else {
+    pick = {
+      slug: 'tough-boots',
+      name: 'Tough Boots',
+      note: 'Opsi sepatu aman melawan CC & damage campuran.',
+    }
+  }
+
+  return findCatalogEntry(allItems, pick.slug, pick.name, 'movement', pick.note)
+}
+
 /**
- * Analisis komposisi musuh dan hasilkan flag Adaptive Build (item, spell, emblem, prioritas defense)
+ * Analisis komposisi musuh dan hasilkan flag Adaptive Build (item, sepatu, spell, emblem, prioritas defense)
  * yang menyesuaikan hero/role penerima (tetap backward-compatible tanpa argumen tim).
  */
 export function getAdaptiveBuildAdvice({
@@ -584,6 +646,7 @@ export function getAdaptiveBuildAdvice({
         overrideNote: recipient.overrideNote,
       },
       flags: [],
+      boots: null,
       spells: [],
       emblems: [],
       hasCuratedItems: getCuratedItems(items).length > 0,
@@ -824,6 +887,7 @@ export function getAdaptiveBuildAdvice({
     }
   }
 
+  const boots = buildBootsAdvice(summary, recipient, items)
   const { spells, emblems } = buildSpellAndEmblemAdvice(summary, recipient, items)
 
   return {
@@ -841,6 +905,7 @@ export function getAdaptiveBuildAdvice({
       overrideNote: recipient.overrideNote,
     },
     flags,
+    boots,
     spells,
     emblems,
     hasCuratedItems: curatedItems.length > 0,

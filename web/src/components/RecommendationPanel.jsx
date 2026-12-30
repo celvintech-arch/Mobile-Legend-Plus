@@ -92,6 +92,7 @@ export function RecommendationPanel({
   const [prioritizePool, setPrioritizePool] = useState(true)
   const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
   const [baneBuildVariant, setBaneBuildVariant] = useState('magic')
+  const [showScoreHelp, setShowScoreHelp] = useState(false)
   const lastPhaseRef = useRef(null)
 
   const allyHeroes = useMemo(() => {
@@ -345,6 +346,24 @@ export function RecommendationPanel({
             </div>
           </div>
 
+          {showScoreHelp && (
+            <div
+              role="note"
+              className="flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318] px-3 py-1.5 text-[10px] text-[#C4CAD4]"
+            >
+              <span>
+                <strong className="text-[#F1D28A]">Skor Pick (0–100):</strong> gabungan counter musuh, sinergi tim, keseimbangan komposisi, meta aktif, &amp; Hero Pool.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowScoreHelp(false)}
+                className="shrink-0 font-semibold text-[#9A9FA9] hover:text-white"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           {pickResult.recommendations.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
               <p className="text-xs text-[#9A9FA9]">
@@ -462,8 +481,13 @@ export function RecommendationPanel({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <div className="text-right leading-none">
-                      <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3]">
+                    <button
+                      type="button"
+                      onClick={() => setShowScoreHelp((v) => !v)}
+                      title="Ketuk untuk penjelasan skor Pick"
+                      className="text-right leading-none hover:opacity-90"
+                    >
+                      <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3] underline decoration-[#4E5564] decoration-dotted underline-offset-2">
                         Skor
                       </span>
                       <span className={`font-display text-lg font-bold leading-none tabular-nums ${
@@ -471,7 +495,7 @@ export function RecommendationPanel({
                       }`}>
                         {rec.score.toFixed(0)}
                       </span>
-                    </div>
+                    </button>
                     {hasEmptyAllyPick && (
                       <button
                         type="button"
@@ -719,32 +743,50 @@ export function RecommendationPanel({
                 </div>
               )}
 
-              {(buildAdvice.spells?.length > 0 || buildAdvice.emblems?.length > 0) && (
-                <div className="grid grid-cols-1 gap-2 px-3 py-2.5 sm:grid-cols-2">
-                  {buildAdvice.spells?.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
-                        Battle Spell
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {buildAdvice.spells.map((it) => (
-                          <ItemBadge key={`sp-${it.slug}`} item={it} />
-                        ))}
+              {(buildAdvice.boots || buildAdvice.spells?.length > 0 || buildAdvice.emblems?.length > 0) && (
+                <div className="space-y-2.5 bg-[#12151B]/60 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">
+                    <span className="rounded bg-[#1B2332] px-1.5 py-0.5 text-[#9CC0F8]">1. Sepatu</span>
+                    <span>→</span>
+                    <span className="rounded bg-[#241316] px-1.5 py-0.5 text-[#F4A6AF]">2. Counter &amp; Bertahan</span>
+                    <span className="ml-auto text-[9px] font-normal normal-case text-[#9A9FA9]">
+                      Lengkapi sisa slot dengan item core hero kamu · ketuk item untuk alasan
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {buildAdvice.boots && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                          Rekomendasi Sepatu
+                        </span>
+                        <ItemBadge item={buildAdvice.boots} />
                       </div>
-                    </div>
-                  )}
-                  {buildAdvice.emblems?.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
-                        Emblem Talent
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {buildAdvice.emblems.map((it) => (
-                          <ItemBadge key={`em-${it.slug}`} item={it} />
-                        ))}
+                    )}
+                    {buildAdvice.spells?.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                          Battle Spell
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {buildAdvice.spells.map((it) => (
+                            <ItemBadge key={`sp-${it.slug}`} item={it} />
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                    {buildAdvice.emblems?.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                          Emblem Talent
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {buildAdvice.emblems.map((it) => (
+                            <ItemBadge key={`em-${it.slug}`} item={it} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

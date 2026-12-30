@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, RotateCcw, Search, Undo2, Zap } from 'lucide-react'
+import { Bot, FastForward, MoreHorizontal, RotateCcw, Search, Share2, Sparkles, Undo2, Zap } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { HeroAvatar } from './HeroAvatar'
@@ -20,8 +20,12 @@ export function QuickDraftBar({
   nextTurn = null,
   isFirstPick = true,
   onToggleFirstPick,
+  skipBans = false,
+  onToggleSkipBans,
   onQuickFillSlot,
   onToggleSim,
+  onLoadSampleDraft,
+  onShareDraft,
   onUndoDraft,
   canUndo = false,
   onResetDraft,
@@ -30,6 +34,7 @@ export function QuickDraftBar({
   focusTrigger = 0,
 }) {
   const [query, setQuery] = useState('')
+  const [actionsOpen, setActionsOpen] = useState(false)
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -236,25 +241,63 @@ export function QuickDraftBar({
         )}
 
         <div className={`flex shrink-0 items-center gap-1 ${simEnabled ? 'ml-auto' : ''}`}>
-          <button
-            type="button"
-            onClick={onToggleSim}
-            title="Buka mode latihan / simulasi draft vs Bot (tidak mengubah riwayat)"
-            aria-pressed={simEnabled}
-            className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-1.5 text-xs font-semibold sm:px-2.5 ${
-              simEnabled
-                ? 'bg-[#E2B455]/22 text-[#F1D28A]'
-                : 'bg-[#1D212A] text-[#C4CAD4] hover:text-[#F1D28A]'
-            }`}
-          >
-            <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="md:hidden">
-              {simEnabled ? 'Stop' : 'Contoh'}
-            </span>
-            <span className="hidden md:inline">
-              {simEnabled ? 'Stop' : hasAnySelection ? 'Auto-Isi' : 'Contoh 5v5'}
-            </span>
-          </button>
+          {/* Desktop inline secondary actions */}
+          <div className="hidden items-center gap-1 md:flex">
+            {!simEnabled && onToggleSkipBans && (
+              <button
+                type="button"
+                aria-pressed={skipBans}
+                onClick={() => onToggleSkipBans((v) => !v)}
+                title="Lewati fase ban dan langsung isi Pick Tim/Musuh"
+                className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2 text-[11px] font-semibold ${
+                  skipBans
+                    ? 'bg-[#4D93F6]/25 text-[#9CC0F8] ring-1 ring-[#4D93F6]/60'
+                    : 'bg-[#1D212A] text-[#C4CAD4] hover:text-white'
+                }`}
+              >
+                <FastForward className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{skipBans ? 'Lewati Ban: ON' : 'Langsung Pick'}</span>
+              </button>
+            )}
+            {!simEnabled && !hasAnySelection && onLoadSampleDraft && (
+              <button
+                type="button"
+                onClick={onLoadSampleDraft}
+                title="Isi instan contoh draft 5v5 untuk mencoba Gameplan, Build & Duel"
+                className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#E2B455]/18 px-2 text-xs font-semibold text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Contoh 5v5</span>
+              </button>
+            )}
+            {!simEnabled && hasAnySelection && onShareDraft && (
+              <button
+                type="button"
+                onClick={onShareDraft}
+                title="Salin tautan draft ini untuk dibagikan"
+                aria-label="Bagikan draft"
+                className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2 text-xs font-semibold text-[#C4CAD4] hover:text-[#9CC0F8]"
+              >
+                <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Bagikan</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleSim}
+              title="Mode latihan simulasi draft vs Bot (dengan timer 30 detik)"
+              aria-pressed={simEnabled}
+              className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold ${
+                simEnabled
+                  ? 'bg-[#E2B455]/22 text-[#F1D28A]'
+                  : 'bg-[#1D212A] text-[#C4CAD4] hover:text-[#F1D28A]'
+              }`}
+            >
+              <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{simEnabled ? 'Stop Latihan' : 'Latihan'}</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onUndoDraft}
@@ -277,8 +320,86 @@ export function QuickDraftBar({
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span className="hidden md:inline">Reset</span>
           </button>
+
+          {/* Mobile compact menu toggle for secondary actions */}
+          <button
+            type="button"
+            aria-expanded={actionsOpen}
+            aria-label="Aksi tambahan draft"
+            onClick={() => setActionsOpen((v) => !v)}
+            className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold md:hidden ${
+              actionsOpen || skipBans || simEnabled
+                ? 'bg-[#E2B455]/22 text-[#F1D28A]'
+                : 'bg-[#1D212A] text-[#C4CAD4]'
+            }`}
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
+
+      {/* Mobile collapsible secondary actions strip */}
+      {actionsOpen && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#20242E] bg-[#12151B] px-2.5 py-2 md:hidden">
+          {!simEnabled && onToggleSkipBans && (
+            <button
+              type="button"
+              aria-pressed={skipBans}
+              onClick={() => {
+                onToggleSkipBans((v) => !v)
+                setActionsOpen(false)
+              }}
+              className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded px-2.5 text-[11px] font-semibold ${
+                skipBans
+                  ? 'bg-[#4D93F6]/25 text-[#9CC0F8] ring-1 ring-[#4D93F6]/60'
+                  : 'bg-[#1D212A] text-[#ECEEF2]'
+              }`}
+            >
+              <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{skipBans ? 'Lewati Ban: ON' : 'Langsung Pick'}</span>
+            </button>
+          )}
+          {!simEnabled && !hasAnySelection && onLoadSampleDraft && (
+            <button
+              type="button"
+              onClick={() => {
+                onLoadSampleDraft()
+                setActionsOpen(false)
+              }}
+              className="press-tactile inline-flex min-h-8 items-center gap-1 rounded bg-[#E2B455]/18 px-2.5 text-[11px] font-semibold text-[#F1D28A]"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Contoh 5v5</span>
+            </button>
+          )}
+          {!simEnabled && hasAnySelection && onShareDraft && (
+            <button
+              type="button"
+              onClick={() => {
+                onShareDraft()
+                setActionsOpen(false)
+              }}
+              className="press-tactile inline-flex min-h-8 items-center gap-1 rounded bg-[#1D212A] px-2.5 text-[11px] font-semibold text-[#ECEEF2]"
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Bagikan Draft</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              onToggleSim()
+              setActionsOpen(false)
+            }}
+            className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded px-2.5 text-[11px] font-semibold ${
+              simEnabled ? 'bg-[#E2B455]/22 text-[#F1D28A]' : 'bg-[#1D212A] text-[#ECEEF2]'
+            }`}
+          >
+            <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{simEnabled ? 'Stop Latihan Bot' : 'Latihan Bot'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Baris 2: 1-row quick tap suggestion strip (dengan fade tepi kanan sebagai indikator scroll) */}
       {!simEnabled && nextTurn && suggestions.length > 0 && (

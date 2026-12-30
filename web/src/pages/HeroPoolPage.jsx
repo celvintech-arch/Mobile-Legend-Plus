@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { Download, Search, Trash2, Upload, X } from 'lucide-react'
-import { STANDARD_ROLES } from '../lib/dataCache'
+import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
 import { exportHeroPoolJson, parseImportedHeroPool } from '../lib/heroPool'
 import { HeroPortraitTile } from '../components/HeroPortraitTile'
+import { LaneIcon } from '../components/LaneIcon'
 import { PersonalStatsPanel } from '../components/PersonalStatsPanel'
 import { SquadPanel } from '../components/SquadPanel'
 import { ROLE_META } from '../components/RoleMeta'
@@ -12,6 +13,7 @@ export function HeroPoolPage({
   heroPool,
   heroPoolSlugs,
   onToggleHero,
+  onToggleHeroLane = null,
   onReplacePool,
   onClearPool,
   heroStats = [],
@@ -32,6 +34,7 @@ export function HeroPoolPage({
 }) {
   const [localSubTab, setLocalSubTab] = useState('heroes')
   const [activeRole, setActiveRole] = useState(STANDARD_ROLES[0])
+  const [editingHeroSlug, setEditingHeroSlug] = useState(null)
   const [query, setQuery] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
   const [feedback, setFeedback] = useState(null)
@@ -44,6 +47,19 @@ export function HeroPoolPage({
   }
 
   const totalUnique = heroPoolSlugs.size
+  const laneCoverage = useMemo(
+    () =>
+      STANDARD_LANES.map((lane) => ({
+        lane,
+        short: lane.replace(' Lane', ''),
+        count: Array.isArray(heroPool?.[lane]) ? heroPool[lane].length : 0,
+      })),
+    [heroPool]
+  )
+  const editingHero = useMemo(
+    () => (editingHeroSlug ? heroes.find((h) => h.slug === editingHeroSlug) : null),
+    [editingHeroSlug, heroes]
+  )
 
   const roleCounts = useMemo(() => {
     const map = {}
@@ -223,6 +239,70 @@ export function HeroPoolPage({
               </div>
             )}
 
+            {/* Ringkasan cakupan 5 Lane (sinkron dengan Draft & Squad) */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="font-semibold uppercase tracking-wider text-[#9A9FA9]">Cakupan Lane:</span>
+              {laneCoverage.map((lc) => (
+                <span
+                  key={lc.lane}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold tabular-nums ${
+                    lc.count === 0
+                      ? 'border-[#5B4922] bg-[#1F190D] text-[#F1D28A]'
+                      : 'border-[#284D3D] bg-[#111D18] text-[#8CD5B2]'
+                  }`}
+                >
+                  <LaneIcon lane={lc.lane} className="h-3 w-3" />
+                  <span>{lc.short}</span>
+                  <strong>{lc.count}</strong>
+                </span>
+              ))}
+            </div>
+
+            {/* Editor Multi-Lane Flex untuk hero yang baru ditandai */}
+            {onToggleHeroLane && editingHero && heroPoolSlugs.has(editingHero.slug) && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded border border-[#2F3644] bg-[#12151B] px-2.5 py-2 text-[11px]">
+                <span className="font-semibold text-[#ECEEF2]">
+                  Lane <strong className="text-[#F1D28A]">{editingHero.name}</strong> (bisa lebih dari 1):
+                </span>
+                {STANDARD_LANES.map((lane) => {
+                  const active = (heroPool?.[lane] || []).includes(editingHero.slug)
+                  return (
+                    <button
+                      key={`fx-${lane}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onToggleHeroLane(editingHero, lane)}
+                      className={`press-tactile rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                        active
+                          ? 'border-[#4D93F6] bg-[#4D93F6]/22 text-[#9CC0F8]'
+                          : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+                      }`}
+                    >
+                      {lane.replace(' Lane', '')}
+                    </button>
+                  )
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleHero(editingHero, activeRole)
+                    setEditingHeroSlug(null)
+                  }}
+                  className="press-tactile rounded border border-[#562A32] bg-[#1D1316] px-2 py-0.5 text-[10px] font-semibold text-[#F4A6AF] hover:bg-[#E05263] hover:text-white"
+                >
+                  Hapus dari Pool
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingHeroSlug(null)}
+                  aria-label="Tutup pengatur lane"
+                  className="ml-auto flex h-6 w-6 items-center justify-center text-[#9A9FA9] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih role hero pool">
                 {STANDARD_ROLES.map((role) => {
@@ -294,7 +374,19 @@ export function HeroPoolPage({
                   hero={hero}
                   selected={heroPoolSlugs.has(hero.slug)}
                   showCheck
-                  onClick={() => onToggleHero(hero, activeRole)}
+                  onClick={() => {
+                    const wasSelected = heroPoolSlugs.has(hero.slug)
+                    if (!wasSelected) {
+                      onToggleHero(hero, activeRole)
+                      if (onToggleHeroLane) setEditingHeroSlug(hero.slug)
+                    } else if (onToggleHeroLane && editingHeroSlug !== hero.slug) {
+                      // Hero sudah terpilih: buka editor multi-lane dulu agar tidak terhapus tidak sengaja
+                      setEditingHeroSlug(hero.slug)
+                    } else {
+                      onToggleHero(hero, activeRole)
+                      if (editingHeroSlug === hero.slug) setEditingHeroSlug(null)
+                    }
+                  }}
                 />
               ))}
             </div>
