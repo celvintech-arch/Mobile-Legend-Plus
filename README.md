@@ -1,43 +1,42 @@
-# Aplikasi ML Plus — Draft Helper MLBB (v1.0a)
+# Aplikasi ML Plus — Draft Helper MLBB (v1.3)
 
 Aplikasi pendamping (*second-screen* Web/PWA) non-komersial dan *fan-made* untuk membantu keputusan cepat saat **draft pick rank** Mobile Legends: Bang Bang (20–30 detik per giliran), sekaligus evaluasi pasca-pertandingan dan perencanaan squad mabar.
 
-> **Versi saat ini:** `v1.0a` (commit `063d72d`) • **Patch aktif:** `2.2.38`
+> **Versi saat ini:** `v1.3` (commit `0d507df`) • **Patch aktif:** `2.2.38`
 >
 > **Prinsip Keamanan Akun:** 100% pasif dan input manual di perangkat terpisah (HP kedua/laptop). Aplikasi ini **tidak** membaca memori game, tidak memodifikasi klien game, dan tidak melakukan otomatisasi input.
 
 ---
 
-## Fitur Aktif (`v1.0a`)
+## Fitur Aktif (`v1.3`)
 
-### 1. Draft 5v5, Smart Ban & Simulasi
-- Rekomendasi pick 5v5 berbasis mesin skor pure JS (`web/src/lib/scoring.js`) dengan bobot C-Y-B-M-P, kesesuaian `targetLane` aktif, prioritas Hero Pool spesifik-lane, evaluasi celah komposisi (termasuk arah rekomendasi item *Anti-Heal*), serta tab **Smart Ban**.
-- **Team Power Meter & Power Curve `timeline_wr` (`web/src/lib/powerCurve.js`):** grafik mini inline SVG 6 titik (`10–12m` s.d. `20+m`) berbasis data `timeline_wr` dari Rone Arena API untuk tier `all` & `mythic` (fallback otomatis `tier → mythic → all`) lengkap dengan *timing verdict*.
+### 1. Draft 5v5, Scoring Engine v2, Smart Ban & Simulasi
+- **Scoring Engine v2 (`web/src/lib/scoring.js`):** bobot C-Y-B-M-P dinamis per fase draft, kurva *soft-cap* `tanh` (memisahkan S+ dari S/A tanpa plafon jenuh `100`), penalti duplikasi lane saat `targetLane='ALL'`, anti *double-counting* counter/sinergi, **`Smart Ban v2`** (meredam *Trap Pick* ber-WR rendah dengan `sample_confidence` shrinkage), serta penyelarasan halus prediksi 5v5 terhadap `timeline_wr`.
+- **Alur Cepat Mobile-First (`QuickDraftBar` + `DraftPage`):** tombol **`Undo`** (stack 30 langkah), mode **`Langsung Pick / Lewati Ban`**, **`Contoh 5v5`** instan (10 hero unik seimbang 5 lane) terpisah dari **`Latihan Bot`** (timer 30 detik mendukung `Epic 6 Ban`, `Legend 8 Ban`, `Ranked 10-Ban`, dan `MPL`), **auto-simpan draft aktif** di `localStorage` (`mlplus_active_draft_v1`), kartu sambutan singkat 1× untuk pengguna baru, menu aksi sekunder `⋯` rapi di HP, serta tombol **`Bagikan Draft`** (`buildDraftShareUrl` + kotak salin manual fallback bila clipboard dibatasi).
+- **Team Power Meter & Power Curve `timeline_wr` (`web/src/lib/powerCurve.js`):** header jujur **`Est. Keunggulan Draft`** lengkap dengan breakdown `Komposisi · Counter · Sinergi · Meta`, label `Magic % • Phys %`, grafik mini inline SVG 6 titik (`10–12m` s.d. `20+m`) untuk tier `all` & `mythic` (fallback otomatis `tier → mythic → all`), dan *timing verdict* berbasis selisih absolut `p.diff` yang selalu selaras dengan garis grafik.
 - **5 Kartu Duel Lane (`web/src/lib/laneDuels.js`):** tab `Duel` saat 5v5 penuh yang memetakan 5 lane unik (`EXP`, `Jungle`, `Mid`, `Gold`, `Roam`), status (`Unggul` / `Seimbang` / `Waspada`), sumber keunggulan, dan 1 kalimat taktik cepat.
-- **Gameplan Patch `2.2.38` (`web/src/lib/gameplan.js`):** panduan objektif/tempo kontekstual (EXP scaling, risiko early invade +20% damage jungle sendiri, Golden Turret Hybrid Defense, respawn 18 menit pertama) ditambah micro-reference **Retribution dinamis** (`1000 + 200 × menit`).
-- Dilengkapi `DraftSimulatorBar`, `QuickDraftBar`, tombol `Simpan` draft (guard anti-duplikat), serta berbagi tautan draft (`web/src/lib/draftShare.js`).
+- **Gameplan Patch `2.2.38` (`web/src/lib/gameplan.js`):** panduan objektif/tempo kontekstual (EXP scaling, risiko early invade +20% damage jungle sendiri, Golden Turret Hybrid Defense, respawn 18 menit pertama), variasi target sustain (`Putus Heal` / `Pecah Shield`) dengan warna prioritas berbeda, serta micro-reference **Retribution dinamis** (`1000 + 200 × menit`).
+- **`HeroDetailModal` & `HeroPickerModal`:** label tag ramah pemain (`web/src/lib/tagLabels.js`, bukan slug internal), daftar `Kuat Melawan` / `Waspada Melawan` / `Sinergi Populer` yang bisa diketuk untuk loncat antar-hero, mini SVG `timeline_wr` per hero, tombol aksi cepat (`+ Hero Pool` / `Pick Tim` / `Ban`), serta filter **Lane** di `HeroPickerModal`.
 
-### 2. Tier List & Sinyal Meta
-- Halaman **Tier List** (`web/src/pages/TierListPage.jsx`) dengan 6 rank tier aktif (`all`, `epic`, `legend`, `mythic`, `honor`, `glory`).
-- Lencana otomatis **`Trap Pick`** dan **`Hidden Gem`** dari `classifyMetaSignal(...)` yang memperhitungkan `win_rate`, `pick_rate`, `ban_rate`, serta guard minimum `sample_confidence` per tier.
+### 2. Tier List, Sinyal Meta & Bandingkan 2 Hero
+- Halaman **Tier List** (`web/src/pages/TierListPage.jsx`) dengan 6 rank tier aktif (`all`, `epic`, `legend`, `mythic`, `honor`, `glory`), filter **Role**, **Lane**, dan **Sinyal Meta** (collapsible di balik tombol **`Filter`** pada mobile agar Hero #1 langsung terlihat).
+- Lencana otomatis **`Trap Pick`** dan **`Hidden Gem`** dari `classifyMetaSignal(...)` (beserta legenda ringkas & tooltip kolom `Pick`/`Ban`), tombol cepat **`★`** tandai Hero Pool di tiap baris, serta mode **`Bandingkan` (`VS`)** ([`HeroCompareModal.jsx`](web/src/components/HeroCompareModal.jsx)) untuk membandingkan statistik, spike/damage, kurva durasi SVG, dan tag mekanik 2 hero sekaligus.
 
-### 3. Adaptive Build v2 (Role/Hero-Aware)
+### 3. Adaptive Build v2 (Role/Hero-Aware & Sepatu)
 - Ditenagai `web/src/lib/adaptiveBuild.js` berbasis `tags`/`triggers` kurasi (35 item terkurasi, termasuk **`chastise-pauldron`** untuk anti-attack speed/burst dan **`fleeting-time`** `ult_cdr` khusus hero ult-reliant).
+- Menampilkan **`1. Sepatu → 2. Counter & Bertahan`** (rekomendasi `boots` kontekstual seperti `Tough Boots`, `Warrior Boots`, `Arcane/Swift/Magic Shoes`) dengan badge item **tap-to-explain** di HP (`ItemBadge.jsx`).
 - **Role/Hero-Aware:** saran item menyesuaikan penerima (Tank/Roam vs Fighter vs Marksman vs Mage/Assassin), membedakan ancaman *Magic Burst vs Magic DPS* dan *Phys Skill Burst vs Basic Attack/Crit*, mengaktifkan tag **`anti_burst`**, serta memberi rekomendasi dasar Battle Spell/Emblem.
 - **Dukungan Hero Khusus & `mixed`:**
   - **Bane (`bane`):** toggle mini **`Magic | Physical`** (`buildVariant`) langsung di header kartu Build.
   - **Edith (`edith`):** `overrideNote` konversi defense → `3.5 Magic Power` saat *Primal Wrath* (prioritas `thunder-belt` & `oracle`, tanpa item flat magic power).
   - **Marcel (`marcel`):** override defense = damage (tanpa item damage fisik biasa).
 
-### 4. Outcome Loop (`W`/`L`), `Statistik Saya` & Anti-Tilt
-- Riwayat draft (`web/src/lib/draftHistory.js`, backward-compatible) menyimpan `predictedWinPct`, tombol 1-ketuk **`W` / `L`**, detail opsional (`Hero Saya`, `Lane`, `Musuh Tersulit`), serta **Export/Import JSON** tervalidasi.
-- Panel **`Statistik Saya`** (`web/src/components/PersonalStatsPanel.jsx` + `web/src/lib/draftAnalytics.js`): ringkasan WR & streak, **kalibrasi prediksi `TeamPowerMeter`** (guard `< 5` sampel), performa Hero & 5 Lane, **Personal Nemesis**, saran tambah/tinjau Hero Pool, dan banner lembut **anti-tilt** saat `loseStreak >= 3`.
+### 4. Halaman `Pool` (3 Sub-Tab): Hero Saya, Riwayat & Scan, Mabar / Squad
+- **`Hero Saya` (`web/src/pages/HeroPoolPage.jsx`):** grid centang hero per role, **ringkasan cakupan 5 Lane** (menyorot lane kosong), **editor multi-lane flex** (aman untuk hero yang sudah terpilih dengan tombol eksplisit `Hapus dari Pool`), serta `Export Pool` / `Import Pool`.
+- **`Riwayat & Scan` (`web/src/components/PersonalStatsPanel.jsx` + `web/src/lib/draftAnalytics.js`):** langsung terbuka penuh dengan tombol utama **`Scan Screenshot`**, riwayat draft backward-compatible (`predictedWinPct`, `W`/`L`, `Hero Saya`, `Lane`, `Musuh Tersulit`, `Export/Import Riwayat`), kalibrasi prediksi `TeamPowerMeter` (guard `< 5` sampel), performa Hero/Lane, **Personal Nemesis**, saran Hero Pool, dan banner lembut **anti-tilt** saat `loseStreak >= 3`.
+- **`Mabar / Squad` (`web/src/components/SquadPanel.jsx` + `web/src/lib/squadPlanner.js`):** 100% client-side untuk 2–5 pemain, bagikan pool lewat kode/tautan **`?sq=...`** (auto-pindah ke sub-tab `Mabar / Squad` + pembersihan URL), guard duplikat/self-invite, fallback clipboard aman, optimizer 5 lane unik + kombo sinergi, dan tombol **`Muat ke Draft 5v5`** dengan sanitasi konflik.
 
-### 5. Squad / Mabar Mode (Tanpa Login)
-- Panel **`Squad`** (`web/src/components/SquadPanel.jsx` + `web/src/lib/squadPlanner.js`) 100% client-side untuk 2–5 pemain.
-- Bagikan Hero Pool lewat kode/tautan **`?sq=...`** (auto-import saat link dibuka + pembersihan URL via `replaceState`), guard duplikat/self-invite, fallback clipboard aman, optimizer pembagian 5 lane unik + kombo sinergi hero, dan tombol **`Muat ke Draft 5v5`** dengan sanitasi konflik ban/pick.
-
-### 6. Post-Match Screenshot Scanner (Lazy-Loaded OCR)
+### 5. Post-Match Screenshot Scanner (Lazy-Loaded OCR)
 - Modal **`Scan Screenshot`** (`web/src/components/PostMatchScanModal.jsx`, `web/src/lib/screenshotScanner.js`, `web/src/lib/ocrParser.js`) untuk membaca `VICTORY`/`DEFEAT`, skor tim/musuh, durasi (`MM:SS`), dan kandidat `K/D/A`.
 - Menggunakan **`tesseract.js@7.0.0`** yang **strictly lazy-loaded** (`await import('tesseract.js')` — tidak membebani bundle awal `index-*.js` dan tidak masuk `modulepreload`).
 - Dilengkapi preprocessing `<canvas>`, timeout guard 60 detik + `errorHandler`, pembersihan `worker.terminate()` & `URL.revokeObjectURL`, serta layar konfirmasi 1-tap dengan peringatan `needsReview` bila confidence `< 80%`.
@@ -61,7 +60,7 @@ Supabase PostgreSQL (6 tabel · RLS aktif · publik HANYA SELECT)
 Browser / PWA
   ├── Snapshot meta Supabase  ──► IndexedDB (web/src/lib/idbCache.js + dataCache.js,
   │                               fallback otomatis localStorage saat Private Browsing)
-  ├── Data pribadi lokal      ──► localStorage (heroPool, draftHistory, squadMembers)
+  ├── Data pribadi lokal      ──► localStorage (activeDraft, heroPool, draftHistory, squadMembers)
   └── Post-Match OCR          ──► Lazy chunk tesseract.js v7 (di luar initial bundle)
 ```
 
@@ -103,7 +102,7 @@ Prasyarat: **Node.js LTS** (20+/22) dan **Python 3.10+** (CI memakai Python 3.12
    npm run dev
    ```
    *(Catatan Windows PowerShell: bila `npm.ps1` diblokir ExecutionPolicy, gunakan `npm.cmd`.)*
-4. Jalankan seluruh unit test frontend (34 skenario + Bonus Smart Ban, termasuk Power Curve, Lane Duels, Personal Analytics, Squad Planner, Bane/Edith, anti-drift 23 tag `schema.sql`, `ocrParser`, dan `draftHistory`):
+4. Jalankan seluruh unit test frontend (43 skenario + Bonus Smart Ban, termasuk Scoring Engine v2 monotonicity, penalti duplikasi lane, Smart Ban v2, Power Curve guard absolut, Lane Duels, Personal Analytics, Squad Planner, Bane/Edith/boots, anti-drift 23 tag `schema.sql` & `tagLabels.js`, `ocrParser`, `draftHistory`, `skipBans`, dan `pickSampleDraft5v5`):
    ```powershell
    npm run test:scoring
    ```
