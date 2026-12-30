@@ -12,8 +12,10 @@ import {
   detectDraftPhase,
   getDraftRecommendations,
   getSmartBanRecommendations,
+  normalizeMatchupDelta,
 } from '../src/lib/scoring.js'
-import { getAdaptiveBuildAdvice } from '../src/lib/adaptiveBuild.js'
+import { getCuratedItems, isDeprecatedItem, LEGACY_ITEM_SLUGS } from '../src/lib/itemFilters.js'
+import { getAdaptiveBuildAdvice, getHeroBaseBuildAdvice } from '../src/lib/adaptiveBuild.js'
 import { buildDraftShareUrl, parseDraftFromSearch } from '../src/lib/draftShare.js'
 import {
   chooseBotHero,
@@ -36,7 +38,7 @@ import {
   optimizeSquadAssignments,
 } from '../src/lib/squadPlanner.js'
 import { computeGameplan, getRetributionDamage, RETRIBUTION_REFERENCE } from '../src/lib/gameplan.js'
-import { computeTeamPowerCurve } from '../src/lib/powerCurve.js'
+import { computeTeamPowerCurve, summarizeHeroCurve } from '../src/lib/powerCurve.js'
 import { assignOptimalLanes, buildLaneDuels } from '../src/lib/laneDuels.js'
 
 // Dataset uji mengacu pada 12 hero seed di supabase/schema.sql
@@ -1268,4 +1270,113 @@ const c3 = getDraftRecommendations({
 assert.ok(c3 > c1 && c3 < 98, `Counter 3 musuh (${c3}) harus > counter 1 musuh (${c1}) dan tidak mentok 100`)
 console.log(`PASS [43] Counter monotonicity OK (vs 1=${c1} < vs 3=${c3}, anti-ceiling)`)
 
-console.log('\nSEMUA 43 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 44: summarizeHeroCurve (peak/weak bucket & fallback glory->mythic)
+const fannySummary = summarizeHeroCurve(6, tlStats, 'glory', '7d')
+assert.ok(fannySummary, 'summarizeHeroCurve harus mengembalikan data')
+assert.equal(fannySummary.tier, 'mythic')
+assert.equal(fannySummary.isFallbackTier, true)
+assert.equal(fannySummary.peakBucket.min, 10)
+assert.equal(fannySummary.weakBucket.min, 20)
+assert.ok(fannySummary.summaryText.includes('Puncak') && fannySummary.summaryText.includes('Lemah'))
+console.log(`PASS [44] summarizeHeroCurve OK (${fannySummary.summaryText})`)
+
+// Skenario 45: buildLaneDuels activeWindow order-independence & timelineEdge
+const duelTlStats = [
+  { hero_id: 6, rank_tier: 'mythic', time_window: '30d', win_rate: 42.0, timeline_wr: makeTimeline([45, 45, 45, 45, 45, 45]) },
+  { hero_id: 6, rank_tier: 'mythic', time_window: '7d', win_rate: 51.0, timeline_wr: makeTimeline([55.0, 53.5, 51.0, 49.5, 48.0, 46.5]) },
+  { hero_id: 5, rank_tier: 'mythic', time_window: '7d', win_rate: 50.0, timeline_wr: makeTimeline([47.5, 49.0, 51.0, 52.5, 54.0, 55.5]) },
+]
+const dOrderA = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: duelTlStats,
+  matchups: [],
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['ling'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'Jungle')
+const dOrderB = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: [...duelTlStats].reverse(),
+  matchups: [],
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['ling'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+}).find((d) => d.lane === 'Jungle')
+assert.equal(dOrderA.delta, dOrderB.delta, 'buildLaneDuels tidak boleh bergantung urutan row heroStats')
+assert.equal(dOrderA.timelineEdge, 'Kuat 10–14m', `Harus mendeteksi Kuat 10–14m, dapat: ${dOrderA.timelineEdge}`)
+console.log(`PASS [45] buildLaneDuels activeWindow & timelineEdge OK (${dOrderA.timelineEdge}, delta=${dOrderA.delta})`)
+
+// Skenario 46: getHeroBaseBuildAdvice (magic-boots untuk assassin, override Marcel/Edith)
+const assassinBase = getHeroBaseBuildAdvice({
+  hero: { id: 6, slug: 'fanny', name: 'Fanny', roles: ['Assassin'], damage_type: 'physical' },
+  items: [{ slug: 'magic-boots', name: 'Magic Boots', category: 'movement', icon_url: 'https://example.com/magic-boots.png', reason_template: 'CDR' }],
+})
+assert.equal(assassinBase.boots.slug, 'magic-boots', 'Assassin default harus magic-boots (bukan magic-shoes)')
+assert.equal(assassinBase.boots.icon_url, 'https://example.com/magic-boots.png', 'Harus mewarisi icon_url dari DB')
+const edithBase = getHeroBaseBuildAdvice({
+  hero: { id: 36, slug: 'edith', name: 'Edith', roles: ['Tank', 'Marksman'], damage_type: 'mixed' },
+  items: V4_ITEMS,
+})
+assert.ok(edithBase.overrideNote?.includes('3.5 Magic Power'))
+console.log(`PASS [46] getHeroBaseBuildAdvice OK (assassin=${assassinBase.boots.slug} + icon_url | Edith override OK)`)
+
+// Skenario 47: normalizeMatchupDelta simetris (outlier stats 10.13 tidak mengalahkan manual 4.2)
+const statsOutlier = normalizeMatchupDelta(10.13, 'stats')
+const manualCurated = normalizeMatchupDelta(4.2, 'manual')
+assert.ok(manualCurated > statsOutlier, `manual 4.2 (${manualCurated.toFixed(2)}) harus > outlier stats 10.13 (${statsOutlier.toFixed(2)})`)
+assert.equal(normalizeMatchupDelta(-10.13, 'stats'), -statsOutlier, 'Normalisasi negatif stats harus simetris')
+assert.equal(normalizeMatchupDelta(-4.2, 'manual'), -manualCurated, 'Normalisasi negatif manual harus simetris')
+console.log(`PASS [47] normalizeMatchupDelta simetris OK (manual 4.2=${manualCurated.toFixed(2)} > stats 10.13=${statsOutlier.toFixed(2)})`)
+
+// Skenario 48: isDeprecatedItem & getCuratedItems mengecualikan 7 removed/discarded + item jungle/roam mask lama
+const deprecatedSlugs = [
+  'allow-throw', 'ares-crown-removed', 'evil-hunter-removed', 'goldshine-hammer-removed',
+  'greedy-crusher-removed', 'throw-forbidden', 'twilight-armor-discarded',
+  'raptor-machete', 'courage-mask', 'beast-killer', 'shadow-mask',
+]
+for (const slug of deprecatedSlugs) {
+  assert.equal(isDeprecatedItem({ slug, tags: ['anti_heal'] }), true, `${slug} wajib terdeteksi deprecated`)
+}
+assert.equal(LEGACY_ITEM_SLUGS.size, 15, 'LEGACY_ITEM_SLUGS harus memuat 7 removed + 8 mask/jungle lama')
+const filteredCurated = getCuratedItems([
+  { slug: 'ares-crown-removed', tags: ['anti_tank'] },
+  { slug: 'raptor-machete', tags: ['phys_def'] },
+  { slug: 'dominance-ice', tags: ['anti_heal'] },
+])
+assert.deepEqual(filteredCurated.map((i) => i.slug), ['dominance-ice'])
+console.log(`PASS [48] isDeprecatedItem & LEGACY_ITEM_SLUGS OK (${LEGACY_ITEM_SLUGS.size} slug terkunci)`)
+
+// Skenario 49: Offline sanity check Batch 9 SQL (moskov/melissa dps, transaksi, execute) & normalisasi laneDuels
+const batch9Sql = fs.readFileSync(path.resolve(__dirname, '../../supabase/seed_curated_meta_batch9_v15.sql'), 'utf-8')
+assert.ok(batch9Sql.includes('BEGIN;') && batch9Sql.includes('COMMIT;'), 'Batch 9 SQL wajib dalam transaksi')
+assert.ok(batch9Sql.includes("('moskov', 'dps', 1.40)"), 'Moskov wajib mendapat tag dps:1.40')
+assert.ok(batch9Sql.includes("('melissa', 'dps', 1.40)"), 'Melissa wajib mendapat tag dps:1.40')
+assert.ok(!batch9Sql.includes("('diggie', 'anti_dash'"), 'Diggie tidak boleh diberi tag anti_dash')
+assert.ok(!batch9Sql.includes("('zhuxin', 'sustain'"), 'Zhuxin tidak boleh diberi tag sustain')
+// Cek laneDuels memakai normalizeMatchupDelta sehingga stats ekstrem tidak mengalahkan manual 4.2
+const duelStatsOutlier = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: [],
+  heroStats: [],
+  matchups: [{ hero_id: 6, target_hero_id: 5, relation_type: 'counter', delta_score: 10.13, source: 'stats' }],
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['ling'],
+  rankTier: 'all',
+}).find((d) => d.lane === 'Jungle')
+const duelManual = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: [],
+  heroStats: [],
+  matchups: [{ hero_id: 6, target_hero_id: 5, relation_type: 'counter', delta_score: 4.2, source: 'manual' }],
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['ling'],
+  rankTier: 'all',
+}).find((d) => d.lane === 'Jungle')
+assert.ok(duelManual.delta > duelStatsOutlier.delta, `laneDuels manual (${duelManual.delta}) harus > stats outlier (${duelStatsOutlier.delta})`)
+console.log(`PASS [49] Batch 9 SQL sanity & laneDuels normalization OK (manual=${duelManual.delta} > stats10=${duelStatsOutlier.delta})`)
+
+console.log('\nSEMUA 49 SKENARIO (+ BONUS SMART BAN) LULUS!')

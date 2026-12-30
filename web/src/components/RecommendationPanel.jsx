@@ -198,8 +198,9 @@ export function RecommendationPanel({
         allyPickSlugs: draft.allyPicks,
         enemyPickSlugs: draft.enemyPicks,
         rankTier,
+        activeWindow: activePatch?.active_window || null,
       }),
-    [heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier]
+    [heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier, activePatch]
   )
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
@@ -905,8 +906,13 @@ export function RecommendationPanel({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {d.timelineEdge && (
+                    <span className="hidden rounded bg-[#1B2332] px-1.5 py-0.5 text-[9px] font-semibold text-[#9CC0F8] tabular-nums sm:inline">
+                      {d.timelineEdge}
+                    </span>
+                  )}
                   {d.source && (
-                    <span className="hidden text-[9px] font-medium text-[#676E7D] sm:inline">
+                    <span className="hidden text-[9px] font-medium text-[#8F96A3] sm:inline">
                       {d.source}
                     </span>
                   )}

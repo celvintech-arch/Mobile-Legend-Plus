@@ -151,6 +151,19 @@ function softScale(delta, maxMag = 46, scale = 34) {
   return maxMag * Math.tanh(delta / scale)
 }
 
+/**
+ * Normalisasi simetris skala `hero_matchups.delta_score` agar outlier statistik
+ * (`stats` bisa mencapai 8..10+) tidak menenggelamkan kurasi `manual` (2.8..4.8).
+ * Single source of truth untuk scoring.js & laneDuels.js.
+ */
+export function normalizeMatchupDelta(rawDelta, source = 'stats') {
+  const ds = Number(rawDelta) || 0
+  if (ds === 0) return 0
+  if (source === 'manual') return ds * 1.15
+  if (source === 'hybrid') return 5.0 * Math.tanh(ds / 5.0) * 1.05
+  return 4.6 * Math.tanh(ds / 4.6)
+}
+
 function buildTagMap(heroTags = []) {
   const map = new Map()
   for (const row of heroTags) {
@@ -287,24 +300,24 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
     let directDelta = null
     let pairDelta = 0
     if (direct) {
-      const ds = Number(direct.delta_score) || 0
-      const sourceMult = direct.source === 'manual' ? 1.15 : 1.0
-      pairDelta += ds * 5.4 * sourceMult
-      if (ds > 0) {
-        directDelta = ds
+      const rawDs = Number(direct.delta_score) || 0
+      const effDs = normalizeMatchupDelta(rawDs, direct.source)
+      pairDelta += effDs * 5.4
+      if (rawDs > 0) {
+        directDelta = rawDs
         reasons.push({
-          priority: 100 + ds * sourceMult,
-          text: `Counter ${enemy.name} (${ds > 0 ? '+' : ''}${ds.toFixed(2)}%)`,
+          priority: 100 + effDs,
+          text: `Counter ${enemy.name} (${rawDs > 0 ? '+' : ''}${rawDs.toFixed(2)}%)`,
         })
-        targetsById.set(enemy.id, { hero: enemy, delta: ds, label: directLabel(ds), hasTagLabel: false })
+        targetsById.set(enemy.id, { hero: enemy, delta: rawDs, label: directLabel(rawDs), hasTagLabel: false })
       }
     }
 
     // Penalti reverse hanya bila direct matchup belum bernilai negatif (cegah double-penalty pada data simetris)
     const reverse = matchupIndex.bestByPair.get(`${enemy.id}:${hero.id}:counter`)
     if (reverse && Number(reverse.delta_score) > 0 && (directDelta != null || !direct || Number(direct.delta_score) >= 0)) {
-      const ds = Number(reverse.delta_score)
-      pairDelta -= ds * (direct ? 2.8 : 4.5)
+      const effRev = normalizeMatchupDelta(reverse.delta_score, reverse.source)
+      pairDelta -= effRev * (direct ? 2.6 : 4.2)
     }
 
     // 2. Tag mekanik: diminishing return bila direct matchup positif sudah ada (cegah double-counting)
@@ -364,18 +377,19 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction
     let synDelta = null
     let pairDelta = 0
     if (syn) {
-      const ds = Number(syn.delta_score) || 0
-      pairDelta += ds * 5.6
-      if (ds > 0) {
-        synDelta = ds
+      const rawDs = Number(syn.delta_score) || 0
+      const effDs = normalizeMatchupDelta(rawDs, syn.source)
+      pairDelta += effDs * 5.6
+      if (rawDs > 0) {
+        synDelta = rawDs
         reasons.push({
-          priority: 85 + ds,
-          text: `Sinergi ${ally.name} (+${ds.toFixed(1)})`,
+          priority: 85 + effDs,
+          text: `Sinergi ${ally.name} (+${rawDs.toFixed(1)})`,
         })
         targetsById.set(ally.id, {
           hero: ally,
-          delta: ds,
-          label: ds >= 3.5 ? 'Sinergi kuat' : 'Sinergi',
+          delta: rawDs,
+          label: rawDs >= 3.5 ? 'Sinergi kuat' : 'Sinergi',
           hasTagLabel: false,
         })
       }
@@ -815,14 +829,15 @@ export function getSmartBanRecommendations({
     let maxThreat = null
     for (const m of outgoingCounters) {
       const target = protectedIds.get(m.target_hero_id)
-      const ds = Number(m.delta_score) || 0
-      if (target && ds > 0) {
+      const rawDs = Number(m.delta_score) || 0
+      const effDs = normalizeMatchupDelta(rawDs, m.source)
+      if (target && rawDs > 0) {
         const isPicked = (draft.allyPicks || []).includes(target.slug)
         if (!isPicked && !prioritizeHeroPool) continue
-        const threatWeight = isPicked ? 8.5 : 4.5
-        score += Math.min(ds * threatWeight, isPicked ? 36 : 22)
-        if (!maxThreat || ds * threatWeight > maxThreat.weight) {
-          maxThreat = { target, ds, isPicked, weight: ds * threatWeight }
+        const threatWeight = isPicked ? 7.8 : 4.2
+        score += Math.min(effDs * threatWeight, isPicked ? 36 : 22)
+        if (!maxThreat || effDs * threatWeight > maxThreat.weight) {
+          maxThreat = { target, ds: rawDs, isPicked, weight: effDs * threatWeight }
         }
       }
     }

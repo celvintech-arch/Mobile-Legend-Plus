@@ -1,8 +1,11 @@
 import { useEffect, useMemo } from 'react'
-import { Ban, Star, Swords, TrendingUp, X } from 'lucide-react'
-import { TIMELINE_BUCKETS } from '../lib/powerCurve'
+import { Ban, Gem, Star, Swords, TrendingUp, TriangleAlert, X } from 'lucide-react'
+import { getHeroBaseBuildAdvice } from '../lib/adaptiveBuild'
+import { summarizeHeroCurve } from '../lib/powerCurve'
+import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { formatTagLabel } from '../lib/tagLabels'
 import { HeroAvatar } from './HeroAvatar'
+import { ItemBadge } from './ItemBadge'
 
 const DAMAGE_TEXT = {
   magic: 'Magic',
@@ -17,20 +20,6 @@ const SPIKE_TEXT = {
   balanced: 'Balanced',
 }
 
-function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all') {
-  const order = []
-  for (const t of [rankTier || 'all', 'mythic', 'all']) {
-    if (t && !order.includes(t)) order.push(t)
-  }
-  for (const tier of order) {
-    const match = heroStats.find(
-      (s) => s.hero_id === heroId && s.rank_tier === tier && Array.isArray(s.timeline_wr) && s.timeline_wr.length > 0
-    )
-    if (match) return { tier, points: match.timeline_wr }
-  }
-  return null
-}
-
 export function HeroDetailModal({
   hero,
   stat,
@@ -38,7 +27,9 @@ export function HeroDetailModal({
   heroTags = [],
   heroStats = [],
   heroMatchups = [],
+  items = [],
   rankTier = 'all',
+  activeWindow = null,
   inPool = false,
   canQuickPick = false,
   canQuickBan = false,
@@ -80,20 +71,19 @@ export function HeroDetailModal({
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id === hero.id ? m.target_hero_id : m.hero_id) }))
       .filter((m) => m.other)
-    const timeline = getHeroTimelineRow(hero.id, heroStats, rankTier)
-    return { tags, strongAgainst, counteredBy, synergies, timeline }
-  }, [hero, heroTags, heroStats, heroMatchups, heroesById, rankTier])
+    const timeline = summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow)
+    const tierStats = heroStats.filter((s) => s.rank_tier === rankTier && (!activeWindow || s.time_window === activeWindow))
+    const tierCtx = computeTierContext(tierStats.length > 0 ? tierStats : heroStats.filter((s) => s.rank_tier === rankTier))
+    const metaSignal = classifyMetaSignal(stat, tierCtx)
+    const baseBuild = getHeroBaseBuildAdvice({ hero, items })
+    return { tags, strongAgainst, counteredBy, synergies, timeline, metaSignal, baseBuild }
+  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, stat])
 
   if (!hero || !details) return null
 
   const curveSvg = (() => {
     if (!details.timeline) return null
-    const pts = TIMELINE_BUCKETS.map((b) => {
-      const m = details.timeline.points.find(
-        (p) => Number(p.min) === b.min && ((b.max == null && p.max == null) || Number(p.max) === b.max)
-      )
-      return { shortLabel: b.shortLabel, wr: m?.wr != null ? Number(m.wr) : null }
-    })
+    const pts = details.timeline.points
     const vals = pts.map((p) => p.wr).filter((v) => v != null && Number.isFinite(v))
     if (vals.length < 2) return null
     const W = 280
@@ -220,6 +210,62 @@ export function HeroDetailModal({
             </div>
           </div>
 
+          {/* Sinyal Meta & Tren Singkat */}
+          {(details.metaSignal || stat?.trend_delta_ban != null || stat?.trend_delta_pick != null) && (
+            <div className="flex flex-wrap items-center gap-2 bg-[#12151B] px-4 py-2 text-[11px]">
+              {details.metaSignal?.id === 'hidden_gem' && (
+                <span className="inline-flex items-center gap-1 rounded bg-[#4CC38A]/18 px-2 py-0.5 text-[10px] font-bold uppercase text-[#8CD5B2]">
+                  <Gem className="h-3 w-3" aria-hidden="true" />
+                  Hidden Gem
+                </span>
+              )}
+              {details.metaSignal?.id === 'trap_pick' && (
+                <span className="inline-flex items-center gap-1 rounded bg-[#E05263]/18 px-2 py-0.5 text-[10px] font-bold uppercase text-[#F4A6AF]">
+                  <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                  Trap Pick
+                </span>
+              )}
+              {stat?.trend_delta_ban != null && Math.abs(Number(stat.trend_delta_ban)) >= 0.5 && (
+                <span className="text-[#A5ACB8] tabular-nums">
+                  Tren Ban:{' '}
+                  <strong className={Number(stat.trend_delta_ban) >= 0 ? 'text-[#E2B455]' : 'text-[#8CD5B2]'}>
+                    {Number(stat.trend_delta_ban) >= 0 ? '+' : ''}{Number(stat.trend_delta_ban).toFixed(1)}%
+                  </strong>
+                </span>
+              )}
+              {stat?.trend_delta_pick != null && Math.abs(Number(stat.trend_delta_pick)) >= 0.1 && (
+                <span className="text-[#A5ACB8] tabular-nums">
+                  Tren Pick:{' '}
+                  <strong className={Number(stat.trend_delta_pick) >= 0 ? 'text-[#9CC0F8]' : 'text-[#F4A6AF]'}>
+                    {Number(stat.trend_delta_pick) >= 0 ? '+' : ''}{Number(stat.trend_delta_pick).toFixed(2)}%
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Setup Dasar Hero (Sepatu, Spell, Emblem & catatan khusus) */}
+          {details.baseBuild && (
+            <div className="space-y-2 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA9]">
+                  Setup Dasar ({details.baseBuild.archetypeLabel})
+                </h3>
+                <span className="text-[9px] text-[#8F96A3]">Ketuk item untuk alasan</span>
+              </div>
+              {details.baseBuild.overrideNote && (
+                <p className="rounded border border-[#5B4922] bg-[#1F190D] px-2.5 py-1.5 text-[10px] leading-snug text-[#F1D28A]">
+                  {details.baseBuild.overrideNote}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {details.baseBuild.boots && <ItemBadge item={details.baseBuild.boots} />}
+                {details.baseBuild.spell && <ItemBadge item={details.baseBuild.spell} />}
+                {details.baseBuild.emblem && <ItemBadge item={details.baseBuild.emblem} />}
+              </div>
+            </div>
+          )}
+
           {curveSvg && (
             <div className="space-y-1.5 p-4">
               <div className="flex items-center justify-between text-[10px]">
@@ -249,6 +295,11 @@ export function HeroDetailModal({
                   </g>
                 ))}
               </svg>
+              {details.timeline?.summaryText && (
+                <p className="text-[10px] font-semibold text-[#F1D28A] tabular-nums">
+                  {details.timeline.summaryText}
+                </p>
+              )}
             </div>
           )}
 

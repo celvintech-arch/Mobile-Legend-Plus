@@ -157,6 +157,54 @@ function buildTimingVerdict(points) {
 }
 
 /**
+ * Ringkas kurva durasi (timeline_wr) untuk 1 hero: titik puncak & titik terlemah,
+ * dengan fallback otomatis rankTier -> 'mythic' -> 'all'.
+ */
+export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
+  if (heroId == null) return null
+  const tierOrder = resolveTierFallbackOrder(rankTier)
+  let chosenTier = null
+  let chosenRow = null
+  for (const tier of tierOrder) {
+    const map = pickTimelineStatsForTier(heroStats, tier, activeWindow)
+    if (map.has(heroId)) {
+      chosenTier = tier
+      chosenRow = map.get(heroId)
+      break
+    }
+  }
+  if (!chosenRow) return null
+
+  const points = TIMELINE_BUCKETS.map((bucket) => {
+    const pt = extractBucketPoint(chosenRow, bucket)
+    return {
+      min: bucket.min,
+      max: bucket.max,
+      label: bucket.label,
+      shortLabel: bucket.shortLabel,
+      wr: pt ? Number(pt.wr.toFixed(2)) : null,
+      delta: pt ? Number(pt.delta.toFixed(2)) : null,
+    }
+  })
+
+  const valid = points.filter((p) => p.wr != null)
+  if (valid.length < 2) return null
+
+  const peakBucket = valid.reduce((best, p) => (p.wr > best.wr ? p : best), valid[0])
+  const weakBucket = valid.reduce((best, p) => (p.wr < best.wr ? p : best), valid[0])
+  const summaryText = `Puncak ${peakBucket.label} (${peakBucket.wr.toFixed(1)}%) • Lemah ${weakBucket.label} (${weakBucket.wr.toFixed(1)}%)`
+
+  return {
+    tier: chosenTier,
+    isFallbackTier: chosenTier !== (rankTier || 'all'),
+    points,
+    peakBucket,
+    weakBucket,
+    summaryText,
+  }
+}
+
+/**
  * Hitung kurva win rate & delta relatif Tim vs Musuh dari `hero_stats.timeline_wr`.
  * Fallback otomatis: rankTier -> 'mythic' -> 'all'.
  */

@@ -393,6 +393,9 @@ export function TeamPowerMeter({
               </span>
             )}
           </div>
+          <p className="text-[9px] leading-snug text-[#8F96A3]">
+            Berdasarkan WR menit akhir pertandingan — dapat dipengaruhi bias snowball / durasi end cepat.
+          </p>
         </div>
       )}
 

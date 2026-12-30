@@ -907,7 +907,9 @@ export default function App() {
         heroTags={meta?.heroTags || []}
         heroStats={meta?.heroStats || []}
         heroMatchups={meta?.heroMatchups || []}
+        items={meta?.items || []}
         rankTier={rankTier}
+        activeWindow={meta?.patch?.active_window || null}
         inPool={Boolean(detailHero && heroPoolSlugs.has(detailHero.slug))}
         canQuickPick={Boolean(
           activeTab === 'draft' &&

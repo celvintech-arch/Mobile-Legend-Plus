@@ -1,7 +1,9 @@
 /**
- * Aplikasi ML Plus — 5 Kartu Duel Lane Head-to-Head (v0.3b)
+ * Aplikasi ML Plus — 5 Kartu Duel Lane Head-to-Head (v0.3b -> v1.5)
  * Pure JS (tanpa React/Supabase).
  */
+
+import { normalizeMatchupDelta } from './scoring.js'
 
 export const DUEL_LANES = [
   { id: 'EXP Lane', shortLabel: 'EXP' },
@@ -122,17 +124,78 @@ function buildMatchupLookup(matchups = []) {
   return map
 }
 
-function buildStatLookup(heroStats = [], rankTier = 'all') {
-  const map = new Map()
-  for (const row of heroStats) {
-    if (row.rank_tier === rankTier) map.set(row.hero_id, row)
-  }
-  if (map.size === 0 && rankTier !== 'all') {
+function buildStatLookup(heroStats = [], rankTier = 'all', activeWindow = null) {
+  const fillForTier = (tier) => {
+    const map = new Map()
+    const matchedWindow = new Set()
     for (const row of heroStats) {
-      if (row.rank_tier === 'all') map.set(row.hero_id, row)
+      if (row.rank_tier !== tier) continue
+      if (activeWindow && row.time_window === activeWindow) {
+        map.set(row.hero_id, row)
+        matchedWindow.add(row.hero_id)
+      } else if (!matchedWindow.has(row.hero_id) && !map.has(row.hero_id)) {
+        map.set(row.hero_id, row)
+      }
     }
+    return map
   }
-  return map
+  const primary = fillForTier(rankTier)
+  if (primary.size > 0 || rankTier === 'all') return primary
+  return fillForTier('all')
+}
+
+function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
+  const order = []
+  for (const t of [rankTier || 'all', 'mythic', 'all']) {
+    if (t && !order.includes(t)) order.push(t)
+  }
+  for (const tier of order) {
+    const exact = heroStats.find(
+      (r) =>
+        r.hero_id === heroId &&
+        r.rank_tier === tier &&
+        (!activeWindow || r.time_window === activeWindow) &&
+        Array.isArray(r.timeline_wr) &&
+        r.timeline_wr.length > 0
+    )
+    if (exact) return exact
+    const fallback = heroStats.find(
+      (r) => r.hero_id === heroId && r.rank_tier === tier && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0
+    )
+    if (fallback) return fallback
+  }
+  return null
+}
+
+function computeLaneTimelineEdge(allyId, enemyId, heroStats = [], rankTier = 'all', activeWindow = null) {
+  const aRow = getHeroTimelineRow(allyId, heroStats, rankTier, activeWindow)
+  const eRow = getHeroTimelineRow(enemyId, heroStats, rankTier, activeWindow)
+  if (!aRow || !eRow) return { avgDiff: null, edgeLabel: null }
+
+  const diffs = []
+  for (const p of aRow.timeline_wr) {
+    const q = eRow.timeline_wr.find(
+      (x) => Number(x.min) === Number(p.min) && ((p.max == null && x.max == null) || Number(x.max) === Number(p.max))
+    )
+    if (p.wr == null || q?.wr == null) continue
+    const d = Number(p.wr) - Number(q.wr)
+    if (Number.isFinite(d)) diffs.push({ min: Number(p.min), max: p.max, diff: d })
+  }
+  if (diffs.length === 0) return { avgDiff: null, edgeLabel: null }
+
+  const avgDiff = diffs.reduce((acc, x) => acc + x.diff, 0) / diffs.length
+  const early = diffs.filter((x) => x.min <= 14)
+  const late = diffs.filter((x) => x.min >= 18)
+  const earlyAvg = early.length ? early.reduce((a, b) => a + b.diff, 0) / early.length : 0
+  const lateAvg = late.length ? late.reduce((a, b) => a + b.diff, 0) / late.length : 0
+
+  let edgeLabel = null
+  if (earlyAvg >= 1.5 && lateAvg <= -1.2) edgeLabel = 'Kuat 10–14m'
+  else if (earlyAvg <= -1.5 && lateAvg >= 1.2) edgeLabel = 'Kuat 18+m'
+  else if (avgDiff >= 1.8) edgeLabel = `WR +${avgDiff.toFixed(1)}%`
+  else if (avgDiff <= -1.8) edgeLabel = `WR ${avgDiff.toFixed(1)}%`
+
+  return { avgDiff: Number(avgDiff.toFixed(2)), edgeLabel }
 }
 
 function hasAnyTag(tagMap, candidates) {
@@ -162,13 +225,14 @@ export function buildLaneDuels({
   allyPickSlugs = [],
   enemyPickSlugs = [],
   rankTier = 'all',
+  activeWindow = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const allyByLane = assignOptimalLanes(allyPickSlugs, bySlug)
   const enemyByLane = assignOptimalLanes(enemyPickSlugs, bySlug)
   const tagMap = buildTagMap(heroTags)
   const matchupMap = buildMatchupLookup(matchups)
-  const statMap = buildStatLookup(heroStats, rankTier)
+  const statMap = buildStatLookup(heroStats, rankTier, activeWindow)
 
   return DUEL_LANES.map(({ id: lane, shortLabel }) => {
     const ally = allyByLane.get(lane) || null
@@ -192,23 +256,21 @@ export function buildLaneDuels({
     const sources = []
     let tactic = PATCH_LANE_TIPS[lane]
 
-    // 1. Direct counter matchup (manual / stats)
+    // 1. Direct counter matchup (normalisasi tunggal dari scoring.js — manual vs stats)
     const direct = matchupMap.get(`${ally.id}:${enemy.id}`)
     const reverse = matchupMap.get(`${enemy.id}:${ally.id}`)
     if (direct && Number(direct.delta_score) > 0) {
-      const ds = Number(direct.delta_score)
-      const mult = direct.source === 'manual' ? 1.2 : 1.0
-      delta += ds * mult
+      delta += normalizeMatchupDelta(direct.delta_score, direct.source)
       sources.push(direct.source === 'manual' ? 'Counter mekanik' : 'Data counter')
     }
     if (reverse && Number(reverse.delta_score) > 0) {
-      const ds = Number(reverse.delta_score)
-      const mult = reverse.source === 'manual' ? 1.2 : 1.0
-      delta -= ds * mult
+      delta -= normalizeMatchupDelta(reverse.delta_score, reverse.source)
       sources.push(reverse.source === 'manual' ? 'Ter-counter mekanik' : 'Kalah statistik')
     }
 
-    // 2. Kecocokan tag mekanik
+    // 2. Kecocokan tag mekanik (diminishing return bila direct matchup sudah ada — selaras Scoring Engine v2)
+    const hasDirectPair = Boolean((direct && Number(direct.delta_score) > 0) || (reverse && Number(reverse.delta_score) > 0))
+    const tagMult = hasDirectPair ? 0.45 : 1.0
     const allyTags = tagMap.get(ally.id) || new Map()
     const enemyTags = tagMap.get(enemy.id) || new Map()
     let bestTagLabel = null
@@ -217,7 +279,7 @@ export function buildLaneDuels({
       const aw = hasAnyTag(allyTags, rule.heroTags)
       const ew = hasAnyTag(enemyTags, rule.oppTags)
       if (aw > 0 && ew > 0) {
-        delta += rule.weight
+        delta += rule.weight * tagMult
         if (Math.abs(rule.weight) > Math.abs(bestTagDir)) {
           bestTagDir = rule.weight
           bestTagLabel = rule.label
@@ -226,7 +288,7 @@ export function buildLaneDuels({
       const revAw = hasAnyTag(enemyTags, rule.heroTags)
       const revEw = hasAnyTag(allyTags, rule.oppTags)
       if (revAw > 0 && revEw > 0) {
-        delta -= rule.weight
+        delta -= rule.weight * tagMult
         if (Math.abs(rule.weight) > Math.abs(bestTagDir)) {
           bestTagDir = -rule.weight
           bestTagLabel = rule.label
@@ -237,12 +299,23 @@ export function buildLaneDuels({
       sources.push(bestTagDir > 0 ? `Unggul ${bestTagLabel}` : `Waspada ${bestTagLabel}`)
     }
 
-    // 3. Selisih win rate & kurva early spike
+    // 3. Selisih win rate, timeline_wr per lane & kurva early spike
     const aStat = statMap.get(ally.id)
     const eStat = statMap.get(enemy.id)
     if (aStat?.win_rate != null && eStat?.win_rate != null) {
       const wrDiff = (Number(aStat.win_rate) - Number(eStat.win_rate)) * 0.35
       delta += Math.max(-2.5, Math.min(2.5, wrDiff))
+    }
+
+    const { avgDiff: timelineDiff, edgeLabel: timelineEdge } = computeLaneTimelineEdge(
+      ally.id,
+      enemy.id,
+      heroStats,
+      rankTier,
+      activeWindow
+    )
+    if (timelineDiff != null) {
+      delta += Math.max(-1.8, Math.min(1.8, timelineDiff * 0.35))
     }
 
     const earlyDiff = spikeValue(ally.power_spike) - spikeValue(enemy.power_spike)
@@ -296,6 +369,7 @@ export function buildLaneDuels({
       statusLabel,
       delta,
       source: sources[0] || (aStat?.win_rate != null ? 'WR & spike' : 'Power spike'),
+      timelineEdge,
       tactic,
     }
   })

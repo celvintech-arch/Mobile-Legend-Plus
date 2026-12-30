@@ -343,7 +343,7 @@ function resolveRecipient({ heroes, selectedHeroSlug, selectedRole, buildVariant
 }
 
 function isItemSuitableForRecipient(item, recipient) {
-  if (!item || item.category === 'battle_spell' || item.category === 'emblem') return false
+  if (!item || item.category === 'battle_spell' || item.category === 'spell' || item.category === 'emblem') return false
   const slug = item.slug
   const { archetype, damageType, override } = recipient
 
@@ -590,8 +590,8 @@ function buildBootsAdvice(summary, recipient, allItems) {
     }
   } else if (isAssassin) {
     pick = {
-      slug: 'magic-shoes',
-      name: 'Magic Shoes',
+      slug: 'magic-boots',
+      name: 'Magic Boots',
       note: 'Cooldown Reduction untuk rotasi & eksekusi skill lebih sering.',
     }
   } else {
@@ -603,6 +603,42 @@ function buildBootsAdvice(summary, recipient, allItems) {
   }
 
   return findCatalogEntry(allItems, pick.slug, pick.name, 'movement', pick.note)
+}
+
+/**
+ * Ringkasan build dasar 1 hero (Sepatu, Battle Spell, Emblem, & catatan override)
+ * untuk ditampilkan langsung di HeroDetailModal tanpa perlu mengisi tim musuh.
+ */
+export function getHeroBaseBuildAdvice({ hero, items = [], buildVariant = null } = {}) {
+  if (!hero) return null
+  const recipient = resolveRecipient({
+    heroes: [hero],
+    selectedHeroSlug: hero.slug,
+    buildVariant,
+  })
+  const emptySummary = {
+    regenCount: 0,
+    ccCount: 0,
+    suppressionHeroes: [],
+    burstCount: 0,
+    dashCount: 0,
+    initiatorCount: 0,
+    frontlinerCount: 0,
+    magicScore: 0,
+    physicalScore: 0,
+    magicBurstHeroes: [],
+    physBasicDpsHeroes: [],
+  }
+  const boots = buildBootsAdvice(emptySummary, recipient, items)
+  const { spells, emblems } = buildSpellAndEmblemAdvice(emptySummary, recipient, items)
+  return {
+    boots,
+    spell: spells[0] || null,
+    emblem: emblems[0] || null,
+    archetypeLabel: recipient.label,
+    overrideNote: recipient.overrideNote,
+    supportsBuildVariant: Boolean(recipient.supportsBuildVariant),
+  }
 }
 
 /**
