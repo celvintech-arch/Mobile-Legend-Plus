@@ -404,4 +404,223 @@ const banAssassin = getSmartBanRecommendations({
 assert.ok(banAssassin.length > 0 && banAssassin.every((b) => b.hero.roles.includes('Assassin')))
 console.log(`PASS [15] Alur Ranked (Legend 2-2-2-2->Pick, Mythic all-ban->Pick, MPL 2-fase, Second Pick) & Smart Ban Assassin OK`)
 
-console.log('\nSEMUA 15 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 16: targetLane aktif memengaruhi ranking & Hero Pool spesifik-lane (100 vs 70)
+const s16Pool = { 'EXP Lane': ['minsitthar'], Roam: [] }
+const s16Exp = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny'] },
+  heroPool: s16Pool,
+  targetLane: 'EXP Lane',
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+})
+const s16Roam = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny'] },
+  heroPool: s16Pool,
+  targetLane: 'Roam',
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+})
+const minsiExp = s16Exp.recommendations.find((r) => r.hero.slug === 'minsitthar')
+const minsiRoam = s16Roam.recommendations.find((r) => r.hero.slug === 'minsitthar')
+assert.equal(minsiExp.components.comfort, 100, 'Pool di targetLane EXP Lane harus bernilai comfort=100')
+assert.equal(minsiRoam.components.comfort, 70, 'Pool lintas lane saat targetLane=Roam harus bernilai comfort=70')
+assert.ok(minsiExp.matchesTargetLane && s16Exp.recommendations[0].hero.lanes.includes('EXP Lane'))
+assert.ok(minsiExp.score > minsiRoam.score, 'Skor Minsitthar harus lebih tinggi pada EXP Lane daripada Roam saat pool di EXP Lane')
+console.log(`PASS [16] targetLane & Pool spesifik-lane OK (EXP comfort=${minsiExp.components.comfort}/skor=${minsiExp.score} vs Roam comfort=${minsiRoam.components.comfort}/skor=${minsiRoam.score})`)
+
+// Skenario 17: Alert anti_heal mengarah ke item Anti-Heal (tidak memaksa Baxia)
+const heroesWithBaxia = [
+  ...HEROES,
+  { id: 13, slug: 'baxia', name: 'Baxia', roles: ['Tank'], lanes: ['Jungle', 'Roam'], damage_type: 'magic', power_spike: 'early', is_active: true },
+]
+const tagsWithBaxia = [
+  ...HERO_TAGS,
+  { hero_id: 13, tag: 'anti_heal', weight: 1.0 },
+  { hero_id: 13, tag: 'frontliner', weight: 1.0 },
+]
+const s17NoBaxia = computeDraftPrediction({
+  allyPickSlugs: ['khufra', 'brody', 'xavier'],
+  enemyPickSlugs: ['estes', 'yu-zhong'],
+  heroes: heroesWithBaxia,
+  heroTags: tagsWithBaxia,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  rankTier: 'all',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+})
+const s17WithBaxia = computeDraftPrediction({
+  allyPickSlugs: ['baxia', 'brody', 'xavier'],
+  enemyPickSlugs: ['estes', 'yu-zhong'],
+  heroes: heroesWithBaxia,
+  heroTags: tagsWithBaxia,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  rankTier: 'all',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+})
+const gapNoBaxia = s17NoBaxia.blueGaps.find((g) => g.text.includes('Item Anti-Heal'))
+const gapWithBaxia = s17WithBaxia.blueGaps.find((g) => g.text.includes('Item Anti-Heal'))
+assert.ok(gapNoBaxia && gapNoBaxia.tone === 'warn' && !gapNoBaxia.tip.includes('Baxia'), 'Alert anti_heal tanpa Baxia harus mengarah ke item, bukan memaksa Baxia')
+assert.ok(gapWithBaxia && gapWithBaxia.tone === 'info', 'Tim dengan Baxia tetap diingatkan melengkapi item Anti-Heal (tone=info)')
+const baxiaRec = getDraftRecommendations({
+  heroes: heroesWithBaxia,
+  heroTags: tagsWithBaxia,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['estes', 'yu-zhong'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 13,
+}).recommendations.find((r) => r.hero.slug === 'baxia')
+assert.ok(baxiaRec.components.counter > 50, 'Baxia tetap mendapat bonus counter mekanik terhadap hero sustain')
+console.log(`PASS [17] Anti-Heal tidak memaksa Baxia (${gapNoBaxia.text} [${gapNoBaxia.tone}] | Baxia counter=${baxiaRec.components.counter})`)
+
+// Skenario 18: Adaptive Build v2 Role/Hero-Aware (Marksman vs Mage vs Roamer vs Marcel + anti_burst + Spell/Emblem)
+const V2_HEROES = [
+  ...HEROES,
+  { id: 15, slug: 'marcel', name: 'Marcel', roles: ['Support'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 20, slug: 'miya', name: 'Miya', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'physical', power_spike: 'late', is_active: true },
+]
+const V2_TAGS = [
+  ...HERO_TAGS,
+  { hero_id: 15, tag: 'cc', weight: 1.3 },
+  { hero_id: 15, tag: 'initiator', weight: 1.1 },
+  { hero_id: 20, tag: 'dps', weight: 1.4 },
+  { hero_id: 20, tag: 'late_scaler', weight: 1.3 },
+]
+const V2_ITEMS = [
+  ...ITEMS,
+  { id: 10, slug: 'wind-of-nature', name: 'Wind of Nature', category: 'attack', tags: ['anti_burst', 'phys_def'], triggers: ['physical', 'burst'], reason_template: 'Kebal physical MM' },
+  { id: 11, slug: 'rose-gold-meteor', name: 'Rose Gold Meteor', category: 'attack', tags: ['magic_def', 'shield', 'anti_burst'], triggers: ['magic', 'burst'], reason_template: 'Shield anti-burst magic' },
+  { id: 12, slug: 'blood-wings', name: 'Blood Wings', category: 'magic', tags: ['shield', 'anti_burst'], triggers: ['burst'], reason_template: 'Shield mage' },
+  { id: 13, slug: 'winter-crown', name: 'Winter Crown', category: 'magic', tags: ['anti_burst'], triggers: ['burst'], reason_template: 'Freeze anti-burst' },
+  { id: 14, slug: 'immortality', name: 'Immortality', category: 'defense', tags: ['anti_burst'], triggers: ['burst'], reason_template: 'Revive late game' },
+  { id: 15, slug: 'queens-wings', name: "Queen's Wings", category: 'defense', tags: ['anti_burst', 'sustain'], triggers: ['burst'], reason_template: 'Damage reduction' },
+  { id: 16, slug: 'thunder-belt', name: 'Thunder Belt', category: 'defense', tags: ['phys_def', 'magic_def', 'sustain'], triggers: ['physical', 'magic'], reason_template: 'Hybrid defense' },
+  { id: 17, slug: 'blade-armor', name: 'Blade Armor', category: 'defense', tags: ['phys_def'], triggers: ['physical'], reason_template: 'Anti-crit/basic attack' },
+  { id: 18, slug: 'radiant-armor', name: 'Radiant Armor', category: 'defense', tags: ['magic_def'], triggers: ['dps', 'poke'], reason_template: 'Anti-magic DPS/poke' },
+  { id: 19, slug: 'divine-glaive', name: 'Divine Glaive', category: 'magic', tags: ['anti_tank'], triggers: ['frontliner'], reason_template: 'Magic pen' },
+  { id: 20, slug: 'aegis', name: 'Aegis', category: 'battle_spell', tags: ['anti_burst', 'shield'], triggers: ['burst'], reason_template: 'Shield spell' },
+  { id: 21, slug: 'vengeance', name: 'Vengeance', category: 'battle_spell', tags: ['anti_burst'], triggers: ['burst', 'physical'], reason_template: 'Reflect burst' },
+]
+const heavyThreatEnemies = ['fanny', 'ling', 'lunox', 'miya', 'estes']
+const bMm = getAdaptiveBuildAdvice({ heroes: V2_HEROES, heroTags: V2_TAGS, items: V2_ITEMS, enemyPickSlugs: heavyThreatEnemies, selectedHeroSlug: 'karrie' })
+const bMage = getAdaptiveBuildAdvice({ heroes: V2_HEROES, heroTags: V2_TAGS, items: V2_ITEMS, enemyPickSlugs: heavyThreatEnemies, selectedHeroSlug: 'xavier' })
+const bTank = getAdaptiveBuildAdvice({ heroes: V2_HEROES, heroTags: V2_TAGS, items: V2_ITEMS, enemyPickSlugs: heavyThreatEnemies, selectedHeroSlug: 'tigreal' })
+const bMarcel = getAdaptiveBuildAdvice({ heroes: V2_HEROES, heroTags: V2_TAGS, items: V2_ITEMS, enemyPickSlugs: heavyThreatEnemies, selectedHeroSlug: 'marcel' })
+
+const mmBurst = bMm.flags.find((f) => f.id === 'anti_burst')?.items.map((i) => i.slug) || []
+const mageBurst = bMage.flags.find((f) => f.id === 'anti_burst')?.items.map((i) => i.slug) || []
+const tankBurst = bTank.flags.find((f) => f.id === 'anti_burst')?.items.map((i) => i.slug) || []
+const marcelAllItems = bMarcel.flags.flatMap((f) => f.items.map((i) => i.slug))
+
+assert.ok(mmBurst.includes('wind-of-nature') && !mmBurst.includes('blood-wings'), `MM anti_burst salah: ${mmBurst}`)
+assert.ok(mageBurst.includes('winter-crown') && mageBurst.includes('blood-wings') && !mageBurst.includes('wind-of-nature'), `Mage anti_burst salah: ${mageBurst}`)
+assert.ok(tankBurst.includes('immortality') && !tankBurst.includes('wind-of-nature') && !tankBurst.includes('winter-crown'), `Tank anti_burst salah: ${tankBurst}`)
+assert.ok(
+  !marcelAllItems.includes('sea-halberd') &&
+  !marcelAllItems.includes('malefic-roar') &&
+  !marcelAllItems.includes('wind-of-nature') &&
+  !marcelAllItems.includes('rose-gold-meteor') &&
+  bMarcel.recipient.overrideNote,
+  `Marcel override tidak aktif: ${marcelAllItems}`
+)
+assert.ok(bMm.spells.length > 0 && bMm.emblems.length > 0, 'Battle Spell & Emblem Talent wajib ada')
+assert.ok(bMarcel.spells.some((s) => s.slug === 'vengeance'), 'Marcel vs burst wajib sarankan Vengeance')
+assert.ok(bMm.spells.some((s) => s.slug === 'aegis' || s.slug === 'purify'), 'MM vs burst wajib sarankan Aegis/Purify')
+console.log(`PASS [18] Adaptive Build v2 OK (MM: ${mmBurst[0]} | Mage: ${mageBurst[0]} | Tank: ${tankBurst[0]} | Marcel spell: ${bMarcel.spells[0].name})`)
+
+// Skenario 19: buildStatsMap tidak bergantung urutan row & buildMatchupIndex dedup manual vs stats
+const statsOrderA = [
+  { hero_id: 1, rank_tier: 'all', time_window: '30d', win_rate: 40.0, pick_rate: 2.0, ban_rate: 1.0, sample_confidence: 0.9 },
+  { hero_id: 1, rank_tier: 'all', time_window: '7d', win_rate: 60.0, pick_rate: 2.0, ban_rate: 1.0, sample_confidence: 0.9 },
+]
+const statsOrderB = [...statsOrderA].reverse()
+const rOrderA = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: statsOrderA,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.id === 1)
+const rOrderB = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: statsOrderB,
+  heroMatchups: HERO_MATCHUPS,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.id === 1)
+assert.equal(rOrderA.stat.time_window, '7d', 'activeWindow 7d harus selalu menang walau muncul belakangan')
+assert.equal(rOrderA.components.meta, rOrderB.components.meta, 'Skor meta tidak boleh bergantung urutan row heroStats')
+// Uji deduplikasi synergyCount (21 duplikat dari 1 pasangan yang sama -> tetap < 20 -> limitedSynergyData=true)
+const dupMatchups = Array.from({ length: 11 }, (_, i) => [
+  { hero_id: 2, target_hero_id: 10, relation_type: 'synergy', delta_score: 2.0, source: i === 0 ? 'manual' : 'stats' },
+]).flat()
+const dupRes = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: dupMatchups,
+  draft: { allyBans: [], enemyBans: [], allyPicks: ['tigreal'], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 5,
+})
+assert.equal(dupRes.limitedSynergyData, true, 'synergyCount harus dihitung setelah deduplikasi pasangan')
+console.log(`PASS [19] buildStatsMap order-independent (${rOrderA.stat.time_window}, meta=${rOrderA.components.meta}) & synergyCount dedup OK`)
+
+// Skenario 20: Batch 7 items (chastise-pauldron dps, fleeting-time ult_cdr) & 3 hero mixed (Karrie, Edith, Bane)
+const V3_HEROES = [
+  ...V2_HEROES,
+  { id: 36, slug: 'edith', name: 'Edith', roles: ['Tank', 'Marksman'], lanes: ['EXP Lane'], damage_type: 'mixed', power_spike: 'mid', is_active: true },
+  { id: 136, slug: 'bane', name: 'Bane', roles: ['Fighter', 'Mage'], lanes: ['Jungle', 'EXP Lane'], damage_type: 'mixed', power_spike: 'mid', is_active: true },
+  { id: 140, slug: 'angela', name: 'Angela', roles: ['Support'], lanes: ['Roam'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 141, slug: 'claude', name: 'Claude', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'physical', power_spike: 'late', is_active: true },
+]
+const V3_TAGS = [
+  ...V2_TAGS,
+  { hero_id: 141, tag: 'dps', weight: 1.4 },
+  { hero_id: 141, tag: 'dash', weight: 1.3 },
+]
+const V3_ITEMS = [
+  ...V2_ITEMS,
+  { id: 22, slug: 'chastise-pauldron', name: 'Chastise Pauldron', category: 'defense', tags: ['phys_def', 'anti_burst', 'sustain'], triggers: ['physical', 'dps', 'burst'], reason_template: 'Tekan attack speed' },
+  { id: 23, slug: 'fleeting-time', name: 'Fleeting Time', category: 'defense', tags: ['ult_cdr'], triggers: [], reason_template: 'Pangkas CD ultimate' },
+]
+const dpsEnemies = ['miya', 'claude', 'karrie', 'estes']
+const bTankVsDps = getAdaptiveBuildAdvice({ heroes: V3_HEROES, heroTags: V3_TAGS, items: V3_ITEMS, enemyPickSlugs: dpsEnemies, selectedHeroSlug: 'tigreal' })
+const bMmVsDps = getAdaptiveBuildAdvice({ heroes: V3_HEROES, heroTags: V3_TAGS, items: V3_ITEMS, enemyPickSlugs: dpsEnemies, selectedHeroSlug: 'karrie' })
+const bEdith = getAdaptiveBuildAdvice({ heroes: V3_HEROES, heroTags: V3_TAGS, items: V3_ITEMS, enemyPickSlugs: dpsEnemies, selectedHeroSlug: 'edith' })
+const bBane = getAdaptiveBuildAdvice({ heroes: V3_HEROES, heroTags: V3_TAGS, items: V3_ITEMS, enemyPickSlugs: ['miya', 'claude', 'fanny', 'estes'], selectedHeroSlug: 'bane' })
+
+const tankPhys = bTankVsDps.flags.find((f) => f.id === 'phys_def')
+const mmAll = bMmVsDps.flags.flatMap((f) => f.items.map((i) => i.slug))
+const edithAll = bEdith.flags.flatMap((f) => f.items.map((i) => i.slug))
+const baneAll = bBane.flags.flatMap((f) => f.items.map((i) => i.slug))
+
+assert.ok(tankPhys && tankPhys.title.includes('Attack Speed') && tankPhys.items.some((i) => i.slug === 'chastise-pauldron'), `Chastise Pauldron harus muncul untuk Tank vs DPS: ${tankPhys?.items.map((i) => i.slug)}`)
+assert.ok(!mmAll.includes('chastise-pauldron') && !mmAll.includes('fleeting-time') && !mmAll.includes('blood-wings'), `Karrie mixed MM mendapat item melenceng: ${mmAll}`)
+assert.ok(!edithAll.includes('wind-of-nature') && !edithAll.includes('blood-wings') && edithAll.includes('chastise-pauldron'), `Edith mixed Tank harus fokus defense: ${edithAll}`)
+assert.ok(!baneAll.includes('sea-halberd') && !baneAll.includes('wind-of-nature') && !baneAll.includes('chastise-pauldron'), `Bane mixed Fighter/Mage tidak boleh campur physical/tank-only: ${baneAll}`)
+assert.ok(bTankVsDps.flags.some((f) => f.id === 'ult_cdr' && f.items.some((i) => i.slug === 'fleeting-time')), 'Tigreal (ult-reliant) harus dapat Fleeting Time')
+assert.ok(!bMmVsDps.flags.some((f) => f.id === 'ult_cdr'), 'Karrie (non-ult-reliant) tidak boleh dapat Fleeting Time')
+assert.ok(!bBane.flags.some((f) => f.id === 'ult_cdr'), 'Bane (non-ult-reliant) tidak boleh dapat Fleeting Time')
+console.log(`PASS [20] Batch 7 (Chastise Pauldron vs DPS, Fleeting Time ult_cdr hanya ult-reliant) & 3 hero mixed (Karrie/Edith/Bane) OK`)
+
+console.log('\nSEMUA 20 SKENARIO (+ BONUS SMART BAN) LULUS!')

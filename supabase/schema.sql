@@ -87,10 +87,11 @@ CREATE INDEX IF NOT EXISTS idx_heroes_aliases ON public.heroes USING GIN (aliase
 -- Tag mekanik kurasi manual (TERPISAH dari statistik harian).
 -- Script sync otomatis tidak boleh menimpa tabel ini.
 --
--- Referensi tag standar:
---   dash, anti_dash, burst, dps, cc, suppression, poke,
---   regen, shield, frontliner, initiator, wave_clear,
---   anti_tank, split_push, flex, early_bully, late_scaler
+-- Referensi kamus 23 tag standar (harus sinkron dengan web/src/lib/scoring.js):
+--   anti_dash, anti_heal, anti_tank, aoe_burst, aoe_cc, burst, cc, dash,
+--   dps, early_bully, flex, frontliner, hard_cc, high_mobility, initiator,
+--   late_scaler, poke, regen, shield, split_push, suppression, sustain,
+--   wave_clear
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.hero_tags (
   hero_id     INTEGER NOT NULL REFERENCES public.heroes(id) ON DELETE CASCADE,

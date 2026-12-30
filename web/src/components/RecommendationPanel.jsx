@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Ban, CheckCircle2, Compass, Crosshair, ShieldAlert, Star, Swords, XCircle, Zap } from 'lucide-react'
-import { STANDARD_ROLES } from '../lib/dataCache'
+import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { computeGameplan } from '../lib/gameplan'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
+import { LaneIcon } from './LaneIcon'
 import { ROLE_META, RoleIcon } from './RoleMeta'
 import { TierBadge } from './TierBadge'
 
@@ -42,11 +43,37 @@ export function RecommendationPanel({
   banLimit = 5,
   nextTurnType = null,
   isDraftComplete = false,
+  selectedBuildHeroSlug = null,
+  onSelectBuildHero = null,
+  buildFocusTick = 0,
 }) {
   const [subTab, setSubTab] = useState('ban')
   const [targetRole, setTargetRole] = useState('ALL')
+  const [targetLane, setTargetLane] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
+  const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
   const lastPhaseRef = useRef(null)
+
+  const allyHeroes = useMemo(() => {
+    const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+    return (draft.allyPicks || []).map((s) => (s ? bySlug.get(s) : null)).filter(Boolean)
+  }, [heroes, draft.allyPicks])
+
+  const effectiveBuildHeroSlug = useMemo(() => {
+    const preferred = selectedBuildHeroSlug ?? localBuildHeroSlug
+    if (preferred && allyHeroes.some((h) => h.slug === preferred)) return preferred
+    return allyHeroes[0]?.slug || null
+  }, [selectedBuildHeroSlug, localBuildHeroSlug, allyHeroes])
+
+  function handlePickBuildHero(slug) {
+    if (onSelectBuildHero) onSelectBuildHero(slug)
+    else setLocalBuildHeroSlug(slug)
+  }
+
+  // Auto-switch ke tab Build ketika user mengetuk ikon hero Tim di strip 5v5
+  useEffect(() => {
+    if (buildFocusTick > 0 && isDraftComplete) setSubTab('build')
+  }, [buildFocusTick, isDraftComplete])
 
   // Auto-switch tab mengikuti perubahan fase (ban -> pick -> selesai) tanpa mengganggu klik manual
   useEffect(() => {
@@ -70,11 +97,12 @@ export function RecommendationPanel({
         rankTier,
         activeWindow: activePatch?.active_window || null,
         dataStatus: activePatch?.data_status || 'live',
+        targetLane,
         targetRole,
         prioritizeHeroPool: prioritizePool,
         limit: 12,
       }),
-    [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool]
+    [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetLane, targetRole, prioritizePool]
   )
 
   const banRecommendations = useMemo(
@@ -101,8 +129,10 @@ export function RecommendationPanel({
         heroTags,
         items,
         enemyPickSlugs: draft.enemyPicks,
+        allyPickSlugs: draft.allyPicks,
+        selectedHeroSlug: effectiveBuildHeroSlug,
       }),
-    [heroes, heroTags, items, draft.enemyPicks]
+    [heroes, heroTags, items, draft.enemyPicks, draft.allyPicks, effectiveBuildHeroSlug]
   )
 
   const gameplan = useMemo(
@@ -174,49 +204,95 @@ export function RecommendationPanel({
       {/* Sub-tab: Rekomendasi Pick */}
       {effectiveSubTab === 'pick' && (
         <div className="anim-tab flex flex-1 flex-col">
-          {/* Visual Role Icon Bar + Pool Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
-            <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role rekomendasi pick">
-              {['ALL', ...STANDARD_ROLES].map((role) => {
-                const active = targetRole === role
-                const meta = ROLE_META[role] || ROLE_META.ALL
-                const Icon = meta.icon
+          {/* Visual Role + Lane Icon Filter Bar + Pool Toggle */}
+          <div className="space-y-1.5 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role rekomendasi pick">
+                {['ALL', ...STANDARD_ROLES].map((role) => {
+                  const active = targetRole === role
+                  const meta = ROLE_META[role] || ROLE_META.ALL
+                  const Icon = meta.icon
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={role === 'ALL' ? 'Semua Role' : role}
+                      onClick={() => setTargetRole(role)}
+                      className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
+                        active
+                          ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                          : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
+                      }`}
+                    >
+                      <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
+                      <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={prioritizePool}
+                onClick={() => setPrioritizePool((p) => !p)}
+                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
+                  prioritizePool
+                    ? 'border-[#E2B455]/70 bg-[#E2B455]/15 text-[#F1D28A]'
+                    : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9]'
+                }`}
+              >
+                <Star className={`h-3.5 w-3.5 ${prioritizePool ? 'fill-[#E2B455] text-[#E2B455]' : ''}`} aria-hidden="true" />
+                <span>Pool</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane rekomendasi pick">
+              {['ALL', ...STANDARD_LANES].map((lane) => {
+                const active = targetLane === lane
+                const shortLabel = lane === 'ALL' ? 'Semua Lane' : lane.replace(' Lane', '')
                 return (
                   <button
-                    key={role}
+                    key={lane}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    title={role === 'ALL' ? 'Semua Role' : role}
-                    onClick={() => setTargetRole(role)}
-                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
+                    title={lane === 'ALL' ? 'Semua Lane' : lane}
+                    onClick={() => setTargetLane(lane)}
+                    className={`press-tactile inline-flex min-h-7 shrink-0 items-center gap-1 rounded border px-2 text-[10px] font-semibold ${
                       active
-                        ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                        ? 'border-[#4D93F6] bg-[#4D93F6]/18 text-[#9CC0F8]'
                         : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
                     }`}
                   >
-                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                    <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
+                    <LaneIcon lane={lane} className="h-3 w-3" />
+                    <span>{shortLabel}</span>
                   </button>
                 )
               })}
             </div>
-
-            <button
-              type="button"
-              aria-pressed={prioritizePool}
-              onClick={() => setPrioritizePool((p) => !p)}
-              className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
-                prioritizePool
-                  ? 'border-[#E2B455]/70 bg-[#E2B455]/15 text-[#F1D28A]'
-                  : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9]'
-              }`}
-            >
-              <Star className={`h-3.5 w-3.5 ${prioritizePool ? 'fill-[#E2B455] text-[#E2B455]' : ''}`} aria-hidden="true" />
-              <span>Pool</span>
-            </button>
           </div>
 
+          {pickResult.recommendations.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
+              <p className="text-xs text-[#9A9FA9]">
+                Tidak ada kandidat hero untuk kombinasi filter role &amp; lane ini.
+              </p>
+              {(targetRole !== 'ALL' || targetLane !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetRole('ALL')
+                    setTargetLane('ALL')
+                  }}
+                  className="press-tactile rounded border border-[#E2B455]/70 bg-[#E2B455]/15 px-3 py-1.5 text-[11px] font-semibold text-[#F1D28A] hover:bg-[#E2B455]/25"
+                >
+                  Reset Filter
+                </button>
+              )}
+            </div>
+          ) : (
           <ul className="grid flex-1 grid-cols-1 gap-px bg-[#222731] sm:grid-cols-2 lg:auto-rows-fr">
             {pickResult.recommendations.map((rec, idx) => {
               const hasVisualTargets =
@@ -315,6 +391,7 @@ export function RecommendationPanel({
               )
             })}
           </ul>
+          )}
         </div>
       )}
 
@@ -456,6 +533,53 @@ export function RecommendationPanel({
             </div>
           ) : (
             <div className="divide-y divide-[#232732]">
+              {/* Selector Hero Tim ringkas untuk Adaptive Build Role/Hero-Aware */}
+              {allyHeroes.length > 0 && (
+                <div className="space-y-1.5 bg-[#12151B] px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                      Build untuk:{' '}
+                      <strong className="text-white">
+                        {buildAdvice.recipient?.name || 'Semua Role'}
+                      </strong>{' '}
+                      {buildAdvice.recipient?.label && buildAdvice.recipient?.slug && (
+                        <span className="rounded bg-[#E2B455]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#F1D28A]">
+                          {buildAdvice.recipient.label}
+                        </span>
+                      )}
+                    </span>
+                    <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Pilih hero untuk saran build">
+                      {allyHeroes.map((h) => {
+                        const active = effectiveBuildHeroSlug === h.slug
+                        return (
+                          <button
+                            key={`bh-${h.slug}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            title={`Build ${h.name}`}
+                            aria-label={`Build ${h.name}`}
+                            onClick={() => handlePickBuildHero(h.slug)}
+                            className={`press-tactile relative rounded p-0.5 transition-colors ${
+                              active
+                                ? 'bg-[#E2B455]/25 ring-1 ring-[#E2B455]'
+                                : 'opacity-65 hover:opacity-100'
+                            }`}
+                          >
+                            <HeroAvatar hero={h} size="xs" className="h-6 w-6 rounded-sm border-0" />
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  {buildAdvice.recipient?.overrideNote && (
+                    <p className="rounded border border-[#5B4922] bg-[#1F190D] px-2 py-1 text-[10px] leading-snug text-[#F1D28A]">
+                      {buildAdvice.recipient.overrideNote}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {(buildAdvice.damageSplit.magicPct > 0 || buildAdvice.damageSplit.physicalPct > 0) && (
                 <div className="space-y-1.5 bg-[#12151B] px-3 py-2.5">
                   <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
@@ -466,6 +590,35 @@ export function RecommendationPanel({
                     <div className="bg-[#8F70D6] transition-all" style={{ width: `${buildAdvice.damageSplit.magicPct}%` }} />
                     <div className="bg-[#E2B455] transition-all" style={{ width: `${buildAdvice.damageSplit.physicalPct}%` }} />
                   </div>
+                </div>
+              )}
+
+              {(buildAdvice.spells?.length > 0 || buildAdvice.emblems?.length > 0) && (
+                <div className="grid grid-cols-1 gap-2 px-3 py-2.5 sm:grid-cols-2">
+                  {buildAdvice.spells?.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                        Battle Spell
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {buildAdvice.spells.map((it) => (
+                          <ItemBadge key={`sp-${it.slug}`} item={it} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {buildAdvice.emblems?.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                        Emblem Talent
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {buildAdvice.emblems.map((it) => (
+                          <ItemBadge key={`em-${it.slug}`} item={it} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

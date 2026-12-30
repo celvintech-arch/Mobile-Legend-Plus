@@ -66,10 +66,17 @@ function buildTagMap(heroTags = []) {
 
 function buildStatsMap(heroStats = [], rankTier = 'all', activeWindow = null) {
   const map = new Map()
+  const matchedWindow = new Set()
   for (const row of heroStats) {
     if (row.rank_tier !== rankTier) continue
-    if (activeWindow && row.time_window !== activeWindow && map.has(row.hero_id)) continue
-    map.set(row.hero_id, row)
+    if (activeWindow && row.time_window === activeWindow) {
+      map.set(row.hero_id, row)
+      matchedWindow.add(row.hero_id)
+      continue
+    }
+    if (!matchedWindow.has(row.hero_id) && !map.has(row.hero_id)) {
+      map.set(row.hero_id, row)
+    }
   }
   return map
 }
@@ -86,7 +93,6 @@ function buildMatchupIndex(heroMatchups = []) {
     if (m.hero_id == null || m.target_hero_id == null || m.hero_id === m.target_hero_id) continue
     const rel = String(m.relation_type || '').toLowerCase()
     if (rel !== 'counter' && rel !== 'synergy') continue
-    if (rel === 'synergy') synergyCount += 1
 
     const key = `${m.hero_id}:${m.target_hero_id}:${rel}`
     const existing = bestByPair.get(key)
@@ -107,6 +113,7 @@ function buildMatchupIndex(heroMatchups = []) {
       if (!allCountersByTarget.has(m.target_hero_id)) allCountersByTarget.set(m.target_hero_id, [])
       allCountersByTarget.get(m.target_hero_id).push(m)
     } else {
+      synergyCount += 1
       if (!allSynergiesByHero.has(m.hero_id)) allSynergiesByHero.set(m.hero_id, [])
       allSynergiesByHero.get(m.hero_id).push(m)
     }
@@ -805,12 +812,14 @@ function evaluateCompositionGaps(team, profile, tagMap, opponents, oppProfile) {
   const oppSetupCount = countWithTag(oppList, ['aoe_cc', 'initiator'])
   const oppBurstCount = countWithTag(oppList, ['burst', 'aoe_burst'])
 
-  // 1. Kerentanan langsung terhadap musuh (danger)
-  if (oppProfile && oppProfile.count >= 2 && (oppProfile.sustain >= 48 || oppSustainCount >= 2) && !hasAntiHealHero) {
+  // 1. Kerentanan langsung terhadap musuh (danger / warn)
+  if (oppProfile && oppProfile.count >= 2 && (oppProfile.sustain >= 48 || oppSustainCount >= 2)) {
     gaps.push({
-      tone: 'danger',
-      text: 'Musuh Berat Regen',
-      tip: 'Siapkan item Anti-Heal (Dominance Ice / Glowing Wand / Sea Halberd) atau counter regen seperti Baxia.',
+      tone: hasAntiHealHero ? 'info' : 'warn',
+      text: hasAntiHealHero ? 'Lengkapi Item Anti-Heal' : 'Butuh Item Anti-Heal',
+      tip: hasAntiHealHero
+        ? 'Tim sudah punya anti-heal bawaan, tetap lengkapi item Anti-Heal (Dominance Ice / Glowing Wand / Sea Halberd) agar regen & shield musuh tertekan penuh.'
+        : 'Siapkan item Anti-Heal sesuai role (Dominance Ice / Glowing Wand / Sea Halberd) untuk memotong regen & shield musuh.',
     })
   }
   if (oppDashCount >= 2 && !hasAntiDash) {

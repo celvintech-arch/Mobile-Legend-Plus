@@ -221,6 +221,8 @@ export function DraftPage({
   onExitSim,
 }) {
   const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
+  const [selectedBuildHeroSlug, setSelectedBuildHeroSlug] = useState(null)
+  const [buildFocusTick, setBuildFocusTick] = useState(0)
 
   const banLimit = getBanLimitForRank(rankTier)
   const banGridClass =
@@ -372,16 +374,33 @@ export function DraftPage({
                 {draft.allyPicks.map((slug, idx) => {
                   const hero = slug ? heroesBySlug.get(slug) : null
                   if (!hero) return null
+                  const effectiveBuildSlug =
+                    selectedBuildHeroSlug && draft.allyPicks.includes(selectedBuildHeroSlug)
+                      ? selectedBuildHeroSlug
+                      : draft.allyPicks.find(Boolean)
+                  const isBuildTarget = effectiveBuildSlug === hero.slug
                   return (
                     <div key={`cmp-a-${idx}`} className="group relative">
                       <button
                         type="button"
-                        onClick={() => onSelectHeroDetail?.(hero)}
-                        title={hero.name}
-                        aria-label={hero.name}
-                        className="press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#4D93F6]"
+                        onClick={() => {
+                          setSelectedBuildHeroSlug(hero.slug)
+                          setBuildFocusTick((n) => n + 1)
+                        }}
+                        title={`Lihat build ${hero.name}`}
+                        aria-label={`Lihat build ${hero.name}`}
+                        aria-pressed={isBuildTarget}
+                        className={`press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E2B455] ${
+                          isBuildTarget ? 'ring-2 ring-[#E2B455]' : 'opacity-80 hover:opacity-100'
+                        }`}
                       >
-                        <HeroAvatar hero={hero} size="md" className="h-10 w-10 border-[#3360A8] sm:h-11 sm:w-11" />
+                        <HeroAvatar
+                          hero={hero}
+                          size="md"
+                          className={`h-10 w-10 sm:h-11 sm:w-11 ${
+                            isBuildTarget ? 'border-[#E2B455]' : 'border-[#3360A8]'
+                          }`}
+                        />
                       </button>
                       <button
                         type="button"
@@ -453,6 +472,9 @@ export function DraftPage({
               banLimit={banLimit}
               nextTurnType={nextStep?.type || null}
               isDraftComplete={isDraftComplete}
+              selectedBuildHeroSlug={selectedBuildHeroSlug}
+              onSelectBuildHero={setSelectedBuildHeroSlug}
+              buildFocusTick={buildFocusTick}
             />
 
             <TeamPowerMeter

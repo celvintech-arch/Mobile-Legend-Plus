@@ -457,6 +457,20 @@ def normalize_patch(raw: Any, fallback_id: str = DEFAULT_PATCH_FALLBACK) -> dict
     }
 
 
+CANONICAL_LANES = {
+    "exp lane": "EXP Lane",
+    "gold lane": "Gold Lane",
+    "mid lane": "Mid Lane",
+    "jungle": "Jungle",
+    "roam": "Roam",
+}
+
+
+def normalize_lane_name(raw_lane: str) -> str:
+    cleaned = str(raw_lane or "").strip()
+    return CANONICAL_LANES.get(cleaned.lower(), cleaned)
+
+
 def _extract_rone_titles(entries: Any, title_key: str, title_case: bool = False) -> list[str]:
     """Ambil daftar nama role/lane dari struktur nested sortid/roadsort (abaikan string kosong '')."""
     if not isinstance(entries, list):
@@ -474,6 +488,8 @@ def _extract_rone_titles(entries: Any, title_key: str, title_case: bool = False)
             continue
         if title_case:
             val = val.title()
+        elif title_key == "road_sort_title":
+            val = normalize_lane_name(val)
         norm = val.lower()
         if norm not in seen:
             seen.add(norm)
@@ -520,7 +536,7 @@ def normalize_heroes(raw: Any) -> list[dict[str, Any]]:
         if "roadsort" in hero_info:
             lanes = _extract_rone_titles(hero_info.get("roadsort"), "road_sort_title", title_case=False)
         else:
-            lanes = to_str_list(hero_info.get("lanes") or hero_info.get("lane"))
+            lanes = [normalize_lane_name(l) for l in to_str_list(hero_info.get("lanes") or hero_info.get("lane"))]
 
         damage_type = str(hero_info.get("damage_type") or "").strip().lower() or None
         if damage_type not in VALID_DAMAGE_TYPES:
