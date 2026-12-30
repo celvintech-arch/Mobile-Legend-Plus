@@ -79,6 +79,7 @@ API_ENDPOINTS: dict[str, str] = {
     "hero_stats": "/heroes/rank",                        # win/pick/ban rate (0..1) + sub_hero counter delta
     "hero_counters": "/heroes/{hero_identifier}/counters",            # detail counter per hero (opsional)
     "hero_compatibility": "/heroes/{hero_identifier}/compatibility",  # detail synergy per hero (opsional)
+    "hero_timeline": "/academy/heroes/{hero_identifier}/win-rate/timeline",  # kurva WR vs durasi
     "items": "/academy/equipment",                       # daftar equipment (tanpa harga/kategori)
     "spells": "/academy/spells",                         # daftar battle spells
     "emblems": "/academy/emblems",                       # daftar emblems/talents
@@ -89,6 +90,22 @@ API_ENDPOINTS: dict[str, str] = {
 RONE_API_RANK_TIERS = {"all", "epic", "legend", "mythic", "honor", "glory"}
 API_PAGE_SIZE = _env_int("API_PAGE_SIZE", 200)
 SYNC_COMPATIBILITY = _env_str("SYNC_COMPATIBILITY", "false").lower() in ("1", "true", "yes")
+SYNC_TIMELINE = _env_str("SYNC_TIMELINE", "true").lower() in ("1", "true", "yes")
+SYNC_TIMELINE_RANKS = [
+    t.strip().lower()
+    for t in _env_str("SYNC_TIMELINE_RANKS", "all,mythic").split(",")
+    if t.strip()
+]
+TIMELINE_COOLDOWN_HOURS = _env_float("TIMELINE_COOLDOWN_HOURS", 24.0)
+TIMELINE_REFRESH_UTC_CUTOFF_HOUR = _env_int("TIMELINE_REFRESH_UTC_CUTOFF_HOUR", 12)
+
+LANE_TO_TIMELINE_PARAM = {
+    "exp lane": "exp",
+    "mid lane": "mid",
+    "gold lane": "gold",
+    "jungle": "jungle",
+    "roam": "roam",
+}
 
 # Batas sopan: arena.rone.dev membatasi 50 request / 10 detik per IP.
 # Default 4 request/detik (~40 req / 10 detik max, ditambah jeda antar retry).
@@ -812,10 +829,77 @@ def normalize_items(
     return rows
 
 
-def fetch_live_payload(client: UpstreamAPIClient, now_utc: dt.datetime) -> SyncPayload:
+def resolve_timeline_lane(lanes: list[str]) -> Optional[str]:
+    """Petakan lane utama hero ke enum query API win-rate/timeline."""
+    if not lanes:
+        return None
+    for lane in lanes:
+        mapped = LANE_TO_TIMELINE_PARAM.get(str(lane or "").strip().lower())
+        if mapped:
+            return mapped
+    return None
+
+
+def normalize_timeline_response(raw: Any, api_lane: str) -> Optional[dict[str, Any]]:
+    """
+    Normalisasi respons /academy/heroes/{id}/win-rate/timeline.
+    Konversi rasio 0..1 -> 0..100 dan validasi 0 <= wr <= 100.
+    """
+    records = extract_list_payload(raw)
+    if not records:
+        return None
+    rec = records[0]
+    data = rec.get("data") if isinstance(rec.get("data"), dict) else rec
+    raw_points = data.get("time_win_rate")
+    if not isinstance(raw_points, list) or not raw_points:
+        return None
+
+    points: list[dict[str, Any]] = []
+    for pt in raw_points:
+        if not isinstance(pt, dict):
+            continue
+        t_min = to_int(pt.get("time_min"))
+        t_max = to_int(pt.get("time_max")) if pt.get("time_max") is not None else None
+        raw_wr = to_float(pt.get("win_rate"))
+        if t_min is None or raw_wr is None:
+            continue
+        wr_pct = raw_wr * 100.0 if 0.0 <= raw_wr <= 1.0 else raw_wr
+        if wr_pct < 0.0 or wr_pct > 100.0:
+            continue
+        points.append({
+            "min": t_min,
+            "max": t_max,
+            "wr": round(wr_pct, 2),
+        })
+
+    if not points:
+        return None
+    points.sort(key=lambda p: p["min"])
+
+    total_wr_raw = to_float(data.get("total_win_rate"))
+    total_wr: Optional[float] = None
+    if total_wr_raw is not None:
+        conv = total_wr_raw * 100.0 if 0.0 <= total_wr_raw <= 1.0 else total_wr_raw
+        if 0.0 <= conv <= 100.0:
+            total_wr = round(conv, 2)
+
+    return {
+        "timeline_wr": points,
+        "timeline_lane": api_lane,
+        "timeline_total_wr": total_wr,
+    }
+
+
+def fetch_live_payload(
+    client: UpstreamAPIClient,
+    now_utc: dt.datetime,
+    skip_timeline_keys: Optional[set[tuple[str, str, str]]] = None,
+    timeline_cooldown_active: bool = False,
+) -> SyncPayload:
     """Ambil data live dari Rone Arena API v1.16.1 sesuai mapping API_ENDPOINTS."""
     warnings: list[str] = []
     now_iso = now_utc.isoformat()
+    skip_tl = skip_timeline_keys or set()
 
     try:
         patch_raw = client.get_json(API_ENDPOINTS["patch"])
@@ -884,6 +968,54 @@ def fetch_live_payload(client: UpstreamAPIClient, now_utc: dt.datetime) -> SyncP
             "Synergy matchups (/compatibility) dilewati default untuk menghemat request API "
             "(aktifkan via SYNC_COMPATIBILITY=true)."
         )
+
+    # Win-rate timeline per durasi pertandingan (default hanya all & mythic, hormati cooldown 24 jam)
+    if SYNC_TIMELINE and heroes and hero_stats:
+        target_ranks = [r for r in SYNC_TIMELINE_RANKS if r in RONE_API_RANK_TIERS]
+        stats_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in hero_stats:
+            if row.get("hero_slug"):
+                stats_lookup[(row["hero_slug"], row["rank_tier"])] = row
+        tl_ok = 0
+        tl_skipped = 0
+        tl_failed = 0
+        for rank_tier in target_ranks:
+            for h in heroes:
+                stat_row = stats_lookup.get((h["slug"], rank_tier))
+                if not stat_row:
+                    continue
+                if timeline_cooldown_active and (h["slug"], rank_tier, active_window) in skip_tl:
+                    tl_skipped += 1
+                    continue
+                api_lane = resolve_timeline_lane(h.get("lanes") or [])
+                if not api_lane:
+                    tl_skipped += 1
+                    continue
+                ident = h["external_id"] if h["external_id"] is not None else h["slug"]
+                try:
+                    tl_raw = client.get_json(
+                        API_ENDPOINTS["hero_timeline"].format(hero_identifier=ident),
+                        params={"lane": api_lane, "rank": rank_tier},
+                    )
+                    normalized_tl = normalize_timeline_response(tl_raw, api_lane)
+                    if normalized_tl:
+                        stat_row["timeline_wr"] = normalized_tl["timeline_wr"]
+                        stat_row["timeline_lane"] = normalized_tl["timeline_lane"]
+                        stat_row["timeline_total_wr"] = normalized_tl["timeline_total_wr"]
+                        tl_ok += 1
+                    else:
+                        tl_failed += 1
+                except Exception as exc:
+                    tl_failed += 1
+                    logger.debug("Timeline gagal untuk %s (%s/%s): %s", h["name"], rank_tier, api_lane, exc)
+        logger.info(
+            "Timeline win-rate selesai untuk ranks=%s (ok=%d, skip/cooldown=%d, gagal=%d).",
+            target_ranks, tl_ok, tl_skipped, tl_failed,
+        )
+        if tl_failed > 0:
+            warnings.append(f"Timeline gagal untuk {tl_failed} pasangan hero/rank (data lama dipertahankan).")
+    elif not SYNC_TIMELINE:
+        warnings.append("Timeline win-rate dilewati (SYNC_TIMELINE=false).")
 
     # Gabungkan equipment, battle spells, dan emblems dengan deduplikasi slug & external_id
     items: list[dict[str, Any]] = []
@@ -986,6 +1118,30 @@ def build_mock_payload(now_utc: dt.datetime) -> SyncPayload:
         time_window=patch["active_window"],
         now_iso=now_iso,
     )
+    sample_tl = normalize_timeline_response(
+        {
+            "data": {
+                "records": [
+                    {
+                        "data": {
+                            "total_win_rate": 0.512,
+                            "time_win_rate": [
+                                {"time_min": 10, "time_max": 12, "win_rate": 0.531},
+                                {"time_min": 12, "time_max": 14, "win_rate": 0.524},
+                                {"time_min": 14, "time_max": 16, "win_rate": 0.515},
+                                {"time_min": 16, "time_max": 18, "win_rate": 0.509},
+                                {"time_min": 18, "time_max": 20, "win_rate": 0.501},
+                                {"time_min": 20, "win_rate": 0.494},
+                            ],
+                        }
+                    }
+                ]
+            }
+        },
+        api_lane="roam",
+    )
+    if sample_tl and hero_stats:
+        hero_stats[0].update(sample_tl)
     hero_matchups = normalize_matchups(
         [
             {"hero_slug": "khufra", "target_slug": "fanny", "relation_type": "counter", "delta_score": 4.2, "reason": "Delta WR relatif menekan mobilitas Fanny"},
@@ -1204,7 +1360,7 @@ def sync_to_supabase(
     #    (ambil semua window pada patch_id agar tetap cocok jika active_window berubah dari release_date DB)
     prev_stats_rows = fetch_all_rows(
         lambda: client.table("hero_stats")
-        .select("hero_id, rank_tier, time_window, pick_rate, ban_rate, synced_at")
+        .select("hero_id, rank_tier, time_window, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, synced_at")
         .eq("patch_id", patch_id)
     )
     prev_stats_map = {
@@ -1219,6 +1375,10 @@ def sync_to_supabase(
             report["skipped_stats"] += 1
             continue
         prev = prev_stats_map.get((hid, s["rank_tier"], s["time_window"]))
+        # Pertahankan timeline_wr lama (last_known_good) bila sync kali ini skip/gagal/kosong
+        tl_wr = s.get("timeline_wr") if s.get("timeline_wr") is not None else (prev or {}).get("timeline_wr")
+        tl_lane = s.get("timeline_lane") if s.get("timeline_lane") is not None else (prev or {}).get("timeline_lane")
+        tl_total = s.get("timeline_total_wr") if s.get("timeline_total_wr") is not None else (prev or {}).get("timeline_total_wr")
         stats_rows_to_upsert.append({
             "patch_id": s["patch_id"],
             "hero_id": hid,
@@ -1240,6 +1400,9 @@ def sync_to_supabase(
                 now_utc,
             ),
             "sample_confidence": s["sample_confidence"],
+            "timeline_wr": tl_wr,
+            "timeline_lane": tl_lane,
+            "timeline_total_wr": tl_total,
             "data_source": s["data_source"],
             "synced_at": s["synced_at"],
         })
@@ -1384,7 +1547,60 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Jalankan fetch & validasi tanpa menulis perubahan ke Supabase.",
     )
+    parser.add_argument(
+        "--force-timeline",
+        action="store_true",
+        help="Abaikan cooldown 24 jam dan tarik ulang data win-rate/timeline.",
+    )
     return parser.parse_args()
+
+
+def _should_skip_timeline_by_schedule(now_utc: dt.datetime, force_timeline: bool = False) -> bool:
+    """
+    Hindari cooldown deadlock akibat jadwal daily-sync 2x/hari (02:00 & 14:00 UTC):
+    - TIDAK bergantung pada `patches.last_synced_at` yang selalu ter-update tiap 12 jam.
+    - Run pagi UTC (< TIMELINE_REFRESH_UTC_CUTOFF_HOUR, default 12) selalu refresh penuh.
+    - Run sore UTC (>= 12) melewati pasangan (hero, rank, window) yang sudah punya timeline_wr,
+      namun tetap menarik hero baru atau window baru yang timeline_wr-nya masih NULL.
+    - Flag --force-timeline atau TIMELINE_COOLDOWN_HOURS <= 0 selalu refresh penuh.
+    """
+    if force_timeline or TIMELINE_COOLDOWN_HOURS <= 0:
+        return False
+    return now_utc.hour >= TIMELINE_REFRESH_UTC_CUTOFF_HOUR
+
+
+def _load_timeline_skip_keys(client: Any, now_utc: dt.datetime) -> tuple[bool, set[tuple[str, str, str]]]:
+    """Muat daftar (slug, rank_tier, time_window) yang sudah memiliki timeline_wr."""
+    if not _should_skip_timeline_by_schedule(now_utc, force_timeline=False):
+        return False, set()
+    try:
+        patch_resp = (
+            client.table("patches")
+            .select("id")
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
+        )
+        active = (patch_resp.data or [None])[0]
+        if not active:
+            return False, set()
+
+        hero_rows = fetch_all_rows(lambda: client.table("heroes").select("id, slug"))
+        id_to_slug = {r["id"]: r["slug"] for r in hero_rows}
+        stat_rows = fetch_all_rows(
+            lambda: client.table("hero_stats")
+            .select("hero_id, rank_tier, time_window, timeline_wr")
+            .eq("patch_id", active["id"])
+        )
+        existing_keys = {
+            (id_to_slug[r["hero_id"]], r["rank_tier"], r["time_window"])
+            for r in stat_rows
+            if r.get("timeline_wr") is not None and r.get("hero_id") in id_to_slug
+        }
+        return bool(existing_keys), existing_keys
+    except Exception as exc:
+        logger.warning("Gagal memuat daftar skip timeline (lanjut fetch normal): %s", exc)
+        return False, set()
 
 
 def main() -> int:
@@ -1394,6 +1610,8 @@ def main() -> int:
 
     supabase_client = None
     existing_hero_count = 0
+    cooldown_active = False
+    skip_timeline_keys: set[tuple[str, str]] = set()
 
     if not args.dry_run:
         supabase_client = create_supabase_client()
@@ -1402,13 +1620,25 @@ def main() -> int:
             existing_hero_count = cnt_resp.count or len(cnt_resp.data or [])
         except Exception as exc:
             logger.warning("Gagal membaca jumlah hero saat ini: %s", exc)
+        if args.source == "live" and SYNC_TIMELINE and not args.force_timeline:
+            cooldown_active, skip_timeline_keys = _load_timeline_skip_keys(supabase_client, now_utc)
+            if cooldown_active:
+                logger.info(
+                    "Jadwal sore UTC (>=%02d:00) — melewati %d baris timeline_wr yang sudah terisi (hero/window baru tetap ditarik).",
+                    TIMELINE_REFRESH_UTC_CUTOFF_HOUR, len(skip_timeline_keys),
+                )
 
     try:
         if args.source == "mock":
             payload = build_mock_payload(now_utc)
         else:
             api_client = UpstreamAPIClient()
-            payload = fetch_live_payload(api_client, now_utc)
+            payload = fetch_live_payload(
+                api_client,
+                now_utc,
+                skip_timeline_keys=skip_timeline_keys,
+                timeline_cooldown_active=cooldown_active,
+            )
     except Exception as exc:
         msg = f"[MLBB Sync GAGAL] Error mengambil data upstream ({args.source}): {exc}"
         logger.error(msg)

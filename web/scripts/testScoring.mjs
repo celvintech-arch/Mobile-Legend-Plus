@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import {
+  classifyMetaSignal,
   computeDraftPrediction,
   computeTeamProfile,
+  computeTierContext,
   detectDraftPhase,
   getDraftRecommendations,
   getSmartBanRecommendations,
@@ -17,7 +19,9 @@ import {
   getNextSimStep,
 } from '../src/lib/draftSimulator.js'
 import { computeHistoryStats } from '../src/lib/draftHistory.js'
-import { computeGameplan } from '../src/lib/gameplan.js'
+import { computeGameplan, getRetributionDamage, RETRIBUTION_REFERENCE } from '../src/lib/gameplan.js'
+import { computeTeamPowerCurve } from '../src/lib/powerCurve.js'
+import { assignOptimalLanes, buildLaneDuels } from '../src/lib/laneDuels.js'
 
 // Dataset uji mengacu pada 12 hero seed di supabase/schema.sql
 const HEROES = [
@@ -623,4 +627,151 @@ assert.ok(!bMmVsDps.flags.some((f) => f.id === 'ult_cdr'), 'Karrie (non-ult-reli
 assert.ok(!bBane.flags.some((f) => f.id === 'ult_cdr'), 'Bane (non-ult-reliant) tidak boleh dapat Fleeting Time')
 console.log(`PASS [20] Batch 7 (Chastise Pauldron vs DPS, Fleeting Time ult_cdr hanya ult-reliant) & 3 hero mixed (Karrie/Edith/Bane) OK`)
 
-console.log('\nSEMUA 20 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 21: classifyMetaSignal (Trap Pick, Hidden Gem, sampel kecil tidak dilabeli palsu)
+const tierStatsSample = [
+  { win_rate: 48.0, pick_rate: 0.4, ban_rate: 2.0 },
+  { win_rate: 49.0, pick_rate: 0.5, ban_rate: 4.0 },
+  { win_rate: 50.0, pick_rate: 0.65, ban_rate: 6.0 },
+  { win_rate: 51.0, pick_rate: 0.9, ban_rate: 10.0 },
+  { win_rate: 52.5, pick_rate: 1.4, ban_rate: 16.0 },
+]
+const tierCtx = computeTierContext(tierStatsSample)
+const trapHero = classifyMetaSignal(
+  { win_rate: 46.8, pick_rate: 1.5, ban_rate: 6.0, sample_confidence: 0.65 },
+  tierCtx
+)
+const gemHero = classifyMetaSignal(
+  { win_rate: 53.8, pick_rate: 0.5, ban_rate: 2.0, sample_confidence: 0.42 },
+  tierCtx
+)
+const tinySampleHero = classifyMetaSignal(
+  { win_rate: 62.0, pick_rate: 0.12, ban_rate: 0.5, sample_confidence: 0.13 },
+  tierCtx
+)
+const neutralHero = classifyMetaSignal(
+  { win_rate: 50.2, pick_rate: 0.8, ban_rate: 5.0, sample_confidence: 0.5 },
+  tierCtx
+)
+assert.equal(trapHero?.id, 'trap_pick', `Harus Trap Pick, dapat: ${JSON.stringify(trapHero)}`)
+assert.equal(gemHero?.id, 'hidden_gem', `Harus Hidden Gem, dapat: ${JSON.stringify(gemHero)}`)
+assert.equal(tinySampleHero, null, 'Sampel kecil tidak boleh dilabeli Hidden Gem palsu')
+assert.equal(neutralHero, null, 'Hero netral tidak boleh dapat label sinyal')
+// Relatif antar-tier: WR 47.0% di tier avgWr=48.7% (Glory) bukan Trap Pick
+const gloryCtx = { count: 134, avgWr: 48.75, wrP25: 46.12, wrP75: 51.63, prMedian: 0.58, prP75: 1.06, brP75: 15 }
+assert.equal(
+  classifyMetaSignal({ win_rate: 47.0, pick_rate: 1.2, ban_rate: 4.0, sample_confidence: 0.6 }, gloryCtx),
+  null,
+  'Threshold Trap Pick harus relatif terhadap rata-rata tier (Glory avg 48.75%)'
+)
+console.log(`PASS [21] classifyMetaSignal OK (${trapHero.label} | ${gemHero.label} | tinySample=null | relatif antar-tier OK)`)
+
+// Skenario 22: Retribution cheat-sheet & konteks Patch 2.2.38 di gameplan.js
+assert.equal(getRetributionDamage(2), 1400)
+assert.equal(getRetributionDamage(5), 2000)
+assert.equal(getRetributionDamage(8), 2600)
+assert.equal(getRetributionDamage(10), 3000)
+assert.equal(getRetributionDamage(12), 3400)
+assert.equal(getRetributionDamage(15), 4000)
+assert.equal(RETRIBUTION_REFERENCE.length, 6)
+const gp2238 = computeGameplan({
+  allyPickSlugs: ['tigreal', 'xavier', 'karrie'],
+  enemyPickSlugs: ['fanny', 'estes', 'brody'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+})
+const allGpText = [
+  gp2238.tempo.summary,
+  ...gp2238.phases.flatMap((p) => p.points),
+  ...gp2238.dosAndDonts.map((d) => d.text),
+  ...gp2238.patchNotes,
+].join(' ')
+assert.equal(gp2238.patchId, '2.2.38')
+assert.ok(allGpText.includes('+20%'), 'Harus memuat risiko early invade +20% damage defensif')
+assert.ok(allGpText.includes('EXP Lane'), 'Harus menyebut konteks EXP Lane 2.2.38')
+assert.ok(allGpText.includes('Golden Turret') || allGpText.includes('Hybrid Defense'), 'Harus menyebut Golden Turret Hybrid Defense')
+assert.ok(allGpText.includes('18'), 'Harus menyebut respawn time <18 menit')
+console.log(`PASS [22] Gameplan Patch 2.2.38 & Retribution cheat-sheet (2m=1400..15m=4000) OK`)
+
+// Skenario 23: computeTeamPowerCurve (fallback glory->mythic->all, delta relatif, timingVerdict)
+const makeTimeline = (vals) => [
+  { min: 10, max: 12, wr: vals[0] },
+  { min: 12, max: 14, wr: vals[1] },
+  { min: 14, max: 16, wr: vals[2] },
+  { min: 16, max: 18, wr: vals[3] },
+  { min: 18, max: 20, wr: vals[4] },
+  { min: 20, max: null, wr: vals[5] },
+]
+const tlStats = [
+  // Hanya ada di 'mythic' dan 'all' (tidak ada di 'glory' -> uji fallback)
+  { hero_id: 6, rank_tier: 'mythic', time_window: '7d', win_rate: 51.0, timeline_total_wr: 51.0, timeline_wr: makeTimeline([55.0, 53.5, 51.0, 49.5, 48.0, 46.5]) },
+  { hero_id: 10, rank_tier: 'mythic', time_window: '7d', win_rate: 51.0, timeline_total_wr: 51.0, timeline_wr: makeTimeline([47.5, 49.0, 51.0, 52.5, 54.0, 55.5]) },
+  { hero_id: 6, rank_tier: 'all', time_window: '7d', win_rate: 50.0, timeline_total_wr: 50.0, timeline_wr: makeTimeline([53.0, 52.0, 50.0, 49.0, 48.0, 47.0]) },
+  { hero_id: 10, rank_tier: 'all', time_window: '7d', win_rate: 50.0, timeline_total_wr: 50.0, timeline_wr: makeTimeline([48.0, 49.0, 50.0, 51.0, 52.0, 53.0]) },
+]
+const curveGlory = computeTeamPowerCurve({
+  heroes: HEROES,
+  heroStats: tlStats,
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['xavier'],
+  rankTier: 'glory',
+  activeWindow: '7d',
+})
+assert.equal(curveGlory.ready, true)
+assert.equal(curveGlory.curveSourceTier, 'mythic', 'glory tanpa timeline wajib fallback ke mythic')
+assert.equal(curveGlory.isFallbackTier, true)
+assert.equal(curveGlory.points.length, 6)
+assert.equal(curveGlory.points[0].allyDelta, 4.0, 'Delta relatif titik 10-12m Fanny harus +4.0')
+assert.equal(curveGlory.points[5].enemyDelta, 4.5, 'Delta relatif titik 20+m Xavier harus +4.5')
+assert.ok(curveGlory.timingVerdict.includes('Unggul') && curveGlory.timingVerdict.includes('Musuh menguat'), `timingVerdict tidak sesuai: ${curveGlory.timingVerdict}`)
+// Uji fallback kedua: tanpa mythic -> jatuh ke 'all'
+const curveAllFallback = computeTeamPowerCurve({
+  heroes: HEROES,
+  heroStats: tlStats.filter((s) => s.rank_tier === 'all'),
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['xavier'],
+  rankTier: 'glory',
+  activeWindow: '7d',
+})
+assert.equal(curveAllFallback.curveSourceTier, 'all', 'Harus fallback ke all bila glory & mythic kosong')
+console.log(`PASS [23] Power Curve OK (fallback glory->${curveGlory.curveSourceTier}->${curveAllFallback.curveSourceTier} | "${curveGlory.timingVerdict}")`)
+
+// Skenario 24: assignOptimalLanes (flex & duplikat lane utama -> 5 lane unik)
+const heroesBySlug = new Map(HEROES.map((h) => [h.slug, h]))
+const flexAssigned = assignOptimalLanes(['khufra', 'tigreal', 'minsitthar', 'angela', 'ling'], heroesBySlug)
+// khufra (Roam), tigreal (Roam), minsitthar (EXP/Roam), angela (Roam/Mid), ling (Jungle)
+const assignedLaneNames = [...flexAssigned.keys()]
+assert.equal(new Set(assignedLaneNames).size, 5, 'Semua 5 hero wajib menempati 5 lane unik tanpa duplikasi')
+assert.equal(flexAssigned.get('Jungle')?.slug, 'ling')
+assert.equal(flexAssigned.get('Mid Lane')?.slug, 'angela', 'Angela (Roam/Mid) harus mengisi Mid Lane')
+assert.equal(flexAssigned.get('EXP Lane')?.slug, 'minsitthar', 'Minsitthar (EXP/Roam) harus mengisi EXP Lane')
+console.log(`PASS [24] assignOptimalLanes flex OK (5 lane unik: ${assignedLaneNames.join(', ')})`)
+
+// Skenario 25: buildLaneDuels (counter matchup & tag mekanik menghasilkan status Unggul/Waspada)
+const duels = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  matchups: HERO_MATCHUPS,
+  allyPickSlugs: ['yu-zhong', 'khufra', 'xavier', 'karrie', 'tigreal'],
+  enemyPickSlugs: ['minsitthar', 'fanny', 'lunox', 'brody', 'estes'],
+  rankTier: 'all',
+})
+assert.equal(duels.length, 5)
+const jgDuel = duels.find((d) => d.lane === 'Jungle')
+const expDuel = duels.find((d) => d.lane === 'EXP Lane')
+assert.ok(jgDuel && jgDuel.ally && jgDuel.enemy)
+assert.equal(jgDuel.status, 'advantage', `Khufra vs Fanny di Jungle harus Unggul, dapat: ${jgDuel.status} (${jgDuel.delta})`)
+assert.ok(expDuel && typeof expDuel.tactic === 'string' && expDuel.tactic.length > 0)
+const duelsRev = buildLaneDuels({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  matchups: HERO_MATCHUPS,
+  allyPickSlugs: ['yu-zhong', 'fanny', 'xavier', 'karrie', 'tigreal'],
+  enemyPickSlugs: ['minsitthar', 'khufra', 'lunox', 'brody', 'estes'],
+  rankTier: 'all',
+})
+assert.equal(duelsRev.find((d) => d.lane === 'Jungle')?.status, 'warning', 'Fanny vs Khufra harus Waspada')
+console.log(`PASS [25] buildLaneDuels OK (JG: ${jgDuel.ally.name} vs ${jgDuel.enemy.name} -> ${jgDuel.statusLabel} ${jgDuel.delta} | rev: Waspada)`)
+
+console.log('\nSEMUA 25 SKENARIO (+ BONUS SMART BAN) LULUS!')

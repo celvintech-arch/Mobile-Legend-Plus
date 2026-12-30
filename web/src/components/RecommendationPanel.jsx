@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Ban, CheckCircle2, Compass, Crosshair, ShieldAlert, Star, Swords, XCircle, Zap } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Compass, Crosshair, Gem, ShieldAlert, Star, Swords, TriangleAlert, XCircle, Zap } from 'lucide-react'
 import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { computeGameplan } from '../lib/gameplan'
+import { buildLaneDuels } from '../lib/laneDuels'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
 import { LaneIcon } from './LaneIcon'
@@ -17,8 +18,16 @@ const DRAFT_TABS = [
 
 const MATCH_TABS = [
   { id: 'build', label: 'Build', desktopLabel: 'Adaptive Build' },
+  { id: 'duel', label: 'Duel', desktopLabel: 'Duel Lane' },
   { id: 'plan', label: 'Gameplan', desktopLabel: 'Gameplan' },
 ]
+
+const DUEL_STATUS_STYLE = {
+  advantage: 'border-[#284D3D] bg-[#111D18] text-[#8CD5B2]',
+  even: 'border-[#2F3644] bg-[#161922] text-[#C4CAD4]',
+  warning: 'border-[#562A32] bg-[#241316] text-[#F4A6AF]',
+  pending: 'border-[#262B36] bg-[#12151B] text-[#676E7D]',
+}
 
 const TEMPO_STYLE = {
   gold: 'border-[#5B4922] bg-[#1F190D] text-[#F1D28A]',
@@ -144,6 +153,20 @@ export function RecommendationPanel({
         heroTags,
       }),
     [draft.allyPicks, draft.enemyPicks, heroes, heroTags]
+  )
+
+  const laneDuels = useMemo(
+    () =>
+      buildLaneDuels({
+        heroes,
+        heroTags,
+        heroStats,
+        matchups: heroMatchups,
+        allyPickSlugs: draft.allyPicks,
+        enemyPickSlugs: draft.enemyPicks,
+        rankTier,
+      }),
+    [heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier]
   )
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
@@ -335,6 +358,24 @@ export function RecommendationPanel({
                         {rec.hero.name}
                       </button>
                       <TierBadge stat={rec.stat} className="h-4.5 min-w-5 shrink-0 px-1 text-[9px]" />
+                      {rec.metaSignal?.id === 'hidden_gem' && (
+                        <span
+                          title={rec.metaSignal.reason}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#4CC38A]/18 px-1 py-px text-[8px] font-bold uppercase text-[#8CD5B2]"
+                        >
+                          <Gem className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span>Gem</span>
+                        </span>
+                      )}
+                      {rec.metaSignal?.id === 'trap_pick' && (
+                        <span
+                          title={rec.metaSignal.reason}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#E05263]/18 px-1 py-px text-[8px] font-bold uppercase text-[#F4A6AF]"
+                        >
+                          <TriangleAlert className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span>Trap</span>
+                        </span>
+                      )}
                     </div>
 
                     {hasVisualTargets ? (
@@ -664,6 +705,81 @@ export function RecommendationPanel({
         </div>
       )}
 
+      {/* Sub-tab: Duel Lane (5 Kartu Head-to-Head) */}
+      {effectiveSubTab === 'duel' && (
+        <div className="anim-tab divide-y divide-[#232732]">
+          {laneDuels.map((d) => (
+            <div key={d.lane} className="space-y-1.5 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex w-14 shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#C4CAD4]">
+                    <LaneIcon lane={d.lane} className="h-3.5 w-3.5 text-[#E2B455]" />
+                    <span>{d.shortLabel}</span>
+                  </span>
+
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {d.ally ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectHeroDetail?.(d.ally)}
+                        title={d.ally.name}
+                        className="press-tactile flex items-center gap-1 rounded hover:opacity-90"
+                      >
+                        <HeroAvatar hero={d.ally} size="sm" className="border-[#3360A8]" />
+                        <span className="font-display hidden max-w-[78px] truncate text-xs font-bold uppercase tracking-wide text-white sm:inline">
+                          {d.ally.name}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-[#676E7D]">-</span>
+                    )}
+
+                    <span className="font-display px-0.5 text-[10px] font-bold text-[#676E7D]">VS</span>
+
+                    {d.enemy ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectHeroDetail?.(d.enemy)}
+                        title={d.enemy.name}
+                        className="press-tactile flex items-center gap-1 rounded hover:opacity-90"
+                      >
+                        <HeroAvatar hero={d.enemy} size="sm" className="border-[#9E3644]" />
+                        <span className="font-display hidden max-w-[78px] truncate text-xs font-bold uppercase tracking-wide text-white sm:inline">
+                          {d.enemy.name}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-[#676E7D]">-</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {d.source && (
+                    <span className="hidden text-[9px] font-medium text-[#676E7D] sm:inline">
+                      {d.source}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide tabular-nums ${
+                      DUEL_STATUS_STYLE[d.status] || DUEL_STATUS_STYLE.even
+                    }`}
+                  >
+                    {d.statusLabel}
+                    {d.status !== 'pending' && d.delta !== 0 && (
+                      <span className="ml-1 opacity-80">
+                        {d.delta > 0 ? `+${d.delta.toFixed(1)}` : d.delta.toFixed(1)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] leading-snug text-[#9A9FA9]">{d.tactic}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Sub-tab: Gameplan vs Musuh */}
       {effectiveSubTab === 'plan' && (
         <div className="anim-tab">
@@ -774,6 +890,38 @@ export function RecommendationPanel({
                   ))}
                 </ul>
               </div>
+
+              {/* Cheat-sheet Retribution & Catatan Patch 2.2.38 (ringkas collapsible) */}
+              {gameplan.retributionRef?.length > 0 && (
+                <details className="group bg-[#12151B] px-3 py-2 text-[10px] text-[#9A9FA9]">
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-[#C4CAD4] hover:text-white">
+                    <span className="font-display rounded bg-[#E2B455]/18 px-1.5 py-px text-[9px] font-bold uppercase tracking-wider text-[#F1D28A]">
+                      Retri {gameplan.patchId}
+                    </span>
+                    <span className="tabular-nums">
+                      {gameplan.retributionRef
+                        .map((r) => `${r.minute}m=${r.damage}`)
+                        .join(' · ')}
+                    </span>
+                    <span className="ml-auto text-[9px] text-[#676E7D] group-open:hidden">
+                      + Makro
+                    </span>
+                    <span className="ml-auto hidden text-[9px] text-[#676E7D] group-open:inline">
+                      − Tutup
+                    </span>
+                  </summary>
+                  {gameplan.patchNotes?.length > 0 && (
+                    <ul className="mt-2 space-y-1 border-t border-[#222731] pt-2 text-[10px] leading-snug text-[#9A9FA9]">
+                      {gameplan.patchNotes.map((note) => (
+                        <li key={note} className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#E2B455]" aria-hidden="true" />
+                          <span>{note}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              )}
             </div>
           )}
         </div>

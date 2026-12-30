@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowUpDown, Search, Star } from 'lucide-react'
+import { ArrowUpDown, Gem, Search, Star, TriangleAlert } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, STANDARD_ROLES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
 import { ROLE_META } from '../components/RoleMeta'
@@ -23,24 +24,29 @@ export function TierListPage({
   onSelectHeroDetail,
 }) {
   const [roleFilter, setRoleFilter] = useState('ALL')
+  const [signalFilter, setSignalFilter] = useState('ALL')
   const [sortBy, setSortBy] = useState('tier')
   const [query, setQuery] = useState('')
+
+  const tierContext = useMemo(
+    () => computeTierContext([...statsByHeroId.values()]),
+    [statsByHeroId]
+  )
+
+  const signalCounts = useMemo(() => {
+    let gem = 0
+    let trap = 0
+    for (const hero of heroes) {
+      const sig = classifyMetaSignal(statsByHeroId.get(hero.id) || null, tierContext)
+      if (sig?.id === 'hidden_gem') gem += 1
+      if (sig?.id === 'trap_pick') trap += 1
+    }
+    return { gem, trap }
+  }, [heroes, statsByHeroId, tierContext])
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return heroes
-      .filter((hero) => {
-        if (roleFilter !== 'ALL') {
-          const roles = Array.isArray(hero.roles) ? hero.roles : []
-          if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
-        }
-        if (!q) return true
-        return (
-          hero.name.toLowerCase().includes(q) ||
-          hero.slug.toLowerCase().includes(q) ||
-          (Array.isArray(hero.aliases) && hero.aliases.some((a) => a.toLowerCase().includes(q)))
-        )
-      })
       .map((hero) => {
         const stat = statsByHeroId.get(hero.id) || null
         const tierPower = computeTierPower(stat)
@@ -48,11 +54,22 @@ export function TierListPage({
         const pr = stat?.pick_rate != null ? Number(stat.pick_rate) : -1
         const br = stat?.ban_rate != null ? Number(stat.ban_rate) : -1
         const trendBan = stat?.trend_delta_ban != null ? Number(stat.trend_delta_ban) : -999
-        const isHiddenOp =
-          (trendBan >= 2 && trendBan > -900) ||
-          (wr >= 53 && pr >= 0.3 && pr < 2.2)
+        const metaSignal = classifyMetaSignal(stat, tierContext)
 
-        return { hero, stat, tierPower, wr, pr, br, trendBan, isHiddenOp }
+        return { hero, stat, tierPower, wr, pr, br, trendBan, metaSignal }
+      })
+      .filter(({ hero, metaSignal }) => {
+        if (roleFilter !== 'ALL') {
+          const roles = Array.isArray(hero.roles) ? hero.roles : []
+          if (!roles.some((r) => r.toLowerCase() === roleFilter.toLowerCase())) return false
+        }
+        if (signalFilter !== 'ALL' && metaSignal?.id !== signalFilter) return false
+        if (!q) return true
+        return (
+          hero.name.toLowerCase().includes(q) ||
+          hero.slug.toLowerCase().includes(q) ||
+          (Array.isArray(hero.aliases) && hero.aliases.some((a) => a.toLowerCase().includes(q)))
+        )
       })
       .sort((a, b) => {
         const field =
@@ -68,7 +85,7 @@ export function TierListPage({
         if (b[field] !== a[field]) return b[field] - a[field]
         return a.hero.name.localeCompare(b.hero.name)
       })
-  }, [heroes, statsByHeroId, roleFilter, sortBy, query])
+  }, [heroes, statsByHeroId, tierContext, roleFilter, signalFilter, sortBy, query])
 
   return (
     <div className="anim-tab space-y-3">
@@ -149,6 +166,53 @@ export function TierListPage({
             </select>
           </div>
         </div>
+
+        {/* Filter sinyal meta kompak (rata-rata WR tier aktif sebagai acuan) */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter sinyal meta">
+          <button
+            type="button"
+            aria-pressed={signalFilter === 'ALL'}
+            onClick={() => setSignalFilter('ALL')}
+            className={`press-tactile inline-flex min-h-7 items-center rounded border px-2 text-[11px] font-semibold ${
+              signalFilter === 'ALL'
+                ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
+            }`}
+          >
+            Semua
+          </button>
+          <button
+            type="button"
+            aria-pressed={signalFilter === 'hidden_gem'}
+            onClick={() => setSignalFilter((v) => (v === 'hidden_gem' ? 'ALL' : 'hidden_gem'))}
+            className={`press-tactile inline-flex min-h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
+              signalFilter === 'hidden_gem'
+                ? 'border-[#4CC38A] bg-[#4CC38A]/18 text-[#8CD5B2]'
+                : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-[#8CD5B2]'
+            }`}
+          >
+            <Gem className="h-3 w-3 text-[#4CC38A]" aria-hidden="true" />
+            <span>Hidden Gem</span>
+            <span className="tabular-nums opacity-75">{signalCounts.gem}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={signalFilter === 'trap_pick'}
+            onClick={() => setSignalFilter((v) => (v === 'trap_pick' ? 'ALL' : 'trap_pick'))}
+            className={`press-tactile inline-flex min-h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
+              signalFilter === 'trap_pick'
+                ? 'border-[#E05263] bg-[#E05263]/18 text-[#F4A6AF]'
+                : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-[#F4A6AF]'
+            }`}
+          >
+            <TriangleAlert className="h-3 w-3 text-[#E05263]" aria-hidden="true" />
+            <span>Trap Pick</span>
+            <span className="tabular-nums opacity-75">{signalCounts.trap}</span>
+          </button>
+          <span className="ml-auto hidden text-[10px] text-[#676E7D] tabular-nums sm:inline">
+            Acuan WR rata-rata tier: {tierContext.avgWr.toFixed(1)}%
+          </span>
+        </div>
       </div>
 
       {/* Broadcast Table */}
@@ -168,7 +232,7 @@ export function TierListPage({
           <p className="px-4 py-10 text-center text-xs text-[#9A9FA9]">Hero tidak ditemukan.</p>
         ) : (
           <ul className="divide-y divide-[#232732]">
-            {rows.map(({ hero, stat, wr, pr, br, trendBan, isHiddenOp }, idx) => {
+            {rows.map(({ hero, stat, wr, pr, br, trendBan, metaSignal }, idx) => {
               const wrBar = wr >= 0 ? Math.max(8, Math.min(100, (wr - 40) * 5)) : 0
               return (
                 <li
@@ -195,9 +259,22 @@ export function TierListPage({
                           {heroPoolSlugs.has(hero.slug) && (
                             <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
                           )}
-                          {isHiddenOp && (
-                            <span className="font-display rounded bg-[#4CC38A]/18 px-1 text-[10px] font-bold uppercase tracking-wider text-[#4CC38A]">
-                              OP
+                          {metaSignal?.id === 'hidden_gem' && (
+                            <span
+                              title={metaSignal.reason}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#4CC38A]/18 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-[#8CD5B2]"
+                            >
+                              <Gem className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>Gem</span>
+                            </span>
+                          )}
+                          {metaSignal?.id === 'trap_pick' && (
+                            <span
+                              title={metaSignal.reason}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#E05263]/18 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-[#F4A6AF]"
+                            >
+                              <TriangleAlert className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>Trap</span>
                             </span>
                           )}
                         </div>

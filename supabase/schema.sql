@@ -125,6 +125,9 @@ CREATE TABLE IF NOT EXISTS public.hero_stats (
   trend_delta_ban   NUMERIC(5,2),                    -- lonjakan ban rate dibanding periode sebelumnya
   trend_delta_pick  NUMERIC(5,2),                    -- lonjakan pick rate dibanding periode sebelumnya
   sample_confidence NUMERIC(4,3) CHECK (sample_confidence >= 0 AND sample_confidence <= 1),
+  timeline_wr       JSONB,                             -- [{"min":10,"max":12,"wr":58.21},...,{"min":20,"max":null,"wr":54.91}]
+  timeline_lane     TEXT,                              -- exp / mid / roam / jungle / gold
+  timeline_total_wr NUMERIC(5,2) CHECK (timeline_total_wr >= 0 AND timeline_total_wr <= 100),
   data_source       TEXT NOT NULL DEFAULT 'rone_arena',
   synced_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),

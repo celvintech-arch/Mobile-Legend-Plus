@@ -1,0 +1,302 @@
+/**
+ * Aplikasi ML Plus — 5 Kartu Duel Lane Head-to-Head (v0.3b)
+ * Pure JS (tanpa React/Supabase).
+ */
+
+export const DUEL_LANES = [
+  { id: 'EXP Lane', shortLabel: 'EXP' },
+  { id: 'Jungle', shortLabel: 'Jungle' },
+  { id: 'Mid Lane', shortLabel: 'Mid' },
+  { id: 'Gold Lane', shortLabel: 'Gold' },
+  { id: 'Roam', shortLabel: 'Roam' },
+]
+
+const LANE_TAG_COUNTERS = [
+  { heroTags: ['anti_dash'], oppTags: ['dash', 'high_mobility'], weight: 2.2, label: 'anti-dash' },
+  { heroTags: ['anti_heal'], oppTags: ['regen', 'shield', 'sustain'], weight: 1.8, label: 'anti-heal' },
+  { heroTags: ['suppression'], oppTags: ['dash', 'high_mobility', 'burst'], weight: 2.0, label: 'suppression' },
+  { heroTags: ['anti_tank'], oppTags: ['frontliner'], weight: 1.8, label: 'anti-tank' },
+  { heroTags: ['hard_cc', 'aoe_cc'], oppTags: ['dash', 'high_mobility'], weight: 1.2, label: 'hard CC' },
+]
+
+const PATCH_LANE_TIPS = {
+  'EXP Lane': 'EXP Lane lebih kaya (2.2.38) — jaga wave & tempo rotasi ke Turtle.',
+  Jungle: 'Early invade berisiko (+20% dmg defensif lawan) — disiplin clear & Retri.',
+  'Mid Lane': 'Clear cepat untuk bantu buka map sungai & tekan Golden Turret.',
+  'Gold Lane': 'Fokus farm aman sampai 2 item inti; manfaatkan Golden Turret yang meluruh.',
+  Roam: 'Buka vision semak sebelum objektif & lindungi core di fase awal.',
+}
+
+function normLane(lane) {
+  const s = String(lane || '').trim().toLowerCase()
+  if (s.includes('exp')) return 'EXP Lane'
+  if (s.includes('jungle')) return 'Jungle'
+  if (s.includes('mid')) return 'Mid Lane'
+  if (s.includes('gold')) return 'Gold Lane'
+  if (s.includes('roam')) return 'Roam'
+  return null
+}
+
+/**
+ * Pasangkan 1–5 hero ke 5 lane unik tanpa duplikasi:
+ * memprioritaskan `lanes[0]` (lane utama), lalu flex `lanes[1+]`, lalu lane tersisa.
+ */
+export function assignOptimalLanes(pickSlugs = [], heroesBySlug = new Map()) {
+  const lookup =
+    heroesBySlug instanceof Map
+      ? heroesBySlug
+      : new Map(Object.entries(heroesBySlug || {}))
+
+  const heroes = (pickSlugs || [])
+    .map((slug) => (slug ? lookup.get(slug) : null))
+    .filter(Boolean)
+    .slice(0, 5)
+
+  const laneIds = DUEL_LANES.map((l) => l.id)
+  const assigned = new Map()
+  if (heroes.length === 0) return assigned
+
+  // Backtracking optimal (maks 5 hero -> sangat cepat, <= 120 permutasi)
+  const candidateLanes = heroes.map((h) => {
+    const prefs = (Array.isArray(h.lanes) ? h.lanes : [])
+      .map(normLane)
+      .filter(Boolean)
+    const uniquePrefs = [...new Set(prefs)]
+    return uniquePrefs
+  })
+
+  let bestScore = -Infinity
+  let bestAssignment = null
+
+  function search(idx, usedMask, current, score) {
+    if (idx === heroes.length) {
+      if (score > bestScore) {
+        bestScore = score
+        bestAssignment = [...current]
+      }
+      return
+    }
+    const prefs = candidateLanes[idx]
+    for (let li = 0; li < laneIds.length; li++) {
+      if (usedMask & (1 << li)) continue
+      const laneId = laneIds[li]
+      const prefIdx = prefs.indexOf(laneId)
+      const bonus = prefIdx === 0 ? 10 : prefIdx > 0 ? Math.max(2, 6 - prefIdx) : 0
+      current[idx] = laneId
+      search(idx + 1, usedMask | (1 << li), current, score + bonus)
+    }
+  }
+
+  search(0, 0, new Array(heroes.length), 0)
+
+  if (bestAssignment) {
+    for (let i = 0; i < heroes.length; i++) {
+      assigned.set(bestAssignment[i], heroes[i])
+    }
+  }
+  return assigned
+}
+
+function buildTagMap(heroTags = []) {
+  const map = new Map()
+  for (const row of heroTags) {
+    if (!row || row.hero_id == null || !row.tag) continue
+    const t = String(row.tag).trim().toLowerCase()
+    if (!map.has(row.hero_id)) map.set(row.hero_id, new Map())
+    const inner = map.get(row.hero_id)
+    inner.set(t, Math.max(inner.get(t) || 0, Number(row.weight) || 1))
+  }
+  return map
+}
+
+function buildMatchupLookup(matchups = []) {
+  const map = new Map()
+  for (const m of matchups) {
+    if (m.relation_type !== 'counter' || m.hero_id == null || m.target_hero_id == null) continue
+    const key = `${m.hero_id}:${m.target_hero_id}`
+    const existing = map.get(key)
+    const prio = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
+    const oldPrio = existing ? (existing.source === 'manual' ? 3 : existing.source === 'hybrid' ? 2 : 1) : 0
+    if (!existing || prio > oldPrio) map.set(key, m)
+  }
+  return map
+}
+
+function buildStatLookup(heroStats = [], rankTier = 'all') {
+  const map = new Map()
+  for (const row of heroStats) {
+    if (row.rank_tier === rankTier) map.set(row.hero_id, row)
+  }
+  if (map.size === 0 && rankTier !== 'all') {
+    for (const row of heroStats) {
+      if (row.rank_tier === 'all') map.set(row.hero_id, row)
+    }
+  }
+  return map
+}
+
+function hasAnyTag(tagMap, candidates) {
+  let maxW = 0
+  for (const t of candidates) {
+    const w = tagMap.get(t) || 0
+    if (w > maxW) maxW = w
+  }
+  return maxW
+}
+
+function spikeValue(spike) {
+  const s = String(spike || 'mid').toLowerCase()
+  if (s === 'early') return 1
+  if (s === 'mid') return 0
+  return -1
+}
+
+/**
+ * Bangun 5 kartu duel lane (EXP, Jungle, Mid, Gold, Roam) untuk Tim vs Musuh.
+ */
+export function buildLaneDuels({
+  heroes = [],
+  heroTags = [],
+  heroStats = [],
+  matchups = [],
+  allyPickSlugs = [],
+  enemyPickSlugs = [],
+  rankTier = 'all',
+}) {
+  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const allyByLane = assignOptimalLanes(allyPickSlugs, bySlug)
+  const enemyByLane = assignOptimalLanes(enemyPickSlugs, bySlug)
+  const tagMap = buildTagMap(heroTags)
+  const matchupMap = buildMatchupLookup(matchups)
+  const statMap = buildStatLookup(heroStats, rankTier)
+
+  return DUEL_LANES.map(({ id: lane, shortLabel }) => {
+    const ally = allyByLane.get(lane) || null
+    const enemy = enemyByLane.get(lane) || null
+
+    if (!ally || !enemy) {
+      return {
+        lane,
+        shortLabel,
+        ally,
+        enemy,
+        status: 'pending',
+        statusLabel: 'Menunggu',
+        delta: 0,
+        source: null,
+        tactic: PATCH_LANE_TIPS[lane] || 'Menunggu kedua hero terisi.',
+      }
+    }
+
+    let delta = 0
+    const sources = []
+    let tactic = PATCH_LANE_TIPS[lane]
+
+    // 1. Direct counter matchup (manual / stats)
+    const direct = matchupMap.get(`${ally.id}:${enemy.id}`)
+    const reverse = matchupMap.get(`${enemy.id}:${ally.id}`)
+    if (direct && Number(direct.delta_score) > 0) {
+      const ds = Number(direct.delta_score)
+      const mult = direct.source === 'manual' ? 1.2 : 1.0
+      delta += ds * mult
+      sources.push(direct.source === 'manual' ? 'Counter mekanik' : 'Data counter')
+    }
+    if (reverse && Number(reverse.delta_score) > 0) {
+      const ds = Number(reverse.delta_score)
+      const mult = reverse.source === 'manual' ? 1.2 : 1.0
+      delta -= ds * mult
+      sources.push(reverse.source === 'manual' ? 'Ter-counter mekanik' : 'Kalah statistik')
+    }
+
+    // 2. Kecocokan tag mekanik
+    const allyTags = tagMap.get(ally.id) || new Map()
+    const enemyTags = tagMap.get(enemy.id) || new Map()
+    let bestTagLabel = null
+    let bestTagDir = 0
+    for (const rule of LANE_TAG_COUNTERS) {
+      const aw = hasAnyTag(allyTags, rule.heroTags)
+      const ew = hasAnyTag(enemyTags, rule.oppTags)
+      if (aw > 0 && ew > 0) {
+        delta += rule.weight
+        if (Math.abs(rule.weight) > Math.abs(bestTagDir)) {
+          bestTagDir = rule.weight
+          bestTagLabel = rule.label
+        }
+      }
+      const revAw = hasAnyTag(enemyTags, rule.heroTags)
+      const revEw = hasAnyTag(allyTags, rule.oppTags)
+      if (revAw > 0 && revEw > 0) {
+        delta -= rule.weight
+        if (Math.abs(rule.weight) > Math.abs(bestTagDir)) {
+          bestTagDir = -rule.weight
+          bestTagLabel = rule.label
+        }
+      }
+    }
+    if (bestTagLabel && !sources.length) {
+      sources.push(bestTagDir > 0 ? `Unggul ${bestTagLabel}` : `Waspada ${bestTagLabel}`)
+    }
+
+    // 3. Selisih win rate & kurva early spike
+    const aStat = statMap.get(ally.id)
+    const eStat = statMap.get(enemy.id)
+    if (aStat?.win_rate != null && eStat?.win_rate != null) {
+      const wrDiff = (Number(aStat.win_rate) - Number(eStat.win_rate)) * 0.35
+      delta += Math.max(-2.5, Math.min(2.5, wrDiff))
+    }
+
+    const earlyDiff = spikeValue(ally.power_spike) - spikeValue(enemy.power_spike)
+    delta += earlyDiff * 0.6
+
+    delta = Number(delta.toFixed(1))
+
+    let status = 'even'
+    let statusLabel = 'Seimbang'
+    if (delta >= 1.5) {
+      status = 'advantage'
+      statusLabel = 'Unggul'
+    } else if (delta <= -1.5) {
+      status = 'warning'
+      statusLabel = 'Waspada'
+    }
+
+    // 1 kalimat taktik cepat Bahasa Indonesia (+ nuansa Patch 2.2.38)
+    if (status === 'advantage') {
+      if (lane === 'EXP Lane') {
+        tactic = `Tekan wave untuk unggul EXP (lebih besar di 2.2.38) lalu rotasi cepat ke Turtle.`
+      } else if (lane === 'Jungle') {
+        tactic = `Kontrol tempo & sungai duluan; tetap hindari over-invade (+20% dmg defensif lawan).`
+      } else if (bestTagLabel) {
+        tactic = `Manfaatkan keunggulan ${bestTagLabel} untuk memaksa ${enemy.name} kehilangan farm/tempo.`
+      } else {
+        tactic = `Trade agresif terukur terhadap ${enemy.name} lalu bantu objektif terdekat.`
+      }
+    } else if (status === 'warning') {
+      if (lane === 'EXP Lane') {
+        tactic = `Main aman dekat turret & amankan EXP Lane sebelum duel panjang lawan ${enemy.name}.`
+      } else if (lane === 'Jungle') {
+        tactic = `Clear jungle sendiri (+20% dmg defensif early) & hindari duel 1v1 lawan ${enemy.name}.`
+      } else if (bestTagLabel) {
+        tactic = `Jaga jarak dari ${bestTagLabel} ${enemy.name}; minta rotasi roamer/mid sebelum trade.`
+      } else {
+        tactic = `Freeze wave & hindari all-in; tunggu item/bantuan tim untuk membalik tempo.`
+      }
+    } else if (earlyDiff < 0) {
+      tactic = `Musuh lebih cepat aktif di early — main sabar sampai mid–late lalu balas objektif.`
+    } else if (earlyDiff > 0) {
+      tactic = `Unggul tempo awal lawan ${enemy.name} — tekan lane sebelum musuh scaling.`
+    }
+
+    return {
+      lane,
+      shortLabel,
+      ally,
+      enemy,
+      status,
+      statusLabel,
+      delta,
+      source: sources[0] || (aStat?.win_rate != null ? 'WR & spike' : 'Power spike'),
+      tactic,
+    }
+  })
+}

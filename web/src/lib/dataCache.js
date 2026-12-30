@@ -159,7 +159,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
       fetchAllRows('hero_tags', 'hero_id, tag, weight, source, note', ['hero_id', 'tag']),
       fetchAllRows(
         'hero_stats',
-        'patch_id, hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, trend_delta_ban, trend_delta_pick, sample_confidence, data_source, synced_at',
+        'patch_id, hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, trend_delta_ban, trend_delta_pick, sample_confidence, timeline_wr, timeline_lane, timeline_total_wr, data_source, synced_at',
         'id',
         { patch_id: activePatch.id }
       ),

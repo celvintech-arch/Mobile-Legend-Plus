@@ -1,0 +1,132 @@
+# ============================================================================
+# Aplikasi ML Plus — Weekly Supabase Backup Workflow (v0.3a)
+# Target path di repo : .github/workflows/weekly-backup.yml
+#
+# Secrets yang digunakan (tidak pernah dicetak ke log maupun ditulis ke JSON):
+#   - SUPABASE_URL             : URL proyek Supabase
+#   - SUPABASE_PUBLISHABLE_KEY : Publishable key (disarankan, 6 tabel read-only publik)
+#   - SUPABASE_SECRET_KEY      : Opsional fallback jika SUPABASE_PUBLISHABLE_KEY kosong
+# ============================================================================
+
+name: Weekly Supabase Backup
+
+on:
+  schedule:
+    # Setiap Minggu 03:00 UTC (10:00 WIB)
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlbb-weekly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Export 6 Supabase tables via paginated .range()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import sys
+          import urllib.parse
+          import urllib.request
+
+          base_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+          api_key = (
+              os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+              or os.environ.get("SUPABASE_SECRET_KEY")
+              or ""
+          ).strip()
+
+          if not base_url or not api_key:
+              print("ERROR: SUPABASE_URL atau API key belum diset di GitHub Secrets.", file=sys.stderr)
+              sys.exit(1)
+
+          tables = [
+              "patches",
+              "heroes",
+              "hero_tags",
+              "hero_stats",
+              "hero_matchups",
+              "items",
+          ]
+          page_size = 1000
+          stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+          out_dir = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"mlplus-backup-{stamp}"
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          def fetch_all_rows(table: str) -> list:
+              rows = []
+              start = 0
+              while True:
+                  end = start + page_size - 1
+                  url = f"{base_url}/rest/v1/{urllib.parse.quote(table)}?select=*"
+                  req = urllib.request.Request(
+                      url,
+                      headers={
+                          "apikey": api_key,
+                          "Authorization": f"Bearer {api_key}",
+                          "Accept": "application/json",
+                          "Range": f"{start}-{end}",
+                          "Range-Unit": "items",
+                          "Prefer": "count=exact",
+                      },
+                  )
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      chunk = json.loads(resp.read().decode("utf-8"))
+                  if not isinstance(chunk, list):
+                      raise RuntimeError(f"Respons tak terduga untuk tabel {table}")
+                  rows.extend(chunk)
+                  if len(chunk) < page_size:
+                      break
+                  start += page_size
+              return rows
+
+          counts = {}
+          for table in tables:
+              data = fetch_all_rows(table)
+              counts[table] = len(data)
+              (out_dir / f"{table}.json").write_text(
+                  json.dumps(data, ensure_ascii=False),
+                  encoding="utf-8",
+              )
+              print(f"Exported {table}: {len(data)} rows")
+
+          manifest = {
+              "backup_at_utc": stamp,
+              "tables": counts,
+              "total_rows": sum(counts.values()),
+          }
+          (out_dir / "manifest.json").write_text(
+              json.dumps(manifest, indent=2),
+              encoding="utf-8",
+          )
+
+          # Simpan path output untuk langkah upload artifact
+          gh_env = os.environ.get("GITHUB_ENV")
+          if gh_env:
+              with open(gh_env, "a", encoding="utf-8") as f:
+                  f.write(f"BACKUP_DIR={out_dir}\n")
+                  f.write(f"BACKUP_NAME=mlplus-supabase-backup-{stamp}\n")
+          PY
+
+      - name: Upload backup artifact (90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_NAME }}
+          path: ${{ env.BACKUP_DIR }}/*.json
+          retention-days: 90
+          if-no-files-found: error

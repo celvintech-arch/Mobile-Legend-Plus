@@ -27,6 +27,104 @@ export const DRAFT_PHASE_WEIGHTS = {
 
 const CONFIDENCE_K_PICK_RATE = 0.8
 const LOW_PICK_RATE_THRESHOLD = 0.3
+const MIN_SIGNAL_CONFIDENCE = 0.25
+const MIN_SIGNAL_PICK_RATE = 0.2
+
+function computePercentile(sortedValues, pct) {
+  if (!sortedValues.length) return 0
+  if (sortedValues.length === 1) return sortedValues[0]
+  const pos = (sortedValues.length - 1) * pct
+  const base = Math.floor(pos)
+  const rest = pos - base
+  const next = sortedValues[base + 1]
+  return next !== undefined ? sortedValues[base] + rest * (next - sortedValues[base]) : sortedValues[base]
+}
+
+/**
+ * Hitung ringkasan distribusi statistik dalam satu rank tier agar
+ * klasifikasi sinyal meta (Trap Pick / Hidden Gem) adaptif antar-tier.
+ */
+export function computeTierContext(stats = []) {
+  const valid = []
+  for (const s of stats) {
+    if (!s || s.win_rate == null) continue
+    valid.push({
+      wr: Number(s.win_rate),
+      pr: s.pick_rate != null ? Number(s.pick_rate) : 0,
+      br: s.ban_rate != null ? Number(s.ban_rate) : 0,
+    })
+  }
+  if (valid.length === 0) {
+    return { count: 0, avgWr: 50, wrP25: 48, wrP75: 52, prMedian: 0.65, prP75: 1.0, brP75: 15 }
+  }
+
+  const wrs = valid.map((v) => v.wr).sort((a, b) => a - b)
+  const prs = valid.map((v) => v.pr).sort((a, b) => a - b)
+  const brs = valid.map((v) => v.br).sort((a, b) => a - b)
+  const avgWr = wrs.reduce((acc, v) => acc + v, 0) / wrs.length
+
+  return {
+    count: valid.length,
+    avgWr: Number(avgWr.toFixed(2)),
+    wrP25: Number(computePercentile(wrs, 0.25).toFixed(2)),
+    wrP75: Number(computePercentile(wrs, 0.75).toFixed(2)),
+    prMedian: Number(computePercentile(prs, 0.5).toFixed(2)),
+    prP75: Number(computePercentile(prs, 0.75).toFixed(2)),
+    brP75: Number(computePercentile(brs, 0.75).toFixed(2)),
+  }
+}
+
+/**
+ * Klasifikasi sinyal meta relatif terhadap distribusi rank tier aktif:
+ * - `trap_pick`: populer (pick rate tinggi / ban tidak ekstrem) namun WR jelas di bawah rata-rata tier.
+ * - `hidden_gem`: pick rate rendah/moderat namun WR tinggi & sampel cukup terpercaya.
+ * Mengembalikan null bila sampel terlalu kecil atau performa netral.
+ */
+export function classifyMetaSignal(stat, tierContext = null) {
+  if (!stat || stat.win_rate == null) return null
+
+  const wr = Number(stat.win_rate)
+  const pr = stat.pick_rate != null ? Number(stat.pick_rate) : 0
+  const br = stat.ban_rate != null ? Number(stat.ban_rate) : 0
+  const conf =
+    stat.sample_confidence != null
+      ? Math.max(0, Math.min(1, Number(stat.sample_confidence)))
+      : pr / (pr + CONFIDENCE_K_PICK_RATE)
+
+  // Guard sampel minimum agar tidak melabeli noise awal/jarang pick
+  if (conf < MIN_SIGNAL_CONFIDENCE || pr < MIN_SIGNAL_PICK_RATE) {
+    return null
+  }
+
+  const ctx =
+    tierContext && tierContext.count > 0
+      ? tierContext
+      : { avgWr: 50, wrP25: 48, wrP75: 52, prMedian: 0.65, prP75: 1.0, brP75: 15 }
+
+  const trapWrThreshold = Math.min(ctx.avgWr - 2.0, ctx.wrP25)
+  const isPopularTrap = pr >= Math.max(ctx.prP75, 0.85) || (pr >= ctx.prMedian * 1.15 && br <= Math.max(ctx.brP75, 18))
+  if (isPopularTrap && wr <= trapWrThreshold && br < 45) {
+    return {
+      id: 'trap_pick',
+      label: 'Trap Pick',
+      shortLabel: 'Trap',
+      reason: `Pick tinggi (${pr.toFixed(2)}%) namun WR ${wr.toFixed(1)}% di bawah rata-rata tier (${ctx.avgWr.toFixed(1)}%).`,
+    }
+  }
+
+  const gemWrThreshold = Math.max(ctx.avgWr + 2.0, ctx.wrP75)
+  const isUnderRadar = pr <= Math.max(ctx.prMedian * 0.95, 0.72) && br <= Math.max(ctx.brP75, 12)
+  if (isUnderRadar && wr >= gemWrThreshold && conf >= 0.25) {
+    return {
+      id: 'hidden_gem',
+      label: 'Hidden Gem',
+      shortLabel: 'Gem',
+      reason: `Pick rendah (${pr.toFixed(2)}%) tetapi WR tinggi (${wr.toFixed(1)}%) dengan sampel memadai.`,
+    }
+  }
+
+  return null
+}
 
 // Aturan pasangan tag counter (kandidat memiliki key -> efektif melawan value)
 const TAG_COUNTER_RULES = [
@@ -517,6 +615,7 @@ export function getDraftRecommendations({
 
   const tagMap = buildTagMap(heroTags)
   const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const tierContext = computeTierContext([...statsMap.values()])
   const matchupIndex = buildMatchupIndex(heroMatchups)
   const phase = detectDraftPhase(enemies.length)
   const weights = getEffectiveWeights(phase, prioritizeHeroPool)
@@ -531,6 +630,7 @@ export function getDraftRecommendations({
     }
 
     const stat = statsMap.get(hero.id) || null
+    const metaSignal = classifyMetaSignal(stat, tierContext)
     const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex)
     const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex)
     const balance = computeBalanceScore(hero, allies, tagMap, targetLane)
@@ -565,6 +665,7 @@ export function getDraftRecommendations({
     candidates.push({
       hero,
       stat,
+      metaSignal,
       score: Number(total.toFixed(1)),
       components: {
         counter: Number(counter.score.toFixed(1)),

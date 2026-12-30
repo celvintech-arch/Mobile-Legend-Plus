@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      force_timeline:
+        description: 'Paksa tarik ulang kurva win-rate/timeline walau di run sore UTC'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -81,9 +86,13 @@ jobs:
           SYNC_COMPATIBILITY: ${{ inputs.sync_compatibility == true && 'true' || vars.SYNC_COMPATIBILITY || 'false' }}
           INPUT_SOURCE: ${{ inputs.source || 'live' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE_TIMELINE: ${{ inputs.force_timeline }}
         run: |
           ARGS="--source ${INPUT_SOURCE}"
           if [ "${INPUT_DRY_RUN}" = "true" ]; then
             ARGS="${ARGS} --dry-run"
+          fi
+          if [ "${INPUT_FORCE_TIMELINE}" = "true" ]; then
+            ARGS="${ARGS} --force-timeline"
           fi
           python sync/sync_data.py ${ARGS}
