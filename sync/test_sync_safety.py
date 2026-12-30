@@ -364,6 +364,50 @@ def main() -> int:
     )
     assert len(drift_j["meta_shifts"]) == 0, "Window stabilisasi 15d tidak boleh memicu meta_shifts"
     print("PASS [J] Patch-age gate (5d=skip, 14d=fetch) & drift.meta_shifts mengabaikan window 15d OK")
+
+    # --- TEST K: Multi-lane timeline_wr_by_lane merge & last_known_good preservation ---
+    old_jg = {"total_wr": 49.89, "buckets": [{"min": 10, "max": 12, "wr": 53.46}]}
+    old_exp = {"total_wr": 47.01, "buckets": [{"min": 10, "max": 12, "wr": 46.90}]}
+    db_tl = {
+        "patches": [{"id": "2.2.38", "is_active": True, "last_synced_at": "2026-12-30T01:00:00+00:00"}],
+        "heroes": [
+            {"id": 30, "slug": "julian", "name": "Julian", "external_id": 116, "lanes": ["Jungle", "EXP Lane"], "roles": ["Fighter", "Mage"], "damage_type": "magic", "power_spike": "mid", "aliases": [], "icon_url": None, "is_active": True},
+        ],
+        "hero_tags": [{"hero_id": 30}],
+        "hero_stats": [
+            {
+                "patch_id": "2.2.38", "hero_id": 30, "rank_tier": "mythic", "time_window": "7d",
+                "win_rate": 49.89, "pick_rate": 1.2, "ban_rate": 5.0,
+                "timeline_wr": old_jg["buckets"], "timeline_lane": "jungle", "timeline_total_wr": 49.89,
+                "timeline_wr_by_lane": {"jungle": old_jg, "exp": old_exp},
+                "synced_at": "2026-12-29T02:00:00+00:00",
+            },
+        ],
+        "hero_matchups": [],
+        "items": [],
+        "upserts": [],
+    }
+    fresh_jg = {"total_wr": 50.5, "buckets": [{"min": 10, "max": 12, "wr": 54.0}]}
+    payload_tl = sync_data.SyncPayload(
+        patch={"id": "2.2.38", "release_date": "2026-12-16", "active_window": "7d", "is_active": True, "data_status": "live", "notes": ""},
+        heroes=db_tl["heroes"],
+        hero_stats=[
+            {
+                "patch_id": "2.2.38", "hero_external_id": 116, "hero_slug": "julian", "rank_tier": "mythic", "time_window": "7d",
+                "win_rate": 50.5, "pick_rate": 1.2, "ban_rate": 5.0, "sample_confidence": 0.6,
+                "timeline_wr": fresh_jg["buckets"], "timeline_lane": "jungle", "timeline_total_wr": 50.5,
+                "timeline_wr_by_lane": {"jungle": fresh_jg},  # lane exp gagal/skip -> harus tetap last_known_good
+                "data_source": "rone_arena", "synced_at": morning.isoformat(),
+            },
+        ],
+        hero_matchups=[],
+        items=[],
+    )
+    sync_data.sync_to_supabase(FakeClient(db_tl), payload_tl, morning)
+    merged_by_lane = db_tl["hero_stats"][0]["timeline_wr_by_lane"]
+    assert merged_by_lane["jungle"] == fresh_jg, "Lane jungle baru harus ter-update"
+    assert merged_by_lane["exp"] == old_exp, "Lane exp lama harus tetap last_known_good"
+    print("PASS [K] Multi-lane timeline_wr_by_lane merge & last_known_good preservation OK")
     return 0
 
 

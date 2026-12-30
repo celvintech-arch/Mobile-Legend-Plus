@@ -1612,4 +1612,100 @@ assert.equal(Boolean(mapOldPatch.get(2).isStabilized15d), false)
 console.log(`PASS [57] Low-pick 7d+15d blending OK (pr=0.20%: 52.0 -> ${mapOldPatch.get(1).win_rate} | pr=1.50%: 50.0 | patch 5d=off)`)
 console.log('PASS [58] Window isolation OK (15d sebelum 7d tetap memilih row 7d)')
 
-console.log('\nSEMUA 58 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 59: Multi-lane powerCurve memilih kurva sesuai lane hasil assignOptimalLanes + fallback timeline_wr
+const flexHeroes = [
+  { id: 101, slug: 'julian', name: 'Julian', roles: ['Fighter', 'Mage'], lanes: ['Jungle', 'EXP Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+  { id: 102, slug: 'fanny', name: 'Fanny', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early', is_active: true },
+  { id: 103, slug: 'brody', name: 'Brody', roles: ['Marksman'], lanes: ['Gold Lane'], damage_type: 'physical', power_spike: 'early', is_active: true },
+]
+const flexStats = [
+  {
+    hero_id: 101,
+    rank_tier: 'mythic',
+    time_window: '7d',
+    timeline_lane: 'jungle',
+    timeline_total_wr: 50.0,
+    timeline_wr: [{ min: 10, max: 12, wr: 54.0 }, { min: 12, max: 14, wr: 52.0 }, { min: 20, max: null, wr: 49.0 }],
+    timeline_wr_by_lane: {
+      jungle: { total_wr: 50.0, buckets: [{ min: 10, max: 12, wr: 54.0 }, { min: 12, max: 14, wr: 52.0 }, { min: 20, max: null, wr: 49.0 }] },
+      exp: { total_wr: 47.0, buckets: [{ min: 10, max: 12, wr: 46.0 }, { min: 12, max: 14, wr: 45.5 }, { min: 20, max: null, wr: 50.0 }] },
+    },
+  },
+  {
+    hero_id: 102,
+    rank_tier: 'mythic',
+    time_window: '7d',
+    timeline_lane: 'jungle',
+    timeline_total_wr: 50.0,
+    timeline_wr: [{ min: 10, max: 12, wr: 50.0 }, { min: 12, max: 14, wr: 50.0 }, { min: 20, max: null, wr: 50.0 }],
+  },
+  {
+    hero_id: 103,
+    rank_tier: 'mythic',
+    time_window: '7d',
+    timeline_lane: 'gold',
+    timeline_total_wr: 50.0,
+    timeline_wr: [{ min: 10, max: 12, wr: 50.0 }, { min: 12, max: 14, wr: 50.0 }, { min: 20, max: null, wr: 50.0 }],
+  },
+]
+const curveJg = computeTeamPowerCurve({
+  heroes: flexHeroes,
+  heroStats: flexStats,
+  allyPickSlugs: ['julian'],
+  enemyPickSlugs: ['brody'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+})
+const curveExp = computeTeamPowerCurve({
+  heroes: flexHeroes,
+  heroStats: flexStats,
+  allyPickSlugs: ['julian', 'fanny'], // Fanny ambil Jungle -> Julian bergeser ke EXP Lane!
+  enemyPickSlugs: ['brody'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+})
+assert.ok(curveJg.points[0].allyWr === 54.0, `Julian Jungle 10-12m harus 54.0%, dapat ${curveJg.points[0].allyWr}`)
+assert.ok(curveExp.points[0].allyWr < 50.0, `Julian EXP (bersama Fanny Jungle) 10-12m harus < 50.0%, dapat ${curveExp.points[0].allyWr}`)
+console.log(`PASS [59] Multi-lane powerCurve OK (Julian JG 10-12m=${curveJg.points[0].allyWr}% vs Julian EXP=${curveExp.points[0].allyWr}%)`)
+
+// Skenario 60: logit_v3 simetris (50%/50% tim identik), modelVersion & rentang realistis
+const symPred = computeDraftPrediction({
+  allyPickSlugs: ['khufra', 'xavier'],
+  enemyPickSlugs: ['khufra', 'xavier'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: HERO_MATCHUPS,
+  rankTier: 'all',
+  activePatch: { active_window: '7d' },
+})
+assert.equal(symPred.modelVersion, 'logit_v3')
+assert.equal(symPred.logOddsDelta, 0)
+assert.equal(symPred.bluePct, 50)
+assert.equal(symPred.redPct, 50)
+console.log(`PASS [60] Log-Odds v3 simetris OK (model=${symPred.modelVersion}, dL=${symPred.logOddsDelta}, ${symPred.bluePct}%/${symPred.redPct}%)`)
+
+// Skenario 61: draftAnalytics Brier Score, Log-Loss, calibrationGap & guard <10 vs >=10 sampel
+const sampleMatches = Array.from({ length: 10 }, (_, idx) => ({
+  id: `cal-${idx}`,
+  createdAt: new Date(2026, 11, idx + 1).toISOString(),
+  outcomeUpdatedAt: new Date(2026, 11, idx + 1).toISOString(),
+  outcome: idx < 7 ? 'win' : 'loss',
+  predictedWinPct: idx < 7 ? 65 : 35,
+  allyPicks: ['khufra'],
+  enemyPicks: ['fanny'],
+}))
+const calFew = computePersonalAnalytics(sampleMatches.slice(0, 6))
+assert.equal(calFew.calibrationMetricsReady, false, 'Kurang dari 10 sampel tidak boleh mengaktifkan Brier/Log-Loss')
+assert.equal(calFew.brierScore, null)
+const calFull = computePersonalAnalytics(sampleMatches)
+assert.equal(calFull.calibrationMetricsReady, true)
+assert.ok(calFull.brierScore > 0 && calFull.brierScore < 0.25, `Prediksi bagus harus BS < 0.25, dapat ${calFull.brierScore}`)
+assert.ok(calFull.logLoss > 0 && calFull.logLoss < 0.693, `Prediksi bagus harus LL < 0.693, dapat ${calFull.logLoss}`)
+const highBkt = calFull.predictionBuckets.find((b) => b.id === 'high')
+assert.equal(highBkt.avgPredictedPct, 65)
+assert.equal(highBkt.winRate, 100)
+assert.equal(highBkt.calibrationGap, 35)
+console.log(`PASS [61] draftAnalytics calibration OK (BS=${calFull.brierScore}, LL=${calFull.logLoss}, gap=+${highBkt.calibrationGap}pp)`)
+
+console.log('\nSEMUA 61 SKENARIO (+ BONUS SMART BAN) LULUS!')

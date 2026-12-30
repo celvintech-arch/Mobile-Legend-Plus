@@ -1401,9 +1401,34 @@ function evaluateSideScore({
   }
 }
 
+function logit(prob) {
+  const p = clamp(Number(prob) || 0.5, 0.05, 0.95)
+  return Math.log(p / (1 - p))
+}
+
+function sigmoid(x) {
+  return 1 / (1 + Math.exp(-x))
+}
+
+function scoreDiffToLogitDelta(scoreDiff) {
+  // Skala 0..100 -> ~0.028 logit per poin selisih komponen
+  return (Number(scoreDiff) || 0) * 0.028
+}
+
+function computeSideMetaLogit(team, statMap) {
+  if (!team.length) return 0
+  let sum = 0
+  for (const h of team) {
+    const wr = statMap.get(h.id)?.win_rate
+    const wrProb = wr != null && Number.isFinite(Number(wr)) ? Number(wr) / 100 : 0.5
+    sum += logit(wrProb)
+  }
+  return sum / team.length
+}
+
 /**
- * Prediksi keunggulan draft (Tim Biru vs Musuh Merah), Draft Grade (S/A/B/C),
- * dan daftar kekurangan komposisi masing-masing tim.
+ * Prediksi keunggulan draft (Tim Biru vs Musuh Merah) dengan model aditif Log-Odds (logit_v3),
+ * Draft Grade (S/A/B/C), dan daftar kekurangan komposisi masing-masing tim.
  */
 export function computeDraftPrediction({
   allyPickSlugs = [],
@@ -1496,17 +1521,36 @@ export function computeDraftPrediction({
     }
   }
 
-  // Sigmoid landai (divisor 15) + penyelarasan halus timeline_wr (bila tersedia)
+  // Model aditif Log-Odds (logit_v3, simetris & selaras tanda dengan blueBreakdown vs redBreakdown)
+  // Proporsi mengikuti evaluasi tim (0.36 meta : 0.34 counter : 0.16 synergy : 0.14 balance)
+  // dL_lane hanya memakai selisih timeline_wr (bebas double-counting dari direct counter matchup)
+  const LOGIT_ALPHA = { meta: 1.0, counter: 0.90, synergy: 0.42, lane: 0.45, balance: 0.38 }
+  const LOGIT_TEMP = 1.25
+  let logOddsDelta = 0
   let bluePct = 50
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    const rawDiff = blueBreakdown.total - redBreakdown.total
-    const diff = timelineDiffAvg != null ? rawDiff * 0.85 + timelineDiffAvg * 2.0 * 0.15 : rawDiff
-    const logistic = 1 / (1 + Math.exp(-diff / 15))
-    bluePct = Math.round(clamp(logistic * 100, 26, 74))
+    const dWrLogit = computeSideMetaLogit(allyTeam, statMap) - computeSideMetaLogit(enemyTeam, statMap)
+    const dMeta = scoreDiffToLogitDelta(blueBreakdown.meta - redBreakdown.meta) * 0.6 + dWrLogit * 1.4
+    const dCounter = scoreDiffToLogitDelta(blueBreakdown.counter - redBreakdown.counter)
+    const dSynergy = scoreDiffToLogitDelta(blueBreakdown.synergy - redBreakdown.synergy)
+    const dLane = timelineDiffAvg != null ? (timelineDiffAvg / 100) * 4.0 : 0
+    const dComp = scoreDiffToLogitDelta(blueBreakdown.balance - redBreakdown.balance)
+    const rawDeltaL =
+      LOGIT_ALPHA.meta * dMeta +
+      LOGIT_ALPHA.counter * dCounter +
+      LOGIT_ALPHA.synergy * dSynergy +
+      LOGIT_ALPHA.lane * dLane +
+      LOGIT_ALPHA.balance * dComp
+    logOddsDelta = Number((rawDeltaL / LOGIT_TEMP).toFixed(4))
+    bluePct = Math.round(clamp(sigmoid(logOddsDelta) * 100, 26, 74))
   } else if (allyTeam.length > 0) {
-    bluePct = Math.round(clamp(50 + (blueBreakdown.total - 50) * 0.35, 38, 66))
+    const dSolo = ((blueBreakdown.total - 50) / 50) * 0.65
+    logOddsDelta = Number((dSolo / LOGIT_TEMP).toFixed(4))
+    bluePct = Math.round(clamp(sigmoid(logOddsDelta) * 100, 38, 66))
   } else {
-    bluePct = Math.round(clamp(50 - (redBreakdown.total - 50) * 0.35, 34, 62))
+    const dSolo = -((redBreakdown.total - 50) / 50) * 0.65
+    logOddsDelta = Number((dSolo / LOGIT_TEMP).toFixed(4))
+    bluePct = Math.round(clamp(sigmoid(logOddsDelta) * 100, 34, 62))
   }
   const redPct = 100 - bluePct
 
@@ -1534,6 +1578,8 @@ export function computeDraftPrediction({
     redGrade: enemyTeam.length > 0 ? scoreToGrade(redBreakdown.total) : '-',
     advantageLabel,
     timelineDiffAvg,
+    logOddsDelta,
+    modelVersion: 'logit_v3',
     blueGaps: evaluateCompositionGaps(allyTeam, allyProfile, tagMap, enemyTeam, enemyProfile),
     redGaps: evaluateCompositionGaps(enemyTeam, enemyProfile, tagMap, allyTeam, allyProfile),
     allyProfile,

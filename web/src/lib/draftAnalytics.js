@@ -77,40 +77,65 @@ export function computePersonalAnalytics(
     ? `Kalah ${currentStreak.count} match beruntun — istirahat 5–10 menit dulu agar fokus & keputusan draft kembali tajam.`
     : null
 
-  // Kalibrasi TeamPowerMeter (3 bucket + akurasi non-netral min 5 sampel)
+  // Kalibrasi TeamPowerMeter (3 bucket + akurasi non-netral min 5 sampel + Brier/Log-Loss min 10 sampel)
   const buckets = {
-    low: { id: 'low', label: '<45%', games: 0, wins: 0, losses: 0, winRate: null },
-    mid: { id: 'mid', label: '45–55%', games: 0, wins: 0, losses: 0, winRate: null },
-    high: { id: 'high', label: '>55%', games: 0, wins: 0, losses: 0, winRate: null },
+    low: { id: 'low', label: '<45%', games: 0, wins: 0, losses: 0, winRate: null, predSum: 0 },
+    mid: { id: 'mid', label: '45–55%', games: 0, wins: 0, losses: 0, winRate: null, predSum: 0 },
+    high: { id: 'high', label: '>55%', games: 0, wins: 0, losses: 0, winRate: null, predSum: 0 },
   }
   let evaluatedPredictions = 0
   let correctPredictions = 0
+  let evaluatedAllPredictions = 0
+  let brierSum = 0
+  let logLossSum = 0
 
   for (const e of finished) {
     if (e.predictedWinPct == null) continue
-    const p = Number(e.predictedWinPct)
+    const pPct = Number(e.predictedWinPct)
+    if (!Number.isFinite(pPct)) continue
     const isWin = e.outcome === 'win'
-    const bKey = p < 45 ? 'low' : p > 55 ? 'high' : 'mid'
+    const y = isWin ? 1 : 0
+    const pProb = Math.max(0.02, Math.min(0.98, pPct / 100))
+
+    evaluatedAllPredictions += 1
+    brierSum += (pProb - y) * (pProb - y)
+    logLossSum += -(y * Math.log(pProb) + (1 - y) * Math.log(1 - pProb))
+
+    const bKey = pPct < 45 ? 'low' : pPct > 55 ? 'high' : 'mid'
     buckets[bKey].games += 1
+    buckets[bKey].predSum += pPct
     if (isWin) buckets[bKey].wins += 1
     else buckets[bKey].losses += 1
 
-    if (p >= 55 || p <= 45) {
+    if (pPct >= 55 || pPct <= 45) {
       evaluatedPredictions += 1
-      if ((p >= 55 && isWin) || (p <= 45 && !isWin)) {
+      if ((pPct >= 55 && isWin) || (pPct <= 45 && !isWin)) {
         correctPredictions += 1
       }
     }
   }
 
-  const predictionBuckets = Object.values(buckets).map((b) => ({
-    ...b,
-    winRate: pct(b.wins, b.games),
-  }))
+  const predictionBuckets = Object.values(buckets).map((b) => {
+    const winRate = pct(b.wins, b.games)
+    const avgPredictedPct = b.games > 0 ? Math.round(b.predSum / b.games) : null
+    return {
+      id: b.id,
+      label: b.label,
+      games: b.games,
+      wins: b.wins,
+      losses: b.losses,
+      winRate,
+      avgPredictedPct,
+      calibrationGap: winRate != null && avgPredictedPct != null ? winRate - avgPredictedPct : null,
+    }
+  })
   const predictionAccuracyReady = evaluatedPredictions >= 5
   const predictionAccuracyPct = predictionAccuracyReady
     ? Math.round((correctPredictions / evaluatedPredictions) * 100)
     : null
+  const calibrationMetricsReady = evaluatedAllPredictions >= 10
+  const brierScore = calibrationMetricsReady ? Number((brierSum / evaluatedAllPredictions).toFixed(4)) : null
+  const logLoss = calibrationMetricsReady ? Number((logLossSum / evaluatedAllPredictions).toFixed(4)) : null
 
   // Performa hero pribadi (dari playedHeroSlug agar tidak tercampur hero rekan tim)
   const heroMap = new Map()
@@ -236,6 +261,10 @@ export function computePersonalAnalytics(
     evaluatedPredictions,
     predictionAccuracyReady,
     predictionAccuracyPct,
+    evaluatedAllPredictions,
+    calibrationMetricsReady,
+    brierScore,
+    logLoss,
     heroStats,
     topHeroes,
     laneStats,

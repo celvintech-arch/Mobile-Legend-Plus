@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS public.hero_stats (
   timeline_wr       JSONB,                             -- [{"min":10,"max":12,"wr":58.21},...,{"min":20,"max":null,"wr":54.91}]
   timeline_lane     TEXT,                              -- exp / mid / roam / jungle / gold
   timeline_total_wr NUMERIC(5,2) CHECK (timeline_total_wr >= 0 AND timeline_total_wr <= 100),
+  timeline_wr_by_lane JSONB,                           -- {"jungle":{"total_wr":49.89,"buckets":[...]},"exp":{...}} (hero flex)
   data_source       TEXT NOT NULL DEFAULT 'rone_arena',
   synced_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),

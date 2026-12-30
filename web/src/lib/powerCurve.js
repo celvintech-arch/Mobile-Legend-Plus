@@ -7,6 +7,8 @@
  * kurva power spike sebenarnya.
  */
 
+import { assignOptimalLanes } from './laneDuels.js'
+
 export const TIMELINE_BUCKETS = [
   { min: 10, max: 12, label: '10–12m', shortLabel: '10m' },
   { min: 12, max: 14, label: '12–14m', shortLabel: '12m' },
@@ -16,8 +18,34 @@ export const TIMELINE_BUCKETS = [
   { min: 20, max: null, label: '20+m', shortLabel: '20+m' },
 ]
 
+const LANE_KEY_MAP = {
+  'EXP Lane': 'exp',
+  'Mid Lane': 'mid',
+  'Gold Lane': 'gold',
+  Jungle: 'jungle',
+  Roam: 'roam',
+}
+
+const LANE_PHASE_WEIGHTS = {
+  early: { roam: 1.15, jungle: 1.15, mid: 1.10, exp: 0.95, gold: 0.80 },
+  mid: { roam: 1.00, jungle: 1.00, mid: 1.00, exp: 1.00, gold: 1.00 },
+  late: { gold: 1.25, jungle: 1.10, mid: 1.00, exp: 0.95, roam: 0.80 },
+}
+
+function getLanePhaseWeight(laneKey, bucketMin) {
+  const phase = bucketMin <= 14 ? 'early' : bucketMin >= 18 ? 'late' : 'mid'
+  return LANE_PHASE_WEIGHTS[phase]?.[laneKey] ?? 1.0
+}
+
 function hasValidTimeline(row) {
-  return Boolean(row && Array.isArray(row.timeline_wr) && row.timeline_wr.length > 0)
+  if (!row) return false
+  if (Array.isArray(row.timeline_wr) && row.timeline_wr.length > 0) return true
+  if (row.timeline_wr_by_lane && typeof row.timeline_wr_by_lane === 'object') {
+    return Object.values(row.timeline_wr_by_lane).some(
+      (entry) => Array.isArray(entry?.buckets) && entry.buckets.length > 0
+    )
+  }
+  return false
 }
 
 function pickTimelineStatsForTier(heroStats, rankTier, activeWindow) {
@@ -48,23 +76,33 @@ function resolveTierFallbackOrder(rankTier) {
   return order
 }
 
-function extractBucketPoint(row, bucket) {
-  const match = (row.timeline_wr || []).find(
+function extractBucketPoint(row, bucket, preferredLaneKey = null) {
+  const laneEntry =
+    preferredLaneKey && row.timeline_wr_by_lane && typeof row.timeline_wr_by_lane === 'object'
+      ? row.timeline_wr_by_lane[preferredLaneKey]
+      : null
+  const buckets = Array.isArray(laneEntry?.buckets) && laneEntry.buckets.length > 0
+    ? laneEntry.buckets
+    : row.timeline_wr || []
+  const match = buckets.find(
     (p) => Number(p.min) === bucket.min && ((bucket.max == null && p.max == null) || Number(p.max) === bucket.max)
   )
   if (!match || match.wr == null) return null
   const wr = Number(match.wr)
   if (!Number.isFinite(wr)) return null
+  const totalFromLane = laneEntry?.total_wr
   const base =
-    row.timeline_total_wr != null && Number.isFinite(Number(row.timeline_total_wr))
-      ? Number(row.timeline_total_wr)
-      : row.win_rate != null && Number.isFinite(Number(row.win_rate))
-        ? Number(row.win_rate)
-        : 50
+    totalFromLane != null && Number.isFinite(Number(totalFromLane))
+      ? Number(totalFromLane)
+      : row.timeline_total_wr != null && Number.isFinite(Number(row.timeline_total_wr))
+        ? Number(row.timeline_total_wr)
+        : row.win_rate != null && Number.isFinite(Number(row.win_rate))
+          ? Number(row.win_rate)
+          : 50
   return { wr, delta: wr - base }
 }
 
-function averageSideCurve(teamHeroes, statsByHero) {
+function averageSideCurve(teamHeroes, statsByHero, assignedLaneKeyByHeroId = null) {
   let coveredHeroes = 0
   for (const h of teamHeroes) {
     if (statsByHero.has(h.id)) coveredHeroes += 1
@@ -73,20 +111,24 @@ function averageSideCurve(teamHeroes, statsByHero) {
   const buckets = TIMELINE_BUCKETS.map((bucket) => {
     let wrSum = 0
     let deltaSum = 0
+    let wSum = 0
     let count = 0
     for (const h of teamHeroes) {
       const row = statsByHero.get(h.id)
       if (!row) continue
-      const pt = extractBucketPoint(row, bucket)
+      const laneKey = assignedLaneKeyByHeroId?.get(h.id) || row.timeline_lane || null
+      const pt = extractBucketPoint(row, bucket, laneKey)
       if (!pt) continue
-      wrSum += pt.wr
-      deltaSum += pt.delta
+      const w = assignedLaneKeyByHeroId ? getLanePhaseWeight(laneKey, bucket.min) : 1.0
+      wrSum += pt.wr * w
+      deltaSum += pt.delta * w
+      wSum += w
       count += 1
     }
     return {
       ...bucket,
-      wr: count > 0 ? Number((wrSum / count).toFixed(2)) : null,
-      delta: count > 0 ? Number((deltaSum / count).toFixed(2)) : null,
+      wr: wSum > 0 ? Number((wrSum / wSum).toFixed(2)) : null,
+      delta: wSum > 0 ? Number((deltaSum / wSum).toFixed(2)) : null,
       count,
     }
   })
@@ -263,8 +305,19 @@ export function computeTeamPowerCurve({
     }
   }
 
-  const allyCurve = averageSideCurve(allies, chosenStats)
-  const enemyCurve = averageSideCurve(enemies, chosenStats)
+  const allyAssigned = assignOptimalLanes(allyPickSlugs, bySlug)
+  const enemyAssigned = assignOptimalLanes(enemyPickSlugs, bySlug)
+  const allyLaneKeys = new Map()
+  for (const [laneLabel, h] of allyAssigned.entries()) {
+    if (h?.id != null && LANE_KEY_MAP[laneLabel]) allyLaneKeys.set(h.id, LANE_KEY_MAP[laneLabel])
+  }
+  const enemyLaneKeys = new Map()
+  for (const [laneLabel, h] of enemyAssigned.entries()) {
+    if (h?.id != null && LANE_KEY_MAP[laneLabel]) enemyLaneKeys.set(h.id, LANE_KEY_MAP[laneLabel])
+  }
+
+  const allyCurve = averageSideCurve(allies, chosenStats, allyLaneKeys)
+  const enemyCurve = averageSideCurve(enemies, chosenStats, enemyLaneKeys)
 
   const points = TIMELINE_BUCKETS.map((bucket, idx) => {
     const a = allyCurve.buckets[idx]

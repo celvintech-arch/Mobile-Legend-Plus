@@ -1091,12 +1091,42 @@ def fetch_live_payload(
                         stat_row["timeline_wr"] = normalized_tl["timeline_wr"]
                         stat_row["timeline_lane"] = normalized_tl["timeline_lane"]
                         stat_row["timeline_total_wr"] = normalized_tl["timeline_total_wr"]
+                        by_lane = dict(stat_row.get("timeline_wr_by_lane") or {})
+                        by_lane[api_lane] = {
+                            "total_wr": normalized_tl["timeline_total_wr"],
+                            "buckets": normalized_tl["timeline_wr"],
+                        }
+                        stat_row["timeline_wr_by_lane"] = by_lane
                         tl_ok += 1
                     else:
                         tl_failed += 1
                 except Exception as exc:
                     tl_failed += 1
                     logger.debug("Timeline gagal untuk %s (%s/%s): %s", h["name"], rank_tier, api_lane, exc)
+
+                # Multi-lane timeline (v1.8a): tarik lane ke-2 untuk 30 hero flex di refresh pagi
+                extra_lanes: list[str] = []
+                for raw_l in (h.get("lanes") or [])[1:]:
+                    mapped = LANE_TO_TIMELINE_PARAM.get(str(raw_l or "").strip().lower())
+                    if mapped and mapped != api_lane and mapped not in extra_lanes:
+                        extra_lanes.append(mapped)
+                for sec_lane in extra_lanes[:1]:
+                    try:
+                        sec_raw = client.get_json(
+                            API_ENDPOINTS["hero_timeline"].format(hero_identifier=ident),
+                            params={"lane": sec_lane, "rank": rank_tier},
+                        )
+                        sec_tl = normalize_timeline_response(sec_raw, sec_lane)
+                        if sec_tl:
+                            by_lane = dict(stat_row.get("timeline_wr_by_lane") or {})
+                            by_lane[sec_lane] = {
+                                "total_wr": sec_tl["timeline_total_wr"],
+                                "buckets": sec_tl["timeline_wr"],
+                            }
+                            stat_row["timeline_wr_by_lane"] = by_lane
+                            tl_ok += 1
+                    except Exception as exc:
+                        logger.debug("Timeline lane-2 gagal untuk %s (%s/%s): %s", h["name"], rank_tier, sec_lane, exc)
         logger.info(
             "Timeline win-rate selesai untuk ranks=%s (ok=%d, skip/cooldown=%d, gagal=%d).",
             target_ranks, tl_ok, tl_skipped, tl_failed,
@@ -1723,7 +1753,7 @@ def sync_to_supabase(
     #    (ambil semua window pada patch_id agar tetap cocok jika active_window berubah dari release_date DB)
     prev_stats_rows = fetch_all_rows(
         lambda: client.table("hero_stats")
-        .select("hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, synced_at")
+        .select("hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, timeline_wr_by_lane, synced_at")
         .eq("patch_id", patch_id)
     )
     prev_stats_map = {
@@ -1738,10 +1768,16 @@ def sync_to_supabase(
             report["skipped_stats"] += 1
             continue
         prev = prev_stats_map.get((hid, s["rank_tier"], s["time_window"]))
-        # Pertahankan timeline_wr lama (last_known_good) bila sync kali ini skip/gagal/kosong
+        # Pertahankan timeline_wr & timeline_wr_by_lane lama (last_known_good) bila skip/gagal/kosong
         tl_wr = s.get("timeline_wr") if s.get("timeline_wr") is not None else (prev or {}).get("timeline_wr")
         tl_lane = s.get("timeline_lane") if s.get("timeline_lane") is not None else (prev or {}).get("timeline_lane")
         tl_total = s.get("timeline_total_wr") if s.get("timeline_total_wr") is not None else (prev or {}).get("timeline_total_wr")
+        prev_by_lane = (prev or {}).get("timeline_wr_by_lane")
+        new_by_lane = s.get("timeline_wr_by_lane")
+        if isinstance(prev_by_lane, dict) and isinstance(new_by_lane, dict):
+            tl_by_lane = {**prev_by_lane, **new_by_lane}
+        else:
+            tl_by_lane = new_by_lane if new_by_lane is not None else prev_by_lane
         stats_rows_to_upsert.append({
             "patch_id": s["patch_id"],
             "hero_id": hid,
@@ -1766,6 +1802,7 @@ def sync_to_supabase(
             "timeline_wr": tl_wr,
             "timeline_lane": tl_lane,
             "timeline_total_wr": tl_total,
+            "timeline_wr_by_lane": tl_by_lane,
             "data_source": s["data_source"],
             "synced_at": s["synced_at"],
         })
