@@ -3,7 +3,11 @@
  * Pure JS (tanpa React/Supabase).
  */
 
-import { normalizeMatchupDelta } from './scoring.js'
+import {
+  getTagMatchupMultiplier,
+  normalizeMatchupDelta,
+  TAG_MATCHUP_MULTIPLIER,
+} from './scoring.js'
 
 export const DUEL_LANES = [
   { id: 'EXP Lane', shortLabel: 'EXP' },
@@ -124,24 +128,32 @@ function buildMatchupLookup(matchups = []) {
   return map
 }
 
-function buildStatLookup(heroStats = [], rankTier = 'all', activeWindow = null) {
-  const fillForTier = (tier) => {
-    const map = new Map()
-    const matchedWindow = new Set()
-    for (const row of heroStats) {
-      if (row.rank_tier !== tier) continue
-      if (activeWindow && row.time_window === activeWindow) {
-        map.set(row.hero_id, row)
-        matchedWindow.add(row.hero_id)
-      } else if (!matchedWindow.has(row.hero_id) && !map.has(row.hero_id)) {
-        map.set(row.hero_id, row)
-      }
+function buildStrictTierStatLookup(heroStats = [], rankTier = 'all', activeWindow = null) {
+  const map = new Map()
+  const matchedWindow = new Set()
+  for (const row of heroStats) {
+    if (row.rank_tier !== rankTier) continue
+    if (activeWindow && row.time_window === activeWindow) {
+      map.set(row.hero_id, row)
+      matchedWindow.add(row.hero_id)
+    } else if (!matchedWindow.has(row.hero_id) && !map.has(row.hero_id)) {
+      map.set(row.hero_id, row)
     }
-    return map
   }
-  const primary = fillForTier(rankTier)
+  return map
+}
+
+function getPickRateOpts(allStatMap, heroId, targetId) {
+  const hPr = allStatMap.get(heroId)?.pick_rate
+  const tPr = allStatMap.get(targetId)?.pick_rate
+  if (hPr == null || tPr == null) return null
+  return { heroPickRate: Number(hPr), targetPickRate: Number(tPr) }
+}
+
+function buildStatLookup(heroStats = [], rankTier = 'all', activeWindow = null) {
+  const primary = buildStrictTierStatLookup(heroStats, rankTier, activeWindow)
   if (primary.size > 0 || rankTier === 'all') return primary
-  return fillForTier('all')
+  return buildStrictTierStatLookup(heroStats, 'all', activeWindow)
 }
 
 function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
@@ -233,6 +245,7 @@ export function buildLaneDuels({
   const tagMap = buildTagMap(heroTags)
   const matchupMap = buildMatchupLookup(matchups)
   const statMap = buildStatLookup(heroStats, rankTier, activeWindow)
+  const allStatMap = buildStrictTierStatLookup(heroStats, 'all', activeWindow)
 
   return DUEL_LANES.map(({ id: lane, shortLabel }) => {
     const ally = allyByLane.get(lane) || null
@@ -256,21 +269,23 @@ export function buildLaneDuels({
     const sources = []
     let tactic = PATCH_LANE_TIPS[lane]
 
-    // 1. Direct counter matchup (normalisasi tunggal dari scoring.js — manual vs stats)
+    // 1. Direct counter matchup (normalisasi tunggal + Empirical Bayes PR shrinkage dari scoring.js)
     const direct = matchupMap.get(`${ally.id}:${enemy.id}`)
     const reverse = matchupMap.get(`${enemy.id}:${ally.id}`)
+    let directSource = null
     if (direct && Number(direct.delta_score) > 0) {
-      delta += normalizeMatchupDelta(direct.delta_score, direct.source)
+      directSource = direct.source || 'stats'
+      delta += normalizeMatchupDelta(direct.delta_score, direct.source, getPickRateOpts(allStatMap, ally.id, enemy.id))
       sources.push(direct.source === 'manual' ? 'Counter mekanik' : 'Data counter')
     }
     if (reverse && Number(reverse.delta_score) > 0) {
-      delta -= normalizeMatchupDelta(reverse.delta_score, reverse.source)
+      if (!directSource || reverse.source === 'manual') directSource = reverse.source || 'stats'
+      delta -= normalizeMatchupDelta(reverse.delta_score, reverse.source, getPickRateOpts(allStatMap, enemy.id, ally.id))
       sources.push(reverse.source === 'manual' ? 'Ter-counter mekanik' : 'Kalah statistik')
     }
 
-    // 2. Kecocokan tag mekanik (diminishing return bila direct matchup sudah ada — selaras Scoring Engine v2)
-    const hasDirectPair = Boolean((direct && Number(direct.delta_score) > 0) || (reverse && Number(reverse.delta_score) > 0))
-    const tagMult = hasDirectPair ? 0.45 : 1.0
+    // 2. Kecocokan tag mekanik (anti double-counting — single source of truth dari scoring.js)
+    const tagMult = getTagMatchupMultiplier(directSource, TAG_MATCHUP_MULTIPLIER.noneCounter)
     const allyTags = tagMap.get(ally.id) || new Map()
     const enemyTags = tagMap.get(enemy.id) || new Map()
     let bestTagLabel = null

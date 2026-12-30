@@ -12,6 +12,7 @@ import {
   detectDraftPhase,
   getDraftRecommendations,
   getSmartBanRecommendations,
+  MATCHUP_PR_SHRINK_K,
   normalizeMatchupDelta,
 } from '../src/lib/scoring.js'
 import { getCuratedItems, isDeprecatedItem, LEGACY_ITEM_SLUGS } from '../src/lib/itemFilters.js'
@@ -1413,4 +1414,126 @@ for (const slug of LEGACY_ITEM_SLUGS) {
 }
 console.log(`PASS [50] Batch 10 SQL (${b10Pairs.length} pasangan, 0 duplikat/kontradiksi) & paritas 15 LEGACY_ITEM_SLUGS (JS==Py==SQL) OK`)
 
-console.log('\nSEMUA 50 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 51: Empirical Bayes Shrinkage berbasis pick_rate pada normalizeMatchupDelta
+assert.equal(MATCHUP_PR_SHRINK_K, 0.30, 'MATCHUP_PR_SHRINK_K harus 0.30')
+const rarePair = normalizeMatchupDelta(9.46, 'stats', { heroPickRate: 0.07, targetPickRate: 0.20 })
+const metaPair = normalizeMatchupDelta(3.50, 'stats', { heroPickRate: 3.04, targetPickRate: 1.95 })
+const nullFallback = normalizeMatchupDelta(3.50, 'stats', null)
+const manualNoShrink = normalizeMatchupDelta(3.50, 'manual', { heroPickRate: 0.07, targetPickRate: 0.20 })
+assert.ok(rarePair < 1.8, `Pasangan langka baxia(0.07)x diggie(0.20) raw=+9.46 harus < 1.8, dapat ${rarePair.toFixed(3)}`)
+assert.ok(metaPair > 2.2, `Pasangan meta xavier(3.04)x lesley(1.95) raw=+3.50 harus > 2.2, dapat ${metaPair.toFixed(3)}`)
+assert.equal(normalizeMatchupDelta(-9.46, 'stats', { heroPickRate: 0.07, targetPickRate: 0.20 }), -rarePair, 'Shrinkage harus simetris untuk nilai negatif')
+assert.equal(nullFallback, normalizeMatchupDelta(3.50, 'stats'), 'Fallback pick_rate null harus shrink=1.0')
+assert.equal(manualNoShrink, 3.50 * 1.15, 'source=manual tidak boleh terkena shrinkage')
+console.log(`PASS [51] Empirical Bayes shrinkage OK (rare=${rarePair.toFixed(2)} < 1.8 | meta=${metaPair.toFixed(2)} > 2.2 | null=1.0)`)
+
+// Skenario 52: Anti double-counting (tagMult=0.10 untuk manual, alasan mekanik tetap muncul)
+const dcManual = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: [
+    { hero_id: 1, tag: 'anti_dash', weight: 1.5 },
+    { hero_id: 1, tag: 'cc', weight: 1.2 },
+    { hero_id: 6, tag: 'dash', weight: 1.5 },
+  ],
+  heroStats: HERO_STATS,
+  heroMatchups: [{ hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 4.0, source: 'manual' }],
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'khufra')
+const dcNoTag = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: [],
+  heroStats: HERO_STATS,
+  heroMatchups: [{ hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 4.0, source: 'manual' }],
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['fanny'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'khufra')
+// Dengan tagMult=0.10, tambahan tag di atas manual counter 4.0 harus kecil (<= 5 poin komponen counter)
+const tagLift = dcManual.components.counter - dcNoTag.components.counter
+assert.ok(tagLift >= 0 && tagLift <= 5.0, `Tambahan tag di atas manual harus teredam (dapat +${tagLift.toFixed(1)})`)
+assert.ok(dcManual.reasons.some((t) => /Anti-dash/i.test(t)), 'Alasan mekanik Anti-dash harus tetap tampil!')
+console.log(`PASS [52] Anti double-counting OK (tagLift=+${tagLift.toFixed(1)} di atas manual, alasan Anti-dash tetap tampil)`)
+
+// Skenario 53: Blind-Pick Exposure Penalty (aktif di first_pick, 0 di last_pick)
+const expMatchups = [
+  { hero_id: 1, target_hero_id: 6, relation_type: 'counter', delta_score: 4.5, source: 'manual' },
+  { hero_id: 8, target_hero_id: 6, relation_type: 'counter', delta_score: 4.2, source: 'manual' },
+  { hero_id: 2, target_hero_id: 6, relation_type: 'counter', delta_score: 3.8, source: 'manual' },
+]
+const expFirst = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: expMatchups,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'fanny')
+const expLast = getDraftRecommendations({
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: HERO_STATS,
+  heroMatchups: expMatchups,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: ['estes', 'brody', 'karrie'] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  limit: 12,
+}).recommendations.find((r) => r.hero.slug === 'fanny')
+assert.ok(expFirst.exposurePenalty >= 3.0 && expFirst.exposurePenalty <= 6.0, `Exposure first_pick harus 3..6, dapat ${expFirst.exposurePenalty}`)
+assert.ok(expFirst.reasons.some((t) => /Rawan counter:/i.test(t)), 'Harus ada alasan Rawan counter saat penalti >= 3.0')
+assert.equal(expLast.exposurePenalty, 0, 'Exposure di last_pick harus 0')
+console.log(`PASS [53] Blind-Pick Exposure Penalty OK (first_pick=-${expFirst.exposurePenalty} | last_pick=0)`)
+
+// Skenario 54: Sanity Batch 11 SQL offline & smoke adaptiveBuild.js bebas bocor lintas role/tipe
+const batch11Sql = fs.readFileSync(path.resolve(__dirname, '../../supabase/seed_curated_meta_batch11_v17a.sql'), 'utf-8')
+assert.ok(batch11Sql.includes('BEGIN;') && batch11Sql.includes('COMMIT;'), 'Batch 11 SQL wajib dalam transaksi')
+assert.ok(batch11Sql.includes('ON CONFLICT (patch_id, hero_id, target_hero_id, relation_type, source) DO UPDATE'))
+for (const pair of ["('belerick', 'lesley')", "('khufra', 'martis')", "('diggie', 'helcurt')", "('diggie', 'yin')", "('belerick', 'beatrix')"]) {
+  assert.ok(batch11Sql.includes(pair), `Penghapusan konflik lama ${pair} tidak ditemukan`)
+}
+assert.ok(batch11Sql.includes("('lesley', 'belerick', 'counter', 3.00"))
+for (const hero of ['balmond', 'martis', 'thamuz']) {
+  assert.ok(batch11Sql.includes(`('${hero}', 'anti_tank'`), `${hero} wajib mendapat tag anti_tank`)
+}
+const b11Items = [
+  ...V4_ITEMS,
+  { id: 81, slug: 'flask-of-the-oasis', name: 'Flask of the Oasis', category: 'defense', tags: ['anti_burst', 'sustain'], triggers: ['burst'] },
+  { id: 138, slug: 'war-axe', name: 'War Axe', category: 'attack', tags: ['sustain', 'anti_tank'], triggers: ['frontliner'] },
+  { id: 101, slug: 'endless-battle', name: 'Endless Battle', category: 'attack', tags: ['sustain', 'anti_tank'], triggers: ['frontliner'] },
+  { id: 142, slug: 'corrosion-scythe', name: 'Corrosion Scythe', category: 'attack', tags: ['dps', 'anti_dash'], triggers: ['dps', 'dash'] },
+  { id: 143, slug: 'golden-staff', name: 'Golden Staff', category: 'attack', tags: ['dps', 'anti_tank'], triggers: ['frontliner', 'dps'] },
+  { id: 103, slug: 'haas-claws', name: 'Haas Claws', category: 'attack', tags: ['sustain', 'dps'], triggers: ['dps'] },
+  { id: 97, slug: 'blade-of-despair', name: 'Blade of Despair', category: 'attack', tags: ['burst'], triggers: [] },
+  { id: 137, slug: 'sky-piercer', name: 'Sky Piercer', category: 'attack', tags: ['burst'], triggers: ['sustain'] },
+  { id: 88, slug: 'ice-queen-wand', name: 'Ice Queen Wand', category: 'magic', tags: ['anti_dash', 'sustain'], triggers: ['dash'] },
+  { id: 132, slug: 'enchanted-talisman', name: 'Enchanted Talisman', category: 'magic', tags: ['ult_cdr', 'sustain'], triggers: [] },
+  { id: 87, slug: 'concentrated-energy', name: 'Concentrated Energy', category: 'magic', tags: ['sustain'], triggers: [] },
+  { id: 90, slug: 'holy-crystal', name: 'Holy Crystal', category: 'magic', tags: ['burst'], triggers: [] },
+]
+const atkSlugs = new Set(['war-axe', 'endless-battle', 'corrosion-scythe', 'golden-staff', 'haas-claws', 'blade-of-despair', 'sky-piercer'])
+const magSlugs = new Set(['ice-queen-wand', 'enchanted-talisman', 'concentrated-energy', 'holy-crystal'])
+const allFlagSlugs = (adv) => adv.flags.flatMap((f) => f.items.map((i) => i.slug))
+const tankAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'tigreal' })
+const mmAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'brody' })
+const mageAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'xavier' })
+const supAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'angela' })
+const ftrAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'yu-zhong' })
+const assAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'fanny' })
+const karAdv = getAdaptiveBuildAdvice({ heroes: HEROES, heroTags: HERO_TAGS, items: b11Items, enemyPickSlugs: ['tigreal', 'khufra', 'fanny', 'ling'], selectedHeroSlug: 'karrie' })
+assert.ok(!allFlagSlugs(tankAdv).some((s) => atkSlugs.has(s) || magSlugs.has(s)), 'Tank tidak boleh dapat item attack/magic baru')
+assert.ok(!allFlagSlugs(tankAdv).includes('flask-of-the-oasis'), 'Tank murni (Tigreal) tidak boleh dapat Flask of the Oasis')
+assert.ok(!allFlagSlugs(supAdv).some((s) => atkSlugs.has(s) || magSlugs.has(s)), 'Support tidak boleh dapat item attack/magic baru')
+assert.ok(allFlagSlugs(supAdv).includes('flask-of-the-oasis'), 'Support healer/shield (Angela) tetap harus bisa dapat Flask of the Oasis')
+assert.ok(!allFlagSlugs(mmAdv).some((s) => magSlugs.has(s) || s === 'flask-of-the-oasis'), 'MM tidak boleh dapat item magic baru / Flask')
+assert.ok(!allFlagSlugs(ftrAdv).some((s) => magSlugs.has(s) || s === 'flask-of-the-oasis'), 'Fighter phys tidak boleh dapat item magic baru / Flask')
+assert.ok(!allFlagSlugs(assAdv).some((s) => magSlugs.has(s) || s === 'flask-of-the-oasis'), 'Assassin phys tidak boleh dapat item magic baru / Flask')
+assert.ok(!allFlagSlugs(karAdv).some((s) => magSlugs.has(s) || s === 'flask-of-the-oasis'), 'Karrie (mixed/phys) tidak boleh dapat item magic baru / Flask')
+assert.ok(!allFlagSlugs(mageAdv).some((s) => atkSlugs.has(s) || s === 'flask-of-the-oasis'), 'Mage tidak boleh dapat item attack baru / Flask')
+console.log('PASS [54] Batch 11 SQL sanity & adaptiveBuild smoke (0 leak termasuk Flask di Tank/Support/MM/Mage/Fighter/Assassin/Karrie) OK')
+
+console.log('\nSEMUA 54 SKENARIO (+ BONUS SMART BAN) LULUS!')

@@ -92,6 +92,14 @@ const PHYSICAL_OFFENSIVE_SLUGS = new Set([
   'demon-hunter-sword',
   'rose-gold-meteor',
   'wind-of-nature',
+  // Batch 11 Tier-3 physical items
+  'war-axe',
+  'endless-battle',
+  'corrosion-scythe',
+  'golden-staff',
+  'haas-claws',
+  'blade-of-despair',
+  'sky-piercer',
 ])
 
 const MAGIC_OFFENSIVE_SLUGS = new Set([
@@ -101,6 +109,11 @@ const MAGIC_OFFENSIVE_SLUGS = new Set([
   'blood-wings',
   'wishing-lantern',
   'clock-of-destiny',
+  // Batch 11 Tier-3 magic items
+  'ice-queen-wand',
+  'enchanted-talisman',
+  'concentrated-energy',
+  'holy-crystal',
 ])
 
 const TANK_ONLY_DEF_SLUGS = new Set([
@@ -130,6 +143,15 @@ const SQUISHY_SURVIVAL_SLUGS = new Set([
   'rose-gold-meteor',
   'winter-crown',
   'blood-wings',
+])
+
+const OASIS_ELIGIBLE_HERO_SLUGS = new Set([
+  'rafaela',
+  'estes',
+  'floryn',
+  'angela',
+  'mathilda',
+  'minotaur',
 ])
 
 function buildEnemyTagSummary(enemies, heroTags) {
@@ -348,6 +370,10 @@ function isItemSuitableForRecipient(item, recipient) {
   const { archetype, damageType, override } = recipient
 
   if (override?.avoidItemSlugs?.includes(slug)) return false
+  if (slug === 'flask-of-the-oasis') {
+    if (recipient.slug) return OASIS_ELIGIBLE_HERO_SLUGS.has(recipient.slug)
+    return String(recipient.role || '').toLowerCase() === 'support'
+  }
   if (archetype === 'team') return true
 
   const isMagicUser = damageType === 'magic'

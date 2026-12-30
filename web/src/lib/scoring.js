@@ -151,17 +151,58 @@ function softScale(delta, maxMag = 46, scale = 34) {
   return maxMag * Math.tanh(delta / scale)
 }
 
+export const MATCHUP_PR_SHRINK_K = 0.30
+
+export const TAG_MATCHUP_MULTIPLIER = {
+  manual: 0.10,
+  hybrid: 0.15,
+  stats: 0.25,
+  noneCounter: 0.65,
+  noneSynergy: 0.75,
+}
+
+export function getTagMatchupMultiplier(source, fallback = TAG_MATCHUP_MULTIPLIER.noneCounter) {
+  if (source === 'manual') return TAG_MATCHUP_MULTIPLIER.manual
+  if (source === 'hybrid') return TAG_MATCHUP_MULTIPLIER.hybrid
+  if (source === 'stats') return TAG_MATCHUP_MULTIPLIER.stats
+  return fallback
+}
+
+function computePickRateShrink(source, options) {
+  if (source === 'manual') return 1.0
+  const heroPr = Number(options?.heroPickRate)
+  const targetPr = Number(options?.targetPickRate)
+  if (!Number.isFinite(heroPr) || !Number.isFinite(targetPr) || heroPr <= 0 || targetPr <= 0) {
+    return 1.0
+  }
+  const prEff = Math.sqrt(heroPr * targetPr)
+  const rawShrink = prEff / (prEff + MATCHUP_PR_SHRINK_K)
+  if (source === 'hybrid') return 0.5 + 0.5 * rawShrink
+  return rawShrink
+}
+
+function getPickRateOpts(allStatsMap, heroId, targetId) {
+  if (!allStatsMap) return null
+  const heroPr = allStatsMap.get(heroId)?.pick_rate
+  const targetPr = allStatsMap.get(targetId)?.pick_rate
+  if (heroPr == null || targetPr == null) return null
+  return { heroPickRate: Number(heroPr), targetPickRate: Number(targetPr) }
+}
+
 /**
  * Normalisasi simetris skala `hero_matchups.delta_score` agar outlier statistik
  * (`stats` bisa mencapai 8..10+) tidak menenggelamkan kurasi `manual` (2.8..4.8).
+ * Mendukung Empirical Bayes shrinkage opsional berbasis `pick_rate` pasangan
+ * untuk `source === 'stats'` (dan bobot separuh untuk `'hybrid'`).
  * Single source of truth untuk scoring.js & laneDuels.js.
  */
-export function normalizeMatchupDelta(rawDelta, source = 'stats') {
+export function normalizeMatchupDelta(rawDelta, source = 'stats', options = null) {
   const ds = Number(rawDelta) || 0
   if (ds === 0) return 0
   if (source === 'manual') return ds * 1.15
-  if (source === 'hybrid') return 5.0 * Math.tanh(ds / 5.0) * 1.05
-  return 4.6 * Math.tanh(ds / 4.6)
+  const shrink = computePickRateShrink(source, options)
+  if (source === 'hybrid') return 5.0 * Math.tanh(ds / 5.0) * 1.05 * shrink
+  return 4.6 * Math.tanh(ds / 4.6) * shrink
 }
 
 function buildTagMap(heroTags = []) {
@@ -282,7 +323,7 @@ function matchesLane(hero, lane) {
   return lanes.some((l) => l.toLowerCase() === lane.toLowerCase())
 }
 
-function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPrediction = false } = {}) {
+function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPrediction = false, allStatsMap = null } = {}) {
   if (!enemies.length) {
     return { score: 50, reasons: [], targets: [] }
   }
@@ -298,13 +339,16 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
     // 1. Direct matchup: hero_id meng-counter target_hero_id (delta_score > 0)
     const direct = matchupIndex.bestByPair.get(`${hero.id}:${enemy.id}:counter`)
     let directDelta = null
+    let directSource = null
     let pairDelta = 0
     if (direct) {
       const rawDs = Number(direct.delta_score) || 0
-      const effDs = normalizeMatchupDelta(rawDs, direct.source)
+      const prOpts = getPickRateOpts(allStatsMap, hero.id, enemy.id)
+      const effDs = normalizeMatchupDelta(rawDs, direct.source, prOpts)
       pairDelta += effDs * 5.4
       if (rawDs > 0) {
         directDelta = rawDs
+        directSource = direct.source || 'stats'
         reasons.push({
           priority: 100 + effDs,
           text: `Counter ${enemy.name} (${rawDs > 0 ? '+' : ''}${rawDs.toFixed(2)}%)`,
@@ -316,13 +360,17 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
     // Penalti reverse hanya bila direct matchup belum bernilai negatif (cegah double-penalty pada data simetris)
     const reverse = matchupIndex.bestByPair.get(`${enemy.id}:${hero.id}:counter`)
     if (reverse && Number(reverse.delta_score) > 0 && (directDelta != null || !direct || Number(direct.delta_score) >= 0)) {
-      const effRev = normalizeMatchupDelta(reverse.delta_score, reverse.source)
+      const revOpts = getPickRateOpts(allStatsMap, enemy.id, hero.id)
+      const effRev = normalizeMatchupDelta(reverse.delta_score, reverse.source, revOpts)
       pairDelta -= effRev * (direct ? 2.6 : 4.2)
     }
 
-    // 2. Tag mekanik: diminishing return bila direct matchup positif sudah ada (cegah double-counting)
+    // 2. Tag mekanik: redam bobot bila direct matchup positif sudah ada (anti double-counting), alasan tetap tampil
     const enemyTags = getHeroTags(tagMap, enemy.id)
-    const tagMult = directDelta != null && directDelta > 0 ? 0.45 : 0.72
+    const tagMult =
+      directDelta != null && directDelta > 0
+        ? getTagMatchupMultiplier(directSource, TAG_MATCHUP_MULTIPLIER.noneCounter)
+        : TAG_MATCHUP_MULTIPLIER.noneCounter
     let tagDeltaForPair = 0
     for (const rule of TAG_COUNTER_RULES) {
       const hw = hasAnyTag(heroTags, rule.heroTags)
@@ -360,7 +408,7 @@ function computeCounterScore(hero, enemies, tagMap, matchupIndex, { forPredictio
   return { score, reasons, targets }
 }
 
-function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction = false } = {}) {
+function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction = false, allStatsMap = null } = {}) {
   if (!allies.length) {
     return { score: 50, reasons: [], targets: [] }
   }
@@ -375,13 +423,16 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction
     const m2 = matchupIndex.bestByPair.get(`${ally.id}:${hero.id}:synergy`)
     const syn = m1 || m2
     let synDelta = null
+    let synSource = null
     let pairDelta = 0
     if (syn) {
       const rawDs = Number(syn.delta_score) || 0
-      const effDs = normalizeMatchupDelta(rawDs, syn.source)
+      const prOpts = getPickRateOpts(allStatsMap, hero.id, ally.id)
+      const effDs = normalizeMatchupDelta(rawDs, syn.source, prOpts)
       pairDelta += effDs * 5.6
       if (rawDs > 0) {
         synDelta = rawDs
+        synSource = syn.source || 'stats'
         reasons.push({
           priority: 85 + effDs,
           text: `Sinergi ${ally.name} (+${rawDs.toFixed(1)})`,
@@ -396,7 +447,10 @@ function computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction
     }
 
     const allyTags = getHeroTags(tagMap, ally.id)
-    const tagMult = synDelta != null && synDelta > 0 ? 0.45 : 0.8
+    const tagMult =
+      synDelta != null && synDelta > 0
+        ? getTagMatchupMultiplier(synSource, TAG_MATCHUP_MULTIPLIER.noneSynergy)
+        : TAG_MATCHUP_MULTIPLIER.noneSynergy
     let tagDeltaForPair = 0
     for (const rule of TAG_SYNERGY_RULES) {
       const hw = hasAnyTag(heroTags, rule.heroTags)
@@ -672,8 +726,11 @@ export function getDraftRecommendations({
 
   const tagMap = buildTagMap(heroTags)
   const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
   const tierContext = computeTierContext([...statsMap.values()])
   const matchupIndex = buildMatchupIndex(heroMatchups)
+  const byId = new Map(heroes.map((h) => [h.id, h]))
+  const usedIds = new Set([...usedSlugs].map((s) => bySlug.get(s)?.id).filter((id) => id != null))
   const phase = detectDraftPhase(enemies.length)
   const weights = getEffectiveWeights(phase, prioritizeHeroPool)
 
@@ -688,18 +745,41 @@ export function getDraftRecommendations({
 
     const stat = statsMap.get(hero.id) || null
     const metaSignal = classifyMetaSignal(stat, tierContext)
-    const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex)
-    const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex)
+    const counter = computeCounterScore(hero, enemies, tagMap, matchupIndex, { allStatsMap })
+    const synergy = computeSynergyScore(hero, allies, tagMap, matchupIndex, { allStatsMap })
     const balance = computeBalanceScore(hero, allies, tagMap, targetLane)
     const meta = computeMetaScore(stat)
     const comfort = computeComfortScore(hero, heroPool, targetLane)
 
-    const total =
+    // Blind-pick exposure penalty hanya saat slot musuh masih terbuka (first_pick & mid_pick)
+    let exposurePenalty = 0
+    let topExposureHero = null
+    if (phase === 'first_pick' || phase === 'mid_pick') {
+      const openIncoming = (matchupIndex.allCountersByTarget.get(hero.id) || [])
+        .filter((m) => !usedIds.has(m.hero_id) && m.hero_id !== hero.id && Number(m.delta_score) > 0)
+        .map((m) => ({
+          heroId: m.hero_id,
+          eff: normalizeMatchupDelta(m.delta_score, m.source, getPickRateOpts(allStatsMap, m.hero_id, hero.id)),
+        }))
+        .sort((a, b) => b.eff - a.eff)
+        .slice(0, 3)
+
+      if (openIncoming.length > 0) {
+        const sumTop3 = openIncoming.reduce((acc, item) => acc + item.eff, 0)
+        const avgOver3 = sumTop3 / 3
+        const isFirst = phase === 'first_pick'
+        exposurePenalty = Math.min(isFirst ? 6.0 : 3.5, avgOver3 * (isFirst ? 1.55 : 0.95))
+        topExposureHero = byId.get(openIncoming[0].heroId) || null
+      }
+    }
+
+    const rawTotal =
       weights.counter * counter.score +
       weights.synergy * synergy.score +
       weights.balance * balance.score +
       weights.meta * meta.score +
       weights.comfort * comfort.score
+    const total = Math.max(0, rawTotal - exposurePenalty)
 
     const hasManualTags = tagMap.has(hero.id)
     const allReasons = [
@@ -709,6 +789,9 @@ export function getDraftRecommendations({
       ...meta.reasons,
       ...comfort.reasons,
     ]
+    if (exposurePenalty >= 3.0 && topExposureHero) {
+      allReasons.push({ priority: 55, text: `Rawan counter: ${topExposureHero.name}` })
+    }
     const reasons = dedupReasons(allReasons, 3)
 
     const badges = []
@@ -735,6 +818,7 @@ export function getDraftRecommendations({
       badges,
       counterTargets: counter.targets,
       synergyTargets: synergy.targets,
+      exposurePenalty: Number(exposurePenalty.toFixed(1)),
       hasManualTags,
       inPool: comfort.inPool,
       isLowSample: meta.isLowSample,
@@ -792,6 +876,7 @@ export function getSmartBanRecommendations({
   const protectedIds = new Map(protectedHeroes.map((h) => [h.id, h]))
 
   const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
   const matchupIndex = buildMatchupIndex(heroMatchups)
 
   const results = []
@@ -830,7 +915,7 @@ export function getSmartBanRecommendations({
     for (const m of outgoingCounters) {
       const target = protectedIds.get(m.target_hero_id)
       const rawDs = Number(m.delta_score) || 0
-      const effDs = normalizeMatchupDelta(rawDs, m.source)
+      const effDs = normalizeMatchupDelta(rawDs, m.source, getPickRateOpts(allStatsMap, hero.id, m.target_hero_id))
       if (target && rawDs > 0) {
         const isPicked = (draft.allyPicks || []).includes(target.slug)
         if (!isPicked && !prioritizeHeroPool) continue
@@ -1128,6 +1213,7 @@ function evaluateSideScore({
   tagMap,
   matchupIndex,
   statMap,
+  allStatsMap,
   activePatch,
 }) {
   if (team.length === 0) {
@@ -1144,7 +1230,7 @@ function evaluateSideScore({
     metaSum += m.score
 
     if (opponents.length > 0) {
-      const c = computeCounterScore(hero, opponents, tagMap, matchupIndex, { forPrediction: true })
+      const c = computeCounterScore(hero, opponents, tagMap, matchupIndex, { forPrediction: true, allStatsMap })
       counterSum += c.score
     } else {
       counterSum += 50
@@ -1152,7 +1238,7 @@ function evaluateSideScore({
 
     const allies = team.filter((a) => a.id !== hero.id)
     if (allies.length > 0) {
-      const y = computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction: true })
+      const y = computeSynergyScore(hero, allies, tagMap, matchupIndex, { forPrediction: true, allStatsMap })
       synergySum += y.score
     } else {
       synergySum += 50
@@ -1237,6 +1323,7 @@ export function computeDraftPrediction({
   const tagMap = buildTagMap(heroTags)
   const activeWindow = activePatch?.active_window || null
   const statMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const allStatsMap = buildStatsMap(heroStats, 'all', activeWindow)
   const matchupIndex = buildMatchupIndex(heroMatchups)
 
   const blueBreakdown = evaluateSideScore({
@@ -1246,6 +1333,7 @@ export function computeDraftPrediction({
     tagMap,
     matchupIndex,
     statMap,
+    allStatsMap,
     activePatch,
   })
   const redBreakdown = evaluateSideScore({
@@ -1255,6 +1343,7 @@ export function computeDraftPrediction({
     tagMap,
     matchupIndex,
     statMap,
+    allStatsMap,
     activePatch,
   })
 
