@@ -106,9 +106,13 @@ function buildTimingVerdict(points) {
   const valid = points.filter((p) => p.allyWr != null && p.enemyWr != null)
   if (valid.length === 0) return 'Data kurva durasi belum tersedia'
 
-  // Gunakan kombinasi selisih absolut & delta relatif agar bentuk spike lebih tajam
-  const allyStrong = valid.filter((p) => p.diff >= 0.8 || p.deltaDiff >= 0.7)
-  const enemyStrong = valid.filter((p) => p.diff <= -0.8 || p.deltaDiff <= -0.7)
+  // Selalu gunakan p.diff (selisih absolut yang digambar di SVG) untuk klaim "Unggul" / "Tertinggal"
+  // agar teks tidak pernah bertentangan dengan posisi garis biru vs merah.
+  const ABS_THRESHOLD = 0.7
+  const MOMENTUM_THRESHOLD = 0.8
+
+  const allyStrong = valid.filter((p) => p.diff >= ABS_THRESHOLD)
+  const enemyStrong = valid.filter((p) => p.diff <= -ABS_THRESHOLD)
 
   const allyEarly = allyStrong.filter((p) => p.min <= 14)
   const allyLate = allyStrong.filter((p) => p.min >= 18)
@@ -116,10 +120,10 @@ function buildTimingVerdict(points) {
   const enemyLate = enemyStrong.filter((p) => p.min >= 18)
 
   if (allyEarly.length > 0 && enemyLate.length > 0) {
-    return `Unggul ${formatRangeLabel(allyEarly[0].label, allyEarly[allyEarly.length - 1].label)} • Musuh menguat ${formatRangeLabel(enemyLate[0].label, enemyLate[enemyLate.length - 1].label)}`
+    return `Tim unggul ${formatRangeLabel(allyEarly[0].label, allyEarly[allyEarly.length - 1].label)} • Musuh unggul ${formatRangeLabel(enemyLate[0].label, enemyLate[enemyLate.length - 1].label)}`
   }
   if (enemyEarly.length > 0 && allyLate.length > 0) {
-    return `Musuh unggul ${formatRangeLabel(enemyEarly[0].label, enemyEarly[enemyEarly.length - 1].label)} • Tim menguat ${formatRangeLabel(allyLate[0].label, allyLate[allyLate.length - 1].label)}`
+    return `Musuh unggul ${formatRangeLabel(enemyEarly[0].label, enemyEarly[enemyEarly.length - 1].label)} • Tim unggul ${formatRangeLabel(allyLate[0].label, allyLate[allyLate.length - 1].label)}`
   }
   if (allyStrong.length >= 4) {
     return `Tim unggul konsisten (${formatRangeLabel(allyStrong[0].label, allyStrong[allyStrong.length - 1].label)})`
@@ -127,11 +131,27 @@ function buildTimingVerdict(points) {
   if (enemyStrong.length >= 4) {
     return `Musuh unggul konsisten (${formatRangeLabel(enemyStrong[0].label, enemyStrong[enemyStrong.length - 1].label)})`
   }
+  if (allyStrong.length > 0 && enemyStrong.length > 0) {
+    return `Tim unggul ${formatRangeLabel(allyStrong[0].label, allyStrong[allyStrong.length - 1].label)} • Musuh unggul ${formatRangeLabel(enemyStrong[0].label, enemyStrong[enemyStrong.length - 1].label)}`
+  }
   if (allyStrong.length > 0) {
-    return `Puncak tim di ${formatRangeLabel(allyStrong[0].label, allyStrong[allyStrong.length - 1].label)}`
+    return `Tim unggul di ${formatRangeLabel(allyStrong[0].label, allyStrong[allyStrong.length - 1].label)}`
   }
   if (enemyStrong.length > 0) {
-    return `Waspada puncak musuh di ${formatRangeLabel(enemyStrong[0].label, enemyStrong[enemyStrong.length - 1].label)}`
+    return `Musuh unggul di ${formatRangeLabel(enemyStrong[0].label, enemyStrong[enemyStrong.length - 1].label)}`
+  }
+
+  // Jika garis absolut seimbang, delta relatif hanya disebut sebagai "momentum"
+  const allyMomentum = valid.filter((p) => p.deltaDiff >= MOMENTUM_THRESHOLD)
+  const enemyMomentum = valid.filter((p) => p.deltaDiff <= -MOMENTUM_THRESHOLD)
+  if (allyMomentum.length > 0 && enemyMomentum.length === 0) {
+    return `Seimbang • momentum tim menguat ${formatRangeLabel(allyMomentum[0].label, allyMomentum[allyMomentum.length - 1].label)}`
+  }
+  if (enemyMomentum.length > 0 && allyMomentum.length === 0) {
+    return `Seimbang • momentum musuh menguat ${formatRangeLabel(enemyMomentum[0].label, enemyMomentum[enemyMomentum.length - 1].label)}`
+  }
+  if (allyMomentum.length > 0 && enemyMomentum.length > 0) {
+    return `Seimbang • momentum tim melandai saat musuh naik ${formatRangeLabel(enemyMomentum[0].label, enemyMomentum[enemyMomentum.length - 1].label)}`
   }
   return 'Kurva kekuatan seimbang sepanjang mid–late'
 }

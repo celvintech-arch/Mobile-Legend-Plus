@@ -736,7 +736,7 @@ assert.equal(curveGlory.isFallbackTier, true)
 assert.equal(curveGlory.points.length, 6)
 assert.equal(curveGlory.points[0].allyDelta, 4.0, 'Delta relatif titik 10-12m Fanny harus +4.0')
 assert.equal(curveGlory.points[5].enemyDelta, 4.5, 'Delta relatif titik 20+m Xavier harus +4.5')
-assert.ok(curveGlory.timingVerdict.includes('Unggul') && curveGlory.timingVerdict.includes('Musuh menguat'), `timingVerdict tidak sesuai: ${curveGlory.timingVerdict}`)
+assert.ok(curveGlory.timingVerdict.includes('Tim unggul') && curveGlory.timingVerdict.includes('Musuh unggul'), `timingVerdict tidak sesuai: ${curveGlory.timingVerdict}`)
 // Uji fallback kedua: tanpa mythic -> jatuh ke 'all'
 const curveAllFallback = computeTeamPowerCurve({
   heroes: HEROES,
@@ -1089,4 +1089,46 @@ assert.equal(normalizedLegacy.durationLabel, null)
 assert.equal(normalizedLegacy.kdaText, null)
 console.log(`PASS [34] draftHistory OCR optional fields backward-compat OK`)
 
-console.log('\nSEMUA 34 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 35: Regression guard timingVerdict — diff absolut negatif tidak boleh diklaim "Unggul" walau deltaDiff positif
+const negAbsPosDeltaStats = [
+  // Tim (id 6): WR absolut 49.0..47.0, baseline sangat rendah 44.0 => delta +5.0..+3.0 (deltaDiff positif)
+  { hero_id: 6, rank_tier: 'mythic', time_window: '7d', win_rate: 44.0, timeline_total_wr: 44.0, timeline_wr: makeTimeline([49.0, 48.5, 48.0, 47.5, 47.2, 47.0]) },
+  // Musuh (id 10): WR absolut 51.0..52.5, baseline tinggi 54.0 => delta -3.0..-1.5 (lebih tinggi absolut!)
+  { hero_id: 10, rank_tier: 'mythic', time_window: '7d', win_rate: 54.0, timeline_total_wr: 54.0, timeline_wr: makeTimeline([51.0, 51.2, 51.5, 52.0, 52.2, 52.5]) },
+]
+const curveNegAbs = computeTeamPowerCurve({
+  heroes: HEROES,
+  heroStats: negAbsPosDeltaStats,
+  allyPickSlugs: ['fanny'],
+  enemyPickSlugs: ['xavier'],
+  rankTier: 'mythic',
+  activeWindow: '7d',
+})
+assert.ok(curveNegAbs.points.every((p) => p.diff < 0 && p.deltaDiff > 0), 'Fixture harus punya diff < 0 & deltaDiff > 0 di semua titik')
+assert.ok(!curveNegAbs.timingVerdict.includes('Tim unggul') && !curveNegAbs.timingVerdict.startsWith('Unggul'), `Verdict tidak boleh klaim Tim unggul saat garis absolut di bawah: "${curveNegAbs.timingVerdict}"`)
+assert.ok(curveNegAbs.timingVerdict.includes('Musuh unggul'), `Verdict harus mencerminkan Musuh unggul absolut: "${curveNegAbs.timingVerdict}"`)
+console.log(`PASS [35] timingVerdict absolut guard OK ("${curveNegAbs.timingVerdict}")`)
+
+// Skenario 36: Kalibrasi computeDraftPrediction — selisih moderat tidak melompat ke 75%/25%
+const modStats = [
+  { hero_id: 1, rank_tier: 'all', time_window: '7d', win_rate: 54.0, pick_rate: 2.5, ban_rate: 10.0, sample_confidence: 0.9 },
+  { hero_id: 2, rank_tier: 'all', time_window: '7d', win_rate: 53.5, pick_rate: 2.0, ban_rate: 8.0, sample_confidence: 0.9 },
+  { hero_id: 10, rank_tier: 'all', time_window: '7d', win_rate: 48.0, pick_rate: 2.0, ban_rate: 2.0, sample_confidence: 0.9 },
+  { hero_id: 11, rank_tier: 'all', time_window: '7d', win_rate: 48.5, pick_rate: 2.0, ban_rate: 2.0, sample_confidence: 0.9 },
+]
+const modPred = computeDraftPrediction({
+  allyPickSlugs: ['khufra', 'tigreal'],
+  enemyPickSlugs: ['xavier', 'lunox'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  heroStats: modStats,
+  heroMatchups: [],
+  rankTier: 'all',
+  activePatch: { active_window: '7d' },
+})
+const scoreDiff = modPred.blueScore - modPred.redScore
+assert.ok(scoreDiff > 0 && scoreDiff < 12, `Fixture harus punya selisih moderat, dapat: ${scoreDiff}`)
+assert.ok(modPred.bluePct < 70 && modPred.bluePct > 50, `Selisih moderat (${scoreDiff}) tidak boleh melompat >=70%: dapat ${modPred.bluePct}%`)
+console.log(`PASS [36] computeDraftPrediction kalibrasi landai OK (diff=${scoreDiff.toFixed(1)} -> ${modPred.bluePct}%/${modPred.redPct}% "${modPred.advantageLabel}")`)
+
+console.log('\nSEMUA 36 SKENARIO (+ BONUS SMART BAN) LULUS!')

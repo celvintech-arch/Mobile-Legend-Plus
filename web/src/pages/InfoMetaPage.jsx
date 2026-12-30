@@ -15,6 +15,36 @@ function formatDateTime(value) {
   }).format(date)
 }
 
+function formatWindowLabel(win) {
+  if (!win) return '-'
+  const m = String(win).trim().match(/^(\d+)\s*d$/i)
+  if (m) return `${m[1]} Hari Terakhir`
+  return `Past ${win}`
+}
+
+const GLOSSARY_ITEMS = [
+  {
+    term: 'Skor Smart Ban',
+    desc: 'Gabungan Ban Rate, tren lonjakan ban, dan ancaman counter ke hero Tim/Pool (karena itu berbeda dari % Ban Rate murni).',
+  },
+  {
+    term: 'Tier S+–C',
+    desc: 'Peringkat meta otomatis dari kombinasi Win Rate, Pick Rate, dan Ban Rate pada rank tier aktif.',
+  },
+  {
+    term: 'Hidden Gem',
+    desc: 'Hero yang jarang dipilih tapi punya Win Rate tinggi dengan sampel statistik yang memadai.',
+  },
+  {
+    term: 'Trap Pick',
+    desc: 'Hero populer dengan Win Rate jelas di bawah rata-rata tier aktif — berisiko bila dipick tanpa counter jelas.',
+  },
+  {
+    term: 'Kurva Durasi',
+    desc: 'Perbandingan Win Rate absolut Tim vs Musuh dari menit 10–12m hingga 20+m berdasarkan data timeline_wr.',
+  },
+]
+
 export function InfoMetaPage({
   meta,
   dataSource,
@@ -83,25 +113,28 @@ export function InfoMetaPage({
             <div className="px-4 py-3">
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Jendela</dt>
               <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-                {patch?.active_window ? `Past ${patch.active_window}` : '-'}
+                {formatWindowLabel(patch?.active_window)}
               </dd>
             </div>
             <div className="px-4 py-3">
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Heroes</dt>
               <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-                {heroesCount} <span className="text-xs font-normal text-[#9A9FA9]">({heroTagsCount} tag)</span>
+                {heroesCount} <span className="text-xs font-normal text-[#A5ACB8]">({heroTagsCount} tag)</span>
               </dd>
             </div>
             <div className="px-4 py-3">
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats / Matchup</dt>
-              <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-                {statsCount} <span className="text-xs font-normal text-[#9A9FA9]">({counterCount}C · {synergyCount}S)</span>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Stats &amp; Matchup</dt>
+              <dd className="font-display mt-0.5 text-base font-bold leading-snug text-[#ECEEF2] tabular-nums">
+                {statsCount} Stats
+                <span className="block text-[11px] font-normal text-[#A5ACB8]">
+                  {counterCount + synergyCount} Matchup ({counterCount} Counter · {synergyCount} Sinergi)
+                </span>
               </dd>
             </div>
             <div className="px-4 py-3">
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9]">Items</dt>
               <dd className="font-display mt-0.5 text-lg font-bold text-[#ECEEF2] tabular-nums">
-                {itemsCount} <span className="text-xs font-normal text-[#9A9FA9]">({curatedItemsCount} kurasi)</span>
+                {itemsCount} <span className="text-xs font-normal text-[#A5ACB8]">({curatedItemsCount} kurasi)</span>
               </dd>
             </div>
           </dl>
@@ -110,6 +143,22 @@ export function InfoMetaPage({
             <span className="tabular-nums">Sync terakhir: {formatDateTime(patch?.last_synced_at)}</span>
             <span>{cacheSourceLabel}</span>
           </div>
+        </section>
+
+        <section className="overflow-hidden rounded-lg bg-[#15181E]">
+          <div className="border-b border-[#222731] bg-[#12151B] px-4 py-2.5">
+            <h2 className="font-display text-base font-bold uppercase tracking-wide text-white">
+              Glosarium Singkat
+            </h2>
+          </div>
+          <dl className="divide-y divide-[#20242E] px-4 text-xs leading-relaxed">
+            {GLOSSARY_ITEMS.map((item) => (
+              <div key={item.term} className="py-2.5 sm:grid sm:grid-cols-[132px_1fr] sm:gap-3">
+                <dt className="font-semibold text-[#F1D28A]">{item.term}</dt>
+                <dd className="text-[#C4CAD4]">{item.desc}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section className="space-y-3 border-t border-[#222731] pt-4 text-xs leading-relaxed text-[#9A9FA9]">

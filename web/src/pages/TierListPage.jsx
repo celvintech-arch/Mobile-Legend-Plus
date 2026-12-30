@@ -209,10 +209,15 @@ export function TierListPage({
             <span>Trap Pick</span>
             <span className="tabular-nums opacity-75">{signalCounts.trap}</span>
           </button>
-          <span className="ml-auto hidden text-[10px] text-[#676E7D] tabular-nums sm:inline">
+          <span className="ml-auto hidden text-[10px] font-medium text-[#A5ACB8] tabular-nums sm:inline">
             Acuan WR rata-rata tier: {tierContext.avgWr.toFixed(1)}%
           </span>
         </div>
+        <p className="text-[10px] text-[#9A9FA9]">
+          <strong className="text-[#8CD5B2]">Gem:</strong> jarang dipilih, WR tinggi ·{' '}
+          <strong className="text-[#F4A6AF]">Trap:</strong> populer, WR di bawah rata-rata tier ·{' '}
+          <span className="sm:hidden tabular-nums">Acuan WR: {tierContext.avgWr.toFixed(1)}%</span>
+        </p>
       </div>
 
       {/* Broadcast Table */}
@@ -222,9 +227,19 @@ export function TierListPage({
           <span className="hidden md:block">Role / Damage</span>
           <span className="hidden md:block">Spike</span>
           <div className="grid grid-cols-3 gap-3 text-right tabular-nums md:gap-6">
-            <span className="w-16">Win Rate</span>
-            <span className="w-12">Pick</span>
-            <span className="w-12">Ban</span>
+            <span className="w-16" title="Persentase kemenangan hero pada rank tier aktif">Win Rate</span>
+            <span
+              className="w-12 cursor-help underline decoration-[#4E5564] decoration-dotted underline-offset-2"
+              title={`Dihitung terhadap seluruh ${heroes.length || 134} hero sehingga angkanya tampak lebih kecil daripada tampilan in-game`}
+            >
+              Pick
+            </span>
+            <span
+              className="w-12 cursor-help underline decoration-[#4E5564] decoration-dotted underline-offset-2"
+              title="Persentase pertandingan di rank tier aktif saat hero ini di-ban"
+            >
+              Ban
+            </span>
           </div>
         </div>
 

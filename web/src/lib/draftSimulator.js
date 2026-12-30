@@ -152,11 +152,15 @@ export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null,
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i]
     if (!draft?.[step.group]?.[step.index]) {
+      const sameTypeTotal = steps.filter((s) => s.type === step.type).length
+      const sameTypeNumber = steps.slice(0, i + 1).filter((s) => s.type === step.type).length
       return {
         ...step,
         tone: step.type === 'ban' ? 'ban' : step.side,
         stepNumber: i + 1,
         totalSteps: steps.length,
+        phaseStepNumber: sameTypeNumber,
+        phaseTotalSteps: sameTypeTotal,
         formatLabel: base.label,
       }
     }

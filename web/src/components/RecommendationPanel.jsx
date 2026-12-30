@@ -8,7 +8,7 @@ import { buildLaneDuels } from '../lib/laneDuels'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
 import { LaneIcon } from './LaneIcon'
-import { ROLE_META, RoleIcon } from './RoleMeta'
+import { ROLE_META } from './RoleMeta'
 import { TierBadge } from './TierBadge'
 
 const DRAFT_TABS = [
@@ -17,10 +17,16 @@ const DRAFT_TABS = [
 ]
 
 const MATCH_TABS = [
-  { id: 'build', label: 'Build', desktopLabel: 'Adaptive Build' },
+  { id: 'build', label: 'Build', desktopLabel: 'Build Hero' },
   { id: 'duel', label: 'Duel', desktopLabel: 'Duel Lane' },
   { id: 'plan', label: 'Gameplan', desktopLabel: 'Gameplan' },
 ]
+
+const TARGET_BADGE_STYLE = {
+  danger: 'bg-[#E05263]/20 text-[#F4A6AF] border border-[#E05263]/40',
+  warn: 'bg-[#E2B455]/18 text-[#F1D28A] border border-[#E2B455]/35',
+  info: 'bg-[#4D93F6]/18 text-[#9CC0F8] border border-[#4D93F6]/35',
+}
 
 const DUEL_STATUS_STYLE = {
   advantage: 'border-[#284D3D] bg-[#111D18] text-[#8CD5B2]',
@@ -173,6 +179,9 @@ export function RecommendationPanel({
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
   const hasEmptyAllyBan = draft.allyBans.slice(0, banLimit).some((s) => !s)
+  const hasUrgentBuildThreat = buildAdvice.flags.some(
+    (f) => f.severity === 'high' || f.id === 'anti_heal'
+  )
   const visibleTabs = isDraftComplete ? MATCH_TABS : DRAFT_TABS
   const effectiveSubTab = visibleTabs.some((t) => t.id === subTab)
     ? subTab
@@ -202,9 +211,13 @@ export function RecommendationPanel({
                 <span className="inline-flex items-center gap-1.5">
                   <span className="sm:hidden">{tab.label}</span>
                   <span className="hidden sm:inline">{tab.desktopLabel}</span>
-                  {tab.id === 'build' && buildAdvice.flags.length > 0 && (
-                    <span className="font-display rounded bg-[#E05263] px-1.5 text-[11px] font-bold leading-4 text-white tabular-nums">
-                      {buildAdvice.flags.length}
+                  {tab.id === 'build' && hasUrgentBuildThreat && (
+                    <span
+                      title="Ada ancaman mendesak (mis. Anti-Heal / Burst tinggi)"
+                      aria-label="Ancaman mendesak"
+                      className="font-display inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E05263] text-[10px] font-bold leading-none text-white"
+                    >
+                      !
                     </span>
                   )}
                   {tab.id === 'plan' && gameplan.ready && (
@@ -402,23 +415,33 @@ export function RecommendationPanel({
                             <span className="tabular-nums">{st.label}</span>
                           </span>
                         ))}
+                        {rec.stat?.win_rate != null && (
+                          <span className="text-[10px] font-medium text-[#A5ACB8] tabular-nums">
+                            · WR {Number(rec.stat.win_rate).toFixed(0)}%
+                          </span>
+                        )}
                       </div>
-                    ) : rec.reasons.length > 0 ? (
-                      <p className="truncate text-[10px] text-[#9A9FA9]">{rec.reasons[0]}</p>
-                    ) : rec.hero.roles?.[0] ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
-                        <RoleIcon role={rec.hero.roles[0]} className="h-3 w-3" />
-                        {rec.hero.roles[0]}
-                      </span>
-                    ) : null}
+                    ) : (
+                      <p className="truncate text-[10px] text-[#A5ACB8]">
+                        {rec.reasons[0] ||
+                          `${rec.hero.lanes?.[0]?.replace(' Lane', '') || rec.hero.roles?.[0] || 'Flex'}${
+                            rec.stat?.win_rate != null ? ` • WR ${Number(rec.stat.win_rate).toFixed(1)}%` : ''
+                          }`}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span className={`font-display text-lg font-bold leading-none tabular-nums ${
-                      idx === 0 ? 'text-[#E2B455]' : 'text-[#ECEEF2]'
-                    }`}>
-                      {rec.score.toFixed(0)}
-                    </span>
+                    <div className="text-right leading-none">
+                      <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3]">
+                        Skor
+                      </span>
+                      <span className={`font-display text-lg font-bold leading-none tabular-nums ${
+                        idx === 0 ? 'text-[#E2B455]' : 'text-[#ECEEF2]'
+                      }`}>
+                        {rec.score.toFixed(0)}
+                      </span>
+                    </div>
                     {hasEmptyAllyPick && (
                       <button
                         type="button"
@@ -531,20 +554,22 @@ export function RecommendationPanel({
                         </button>
                         <TierBadge stat={item.stat} className="h-4.5 min-w-5 shrink-0 px-1 text-[9px]" />
                       </div>
-                      {item.hero.roles?.[0] && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[#9A9FA9]">
-                          <RoleIcon role={item.hero.roles[0]} className="h-3 w-3" />
-                          {item.hero.roles[0]}
-                        </span>
-                      )}
+                      <p className="truncate text-[10px] text-[#A5ACB8]">
+                        {item.reasons?.[0] || (item.hero.roles?.[0] ? item.hero.roles[0] : 'Ancaman meta')}
+                      </p>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className={`font-display text-lg font-bold leading-none tabular-nums ${
-                        idx === 0 ? 'text-[#E05263]' : 'text-[#ECEEF2]'
-                      }`}>
-                        {item.score.toFixed(0)}
-                      </span>
+                      <div className="text-right leading-none" title="Skor prioritas ban (Ban Rate + tren naik + ancaman counter ke tim/pool)">
+                        <span className="block text-[8px] font-semibold uppercase tracking-wider text-[#8F96A3]">
+                          Skor
+                        </span>
+                        <span className={`font-display text-lg font-bold leading-none tabular-nums ${
+                          idx === 0 ? 'text-[#E05263]' : 'text-[#ECEEF2]'
+                        }`}>
+                          {item.score.toFixed(0)}
+                        </span>
+                      </div>
                       {hasEmptyAllyBan && (
                         <button
                           type="button"
@@ -856,7 +881,9 @@ export function RecommendationPanel({
                             <span className="font-display text-sm font-bold uppercase tracking-wide text-white">
                               {t.hero.name}
                             </span>
-                            <span className="rounded bg-[#E05263]/18 px-1.5 py-0.5 text-[10px] font-semibold text-[#F4A6AF]">
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              TARGET_BADGE_STYLE[t.tone] || TARGET_BADGE_STYLE.info
+                            }`}>
                               {t.label}
                             </span>
                           </div>

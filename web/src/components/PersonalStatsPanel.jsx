@@ -37,6 +37,7 @@ export function PersonalStatsPanel({
   draftHistory,
   rankTier = 'all',
   patchId = '-',
+  alwaysOpen = false,
   onAddHistoryEntry,
   onUpdateOutcome,
   onReplaceHistory,
@@ -44,7 +45,8 @@ export function PersonalStatsPanel({
   onQuickAddPoolHero,
 }) {
   const [expandedId, setExpandedId] = useState(null)
-  const [sectionOpen, setSectionOpen] = useState(() => (draftHistory?.length || 0) > 0)
+  const [sectionOpen, setSectionOpen] = useState(() => alwaysOpen || (draftHistory?.length || 0) > 0)
+  const isBodyOpen = alwaysOpen || sectionOpen
   const [scanOpen, setScanOpen] = useState(false)
   const [feedback, setFeedback] = useState(null)
   const fileInputRef = useRef(null)
@@ -94,54 +96,68 @@ export function PersonalStatsPanel({
       aria-label="Statistik Saya dan Riwayat Draft"
       className="overflow-hidden rounded-md border border-[#262B36] bg-[#15181E]"
     >
-      {/* Header collapsible */}
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3 py-2.5">
-        <button
-          type="button"
-          onClick={() => setSectionOpen((v) => !v)}
-          aria-expanded={sectionOpen}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <Activity className="h-4 w-4 shrink-0 text-[#E2B455]" aria-hidden="true" />
-          <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
-            Statistik Saya
-          </h2>
-          {analytics.totalLogged > 0 && (
-            <span className="rounded bg-[#232732] px-1.5 py-0.5 text-[10px] font-bold text-[#ECEEF2] tabular-nums">
-              {analytics.wins}W–{analytics.losses}L ({analytics.winRate}%)
-            </span>
-          )}
-          {sectionOpen ? (
-            <ChevronUp className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
-          )}
-        </button>
+        {alwaysOpen ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Activity className="h-4 w-4 shrink-0 text-[#E2B455]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
+              Statistik Saya &amp; Riwayat
+            </h2>
+            {analytics.totalLogged > 0 && (
+              <span className="rounded bg-[#232732] px-1.5 py-0.5 text-[10px] font-bold text-[#ECEEF2] tabular-nums">
+                {analytics.wins}W–{analytics.losses}L ({analytics.winRate}%)
+              </span>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSectionOpen((v) => !v)}
+            aria-expanded={sectionOpen}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            <Activity className="h-4 w-4 shrink-0 text-[#E2B455]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
+              Statistik Saya
+            </h2>
+            {analytics.totalLogged > 0 && (
+              <span className="rounded bg-[#232732] px-1.5 py-0.5 text-[10px] font-bold text-[#ECEEF2] tabular-nums">
+                {analytics.wins}W–{analytics.losses}L ({analytics.winRate}%)
+              </span>
+            )}
+            {sectionOpen ? (
+              <ChevronUp className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
+            )}
+          </button>
+        )}
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setScanOpen(true)}
-            className="press-tactile inline-flex min-h-8 items-center gap-1 rounded border border-[#E2B455]/70 bg-[#E2B455]/15 px-2.5 text-[11px] font-semibold text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
+            className="press-tactile inline-flex min-h-9 items-center gap-1.5 rounded border border-[#E2B455] bg-[#E2B455] px-3 text-xs font-bold text-[#0E1013] shadow-sm hover:bg-[#F1D28A]"
           >
-            <Camera className="h-3 w-3" aria-hidden="true" />
+            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Scan Screenshot</span>
           </button>
           <button
             type="button"
             onClick={handleExportHistory}
-            className="press-tactile inline-flex min-h-8 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#E2B455]"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#E2B455]"
           >
             <Download className="h-3 w-3" aria-hidden="true" />
-            <span>Export</span>
+            <span>Export Riwayat</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="press-tactile inline-flex min-h-8 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#E2B455]"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] px-2.5 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#E2B455]"
           >
             <Upload className="h-3 w-3" aria-hidden="true" />
-            <span>Import</span>
+            <span>Import Riwayat</span>
           </button>
           <input
             ref={fileInputRef}
@@ -178,7 +194,7 @@ export function PersonalStatsPanel({
         </p>
       )}
 
-      {sectionOpen && (
+      {isBodyOpen && (
         <div className="space-y-3 p-3">
           {analytics.totalLogged === 0 ? (
             <p className="rounded border border-[#262B36] bg-[#12151B] px-3 py-3 text-xs text-[#9A9FA9]">

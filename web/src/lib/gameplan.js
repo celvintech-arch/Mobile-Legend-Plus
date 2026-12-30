@@ -192,38 +192,78 @@ export function computeGameplan({
     { id: 'late', title: 'Late Game', time: '12+ mnt', points: lateLines.slice(0, 2) },
   ]
 
-  // 3. Prioritas Target Musuh (maks. 3 hero)
+  // 3. Prioritas Target Musuh (maks. 3 hero) — label & tone bervariasi agar tidak duplikatif
   const targetCandidates = []
   const seenTargets = new Set()
-  const pushTarget = (hero, priority, label, note) => {
+  const pushTarget = (hero, priority, label, tone, note) => {
     if (!hero || seenTargets.has(hero.id)) return
     seenTargets.add(hero.id)
-    targetCandidates.push({ hero, priority, label, note })
+    targetCandidates.push({ hero, priority, label, tone, note })
   }
 
   for (const h of enemyHealers) {
-    const isRegen = tagSets.get(h.id)?.has('regen')
-    pushTarget(
-      h,
-      98,
-      'Putus Sustain',
-      isRegen ? 'Potong heal dengan Anti-Heal dan tekan sebelum war panjang.' : 'Serap/hancurkan shield cepat; jangan biarkan core musuh tebal.'
-    )
+    const set = tagSets.get(h.id)
+    const isRegen = set?.has('regen')
+    const isShield = set?.has('shield')
+    const roleShort = h.roles?.[0] || ''
+    if (isRegen && !isShield) {
+      pushTarget(
+        h,
+        98,
+        'Putus Heal (Anti-Heal)',
+        'danger',
+        'Potong regenerasi dengan item Anti-Heal sebelum teamfight panjang.'
+      )
+    } else if (isShield && !isRegen) {
+      pushTarget(
+        h,
+        96,
+        'Pecah Shield',
+        'warn',
+        'Tembus shield cepat & gunakan Anti-Heal agar tidak menumpuk.'
+      )
+    } else {
+      pushTarget(
+        h,
+        97,
+        roleShort ? `Anti-Heal · ${roleShort}` : 'Putus Regen & Shield',
+        'danger',
+        'Prioritaskan item Anti-Heal dan tekan sebelum sustainer sempat heal tim.'
+      )
+    }
   }
   for (const h of enemyLate) {
-    pushTarget(h, 92, 'Kunci Carry', 'Jangan beri ruang farm gratis; paksa ulti/spell sebelum Lord.')
+    pushTarget(h, 92, 'Kunci Carry', 'warn', 'Jangan beri ruang farm gratis; paksa ulti/spell sebelum Lord.')
   }
   for (const h of enemySetup) {
-    pushTarget(h, 88, 'Waspada Set-up', 'Lacak posisinya di semak sebelum kumpul rapat teamfight.')
+    pushTarget(h, 88, 'Waspada Set-up', 'warn', 'Lacak posisinya di semak sebelum kumpul rapat teamfight.')
   }
   for (const h of enemyDash) {
-    pushTarget(h, 82, 'Tahan Mobilitas', 'Simpan hard CC/suppression sampai ia masuk ke lini belakang.')
+    pushTarget(h, 82, 'Tahan Mobilitas', 'info', 'Simpan hard CC/suppression sampai ia masuk ke lini belakang.')
   }
   for (const h of enemyBurst) {
-    pushTarget(h, 76, 'Hindari Pick-off', 'Jangan jalan sendirian di jalur gelap tanpa vision.')
+    pushTarget(h, 76, 'Hindari Pick-off', 'info', 'Jangan jalan sendirian di jalur gelap tanpa vision.')
   }
 
-  const targets = targetCandidates.sort((a, b) => b.priority - a.priority).slice(0, 3)
+  // Variasikan label bila masih ada 2 target terpilih dengan teks identik
+  const labelCounts = new Map()
+  const targets = targetCandidates
+    .sort((a, b) => b.priority - a.priority)
+    .slice(0, 3)
+    .map((t) => {
+      const count = (labelCounts.get(t.label) || 0) + 1
+      labelCounts.set(t.label, count)
+      if (count === 1) return t
+      const role = t.hero.roles?.[0]
+      const suffix = role ? ` (${role})` : ` #${count}`
+      return {
+        ...t,
+        label: `${t.label}${suffix}`,
+        note: t.hero.power_spike === 'late'
+          ? 'Ancaman sustain late game — tekan sejak mid sebelum item penuh.'
+          : `Prioritas kedua: ${t.note.toLowerCase()}`,
+      }
+    })
 
   // 4. Disiplin vs Musuh (Do / Don't)
   const dosAndDonts = []

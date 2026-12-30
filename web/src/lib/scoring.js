@@ -777,8 +777,12 @@ export function getSmartBanRecommendations({
 
     if (maxThreat) {
       reasons.unshift(
-        `Ancaman bagi ${maxThreat.target.name}${maxThreat.isPicked ? ' (tim)' : ' (pool)'} (+${maxThreat.ds.toFixed(1)}%)`
+        `Ancam ${maxThreat.target.name}${maxThreat.isPicked ? ' (tim)' : ' (pool)'}`
       )
+    } else if (banRate > 0) {
+      reasons.push(`Ban ${banRate.toFixed(0)}% · WR ${wr.toFixed(1)}%`)
+    } else {
+      reasons.push(`WR ${wr.toFixed(1)}%`)
     }
 
     results.push({
@@ -1093,26 +1097,26 @@ function evaluateSideScore({
   const counterAvg = counterSum / n
   const synergyAvg = synergySum / n
 
-  // Skor balance komposisi tim (skala 0..100)
+  // Skor balance komposisi tim (skala terkendali agar tidak mudah jenuh 100/20)
   let balance = 50
   if (n >= 2) {
-    if (profile.magicPct >= 20 && profile.physicalPct >= 20) balance += 16
-    else balance -= 12
+    if (profile.magicPct >= 20 && profile.physicalPct >= 20) balance += 10
+    else balance -= 8
   }
-  if (profile.frontline >= 35) balance += 12
-  else if (n >= 3) balance -= 10
+  if (profile.frontline >= 35) balance += 8
+  else if (n >= 3) balance -= 6
 
-  if (profile.cc >= 35) balance += 10
-  else if (n >= 3) balance -= 8
+  if (profile.cc >= 35) balance += 6
+  else if (n >= 3) balance -= 5
 
-  if (profile.sustain >= 30) balance += 6
-  if (profile.early >= 35 && profile.late >= 35) balance += 6
-  balance = clamp(balance, 10, 100)
+  if (profile.sustain >= 30) balance += 4
+  if (profile.early >= 35 && profile.late >= 35) balance += 4
+  balance = clamp(balance, 25, 82)
 
   const total =
     opponents.length > 0
-      ? 0.34 * metaAvg + 0.32 * counterAvg + 0.16 * synergyAvg + 0.18 * balance
-      : 0.48 * metaAvg + 0.24 * synergyAvg + 0.28 * balance
+      ? 0.36 * metaAvg + 0.34 * counterAvg + 0.16 * synergyAvg + 0.14 * balance
+      : 0.50 * metaAvg + 0.26 * synergyAvg + 0.24 * balance
 
   return {
     total: Number(total.toFixed(1)),
@@ -1187,26 +1191,28 @@ export function computeDraftPrediction({
     activePatch,
   })
 
-  // Sigmoid ringan agar selisih poin terkonversi alami menjadi estimasi %
+  // Sigmoid landai (divisor 15) agar selisih skor moderat tidak melompat ekstrem ke 75%/25%
   let bluePct = 50
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
     const diff = blueBreakdown.total - redBreakdown.total
-    const logistic = 1 / (1 + Math.exp(-diff / 6.5))
-    bluePct = Math.round(clamp(logistic * 100, 18, 82))
+    const logistic = 1 / (1 + Math.exp(-diff / 15))
+    bluePct = Math.round(clamp(logistic * 100, 26, 74))
   } else if (allyTeam.length > 0) {
-    bluePct = Math.round(clamp(50 + (blueBreakdown.total - 50) * 0.45, 35, 70))
+    bluePct = Math.round(clamp(50 + (blueBreakdown.total - 50) * 0.35, 38, 66))
   } else {
-    bluePct = Math.round(clamp(50 - (redBreakdown.total - 50) * 0.45, 30, 65))
+    bluePct = Math.round(clamp(50 - (redBreakdown.total - 50) * 0.35, 34, 62))
   }
   const redPct = 100 - bluePct
 
   const delta = bluePct - redPct
   let advantageLabel = 'Seimbang'
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    if (delta >= 12) advantageLabel = 'Tim Unggul Jauh'
-    else if (delta >= 4) advantageLabel = 'Tim Sedikit Unggul'
-    else if (delta <= -12) advantageLabel = 'Musuh Unggul Jauh'
-    else if (delta <= -4) advantageLabel = 'Musuh Sedikit Unggul'
+    if (delta >= 28) advantageLabel = 'Tim Unggul Jauh'
+    else if (delta >= 14) advantageLabel = 'Tim Unggul'
+    else if (delta >= 6) advantageLabel = 'Tim Sedikit Unggul'
+    else if (delta <= -28) advantageLabel = 'Musuh Unggul Jauh'
+    else if (delta <= -14) advantageLabel = 'Musuh Unggul'
+    else if (delta <= -6) advantageLabel = 'Musuh Sedikit Unggul'
   } else {
     advantageLabel = 'Menunggu lawan'
   }

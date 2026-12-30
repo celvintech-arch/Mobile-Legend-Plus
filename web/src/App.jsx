@@ -37,6 +37,7 @@ const TABS = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('draft')
+  const [poolSubTab, setPoolSubTab] = useState('heroes')
   const [meta, setMeta] = useState(() => readLocalCache())
   const [dataSource, setDataSource] = useState(() => (readLocalCache() ? 'cache_fresh' : 'none'))
   const [warning, setWarning] = useState(null)
@@ -47,10 +48,12 @@ export default function App() {
   const [rankTier, setRankTier] = useState('all')
   const [isFirstPick, setIsFirstPick] = useState(true)
   const [draft, setDraft] = useState(() => createEmptyDraft())
+  const [draftUndoStack, setDraftUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
   const [toast, setToast] = useState(null)
   const [toastText, setToastText] = useState('')
+  const [toastAction, setToastAction] = useState(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [pendingSquadInvite, setPendingSquadInvite] = useState(null)
@@ -91,8 +94,14 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return
-    setToastText(toast)
-    const timer = setTimeout(() => setToast(null), 2400)
+    if (typeof toast === 'string') {
+      setToastText(toast)
+      setToastAction(null)
+    } else {
+      setToastText(toast.text || '')
+      setToastAction(toast.action || null)
+    }
+    const timer = setTimeout(() => setToast(null), 3200)
     return () => clearTimeout(timer)
   }, [toast])
 
@@ -124,6 +133,7 @@ export default function App() {
       if (decodedFriend) {
         setPendingSquadInvite({ member: decodedFriend, rawCode: sqParam, nonce: Date.now() })
         setActiveTab('pool')
+        setPoolSubTab('mabar')
         setToast(`Undangan squad dari ${decodedFriend.name} dibuka.`)
       } else {
         setToast('Tautan undangan squad tidak valid.')
@@ -251,9 +261,23 @@ export default function App() {
     ? draft[pickerTarget.group]?.[pickerTarget.index] || null
     : null
 
+  function commitDraftMutation(updater) {
+    const next = typeof updater === 'function' ? updater(draft) : updater
+    if (next === draft) return
+    setDraftUndoStack((stack) => [...stack.slice(-29), draft])
+    setDraft(next)
+  }
+
+  function handleUndoDraft() {
+    if (draftUndoStack.length === 0) return
+    const previous = draftUndoStack[draftUndoStack.length - 1]
+    setDraftUndoStack((stack) => stack.slice(0, -1))
+    setDraft(previous)
+  }
+
   function handleSelectHero(slug) {
     if (!pickerTarget) return
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = slug
       return { ...prev, [pickerTarget.group]: nextList }
@@ -263,7 +287,7 @@ export default function App() {
 
   function handleClearSlot() {
     if (!pickerTarget) return
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const nextList = [...prev[pickerTarget.group]]
       nextList[pickerTarget.index] = null
       return { ...prev, [pickerTarget.group]: nextList }
@@ -272,7 +296,7 @@ export default function App() {
   }
 
   function handleQuickPick(slug) {
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const emptyIdx = prev.allyPicks.findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyPicks]
@@ -283,7 +307,7 @@ export default function App() {
 
   function handleQuickBan(slug) {
     const limit = getBanLimitForRank(rankTier)
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const emptyIdx = prev.allyBans.slice(0, limit).findIndex((s) => !s)
       if (emptyIdx === -1) return prev
       const nextList = [...prev.allyBans]
@@ -294,7 +318,7 @@ export default function App() {
 
   function handleQuickFillSlot(group, slug, explicitIndex = null) {
     const limit = group === 'allyBans' || group === 'enemyBans' ? getBanLimitForRank(rankTier) : 5
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const list = prev[group]
       if (!Array.isArray(list)) return prev
       const targetIdx =
@@ -309,7 +333,7 @@ export default function App() {
   }
 
   function handleQuickClearSlot(group, index) {
-    setDraft((prev) => {
+    commitDraftMutation((prev) => {
       const list = prev[group]
       if (!Array.isArray(list) || index < 0 || index >= list.length) return prev
       const nextList = [...list]
@@ -399,11 +423,31 @@ export default function App() {
       latest.outcome === null &&
       keyOf(latest.allyPicks, latest.enemyPicks, latest.rankTier) === nextKey
     ) {
-      setToast('Draft ini sudah tersimpan — catat W/L di tab Pool.')
+      setToast({
+        text: 'Draft ini sudah tersimpan — catat W/L di tab Pool.',
+        action: {
+          label: 'Buka Riwayat',
+          onClick: () => {
+            setActiveTab('pool')
+            setPoolSubTab('riwayat')
+            setToast(null)
+          },
+        },
+      })
       return
     }
     setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
-    setToast('Draft disimpan — catat W/L di tab Pool.')
+    setToast({
+      text: 'Draft disimpan — catat W/L di tab Pool.',
+      action: {
+        label: 'Buka Riwayat',
+        onClick: () => {
+          setActiveTab('pool')
+          setPoolSubTab('riwayat')
+          setToast(null)
+        },
+      },
+    })
   }
 
   function handleUpdateOutcome(id, patch) {
@@ -439,7 +483,7 @@ export default function App() {
         }
         return slug
       })
-    setDraft({
+    commitDraftMutation({
       allyPicks: padded,
       enemyPicks: stripConflicts(draft.enemyPicks),
       allyBans: stripConflicts(draft.allyBans),
@@ -605,8 +649,10 @@ export default function App() {
                 onQuickBan={handleQuickBan}
                 onQuickFillSlot={handleQuickFillSlot}
                 onQuickClearSlot={handleQuickClearSlot}
+                onUndoDraft={handleUndoDraft}
+                canUndo={draftUndoStack.length > 0}
                 usedSlugs={usedSlugs}
-                onResetDraft={() => setDraft(createEmptyDraft())}
+                onResetDraft={() => commitDraftMutation(createEmptyDraft())}
                 onSaveDraft={handleSaveDraft}
                 activePatch={meta?.patch}
                 simConfig={simConfig}
@@ -654,6 +700,8 @@ export default function App() {
                 onUpdateOutcome={handleUpdateOutcome}
                 onReplaceHistory={setDraftHistory}
                 onDeleteHistoryEntry={handleDeleteHistoryEntry}
+                activeSubTab={poolSubTab}
+                onSubTabChange={setPoolSubTab}
               />
             )}
 
@@ -674,11 +722,20 @@ export default function App() {
       <div
         role="status"
         aria-live="polite"
-        className={`toast-shell fixed bottom-18 left-1/2 z-50 rounded-md border border-[#4CC38A]/60 bg-[#15181E] px-3.5 py-2 text-xs font-medium text-[#ECEEF2] shadow-lg sm:bottom-6 ${
+        className={`toast-shell fixed bottom-18 left-1/2 z-50 flex items-center gap-2.5 rounded-md border border-[#4CC38A]/60 bg-[#15181E] px-3.5 py-2 text-xs font-medium text-[#ECEEF2] shadow-lg sm:bottom-6 ${
           toast ? 'toast-visible' : 'toast-hidden'
         }`}
       >
-        {toastText}
+        <span>{toastText}</span>
+        {toastAction && (
+          <button
+            type="button"
+            onClick={toastAction.onClick}
+            className="shrink-0 rounded bg-[#E2B455]/20 px-2 py-0.5 text-[11px] font-bold text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
+          >
+            {toastAction.label}
+          </button>
+        )}
       </div>
 
       {/* Frosted Mobile Bottom Navigation */}

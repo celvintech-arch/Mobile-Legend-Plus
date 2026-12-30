@@ -141,9 +141,14 @@ export function TeamPowerMeter({
             <span className="font-display text-sm font-bold text-[#4D93F6]">{prediction.bluePct}%</span>
           </div>
 
-          <span className="text-center text-[10px] font-bold uppercase tracking-wider text-[#C4CAD4]">
-            {prediction.advantageLabel}
-          </span>
+          <div className="text-center">
+            <span className="block text-[9px] font-semibold uppercase tracking-wider text-[#9A9FA9]">
+              Est. Keunggulan Draft
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#ECEEF2]">
+              {prediction.advantageLabel}
+            </span>
+          </div>
 
           <div className="flex items-center gap-1.5">
             <span className="font-display text-sm font-bold text-[#E05263]">{prediction.redPct}%</span>
@@ -172,19 +177,50 @@ export function TeamPowerMeter({
             style={{ width: `${prediction.redPct}%` }}
           />
         </div>
-        <p className="text-center text-[10px] text-[#676E7D]">
-          Estimasi berbasis statistik WR, counter, synergy &amp; komposisi (bukan jaminan menang)
+        {prediction.blueBreakdown && prediction.redBreakdown && ally.count > 0 && enemy.count > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[10px] text-[#A5ACB8] tabular-nums">
+            <span>
+              Komposisi{' '}
+              <strong className="text-[#9CC0F8]">{prediction.blueBreakdown.balance}</strong>
+              <span className="text-[#6F7685]">/</span>
+              <strong className="text-[#F4A6AF]">{prediction.redBreakdown.balance}</strong>
+            </span>
+            <span className="text-[#4E5564]">·</span>
+            <span>
+              Counter{' '}
+              <strong className="text-[#9CC0F8]">{prediction.blueBreakdown.counter}</strong>
+              <span className="text-[#6F7685]">/</span>
+              <strong className="text-[#F4A6AF]">{prediction.redBreakdown.counter}</strong>
+            </span>
+            <span className="text-[#4E5564]">·</span>
+            <span>
+              Sinergi{' '}
+              <strong className="text-[#9CC0F8]">{prediction.blueBreakdown.synergy}</strong>
+              <span className="text-[#6F7685]">/</span>
+              <strong className="text-[#F4A6AF]">{prediction.redBreakdown.synergy}</strong>
+            </span>
+            <span className="text-[#4E5564]">·</span>
+            <span>
+              Meta{' '}
+              <strong className="text-[#9CC0F8]">{prediction.blueBreakdown.meta}</strong>
+              <span className="text-[#6F7685]">/</span>
+              <strong className="text-[#F4A6AF]">{prediction.redBreakdown.meta}</strong>
+            </span>
+          </div>
+        )}
+        <p className="text-center text-[10px] text-[#8F96A3]">
+          Skor draft dihitung dari statistik WR, counter, sinergi &amp; komposisi (bukan jaminan menang)
         </p>
       </div>
 
       {/* Power Meter Header + Bars */}
-      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider">
         <span className="text-[#4D93F6] tabular-nums">
-          Tim · {ally.count > 0 ? `M${ally.magicPct}% / P${ally.physicalPct}%` : '-'}
+          Tim · {ally.count > 0 ? `Magic ${ally.magicPct}% • Phys ${ally.physicalPct}%` : '-'}
         </span>
-        <span className="font-display text-xs tracking-widest text-[#9A9FA9]">Power Meter</span>
+        <span className="font-display text-xs tracking-widest text-[#A5ACB8]">Power Meter</span>
         <span className="text-[#E05263] tabular-nums">
-          {enemy.count > 0 ? `M${enemy.magicPct}% / P${enemy.physicalPct}%` : '-'} · Musuh
+          {enemy.count > 0 ? `Magic ${enemy.magicPct}% • Phys ${enemy.physicalPct}%` : '-'} · Musuh
         </span>
       </div>
 

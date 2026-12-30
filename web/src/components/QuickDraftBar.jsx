@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, RotateCcw, Search, Zap } from 'lucide-react'
+import { Bot, RotateCcw, Search, Undo2, Zap } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { HeroAvatar } from './HeroAvatar'
@@ -22,6 +22,8 @@ export function QuickDraftBar({
   onToggleFirstPick,
   onQuickFillSlot,
   onToggleSim,
+  onUndoDraft,
+  canUndo = false,
   onResetDraft,
   hasAnySelection = false,
   simEnabled = false,
@@ -192,23 +194,27 @@ export function QuickDraftBar({
           </button>
         </div>
 
-        {/* Badge giliran aktif */}
+        {/* Badge giliran aktif (jelas per fase: Ban vs Pick) */}
         <span
           className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-bold tabular-nums ${flowBadgeClass}`}
         >
           <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">
-            {nextTurn ? `${nextTurn.label} · ${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'Selesai'}
+            {nextTurn
+              ? `${nextTurn.label} (${nextTurn.phaseStepNumber ?? nextTurn.stepNumber}/${nextTurn.phaseTotalSteps ?? nextTurn.totalSteps} ${nextTurn.type === 'ban' ? 'Ban' : 'Pick'})`
+              : 'Draft Selesai'}
           </span>
           <span className="sm:hidden">
-            {nextTurn ? `${nextTurn.stepNumber}/${nextTurn.totalSteps}` : 'OK'}
+            {nextTurn
+              ? `${nextTurn.phaseStepNumber ?? nextTurn.stepNumber}/${nextTurn.phaseTotalSteps ?? nextTurn.totalSteps} ${nextTurn.type === 'ban' ? 'Ban' : 'Pick'}`
+              : 'OK'}
           </span>
         </span>
 
         {/* Quick Search Input (Enter = auto lock & advance) */}
         {!simEnabled && (
           <div className="relative min-w-[140px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#676E7D]" aria-hidden="true" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8F96A3]" aria-hidden="true" />
             <label htmlFor="quick-draft-input" className="sr-only">
               {nextTurn ? `Ketik hero untuk ${nextTurn.label}` : 'Semua slot draft sudah penuh'}
             </label>
@@ -224,9 +230,9 @@ export function QuickDraftBar({
                 e.preventDefault()
                 if (suggestions[0]) commitPick(suggestions[0].hero.slug)
               }}
-              placeholder={nextTurn ? `${nextTurn.label}: ketik + Enter` : 'Draft lengkap'}
+              placeholder={nextTurn ? `${nextTurn.label}: ketik nama/alias + Enter` : 'Draft lengkap'}
               autoComplete="off"
-              className="min-h-9 w-full rounded bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#676E7D] focus:outline-none focus:ring-1 focus:ring-[#E2B455] disabled:opacity-50"
+              className="min-h-9 w-full rounded bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#8F96A3] focus:outline-none focus:ring-1 focus:ring-[#E2B455] disabled:opacity-50"
             />
           </div>
         )}
@@ -235,7 +241,7 @@ export function QuickDraftBar({
           <button
             type="button"
             onClick={onToggleSim}
-            title="Mode Latihan Simulasi Draft vs Bot"
+            title="Buka mode latihan / simulasi draft vs Bot (tidak mengubah riwayat)"
             aria-pressed={simEnabled}
             className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2.5 text-xs font-semibold ${
               simEnabled
@@ -244,7 +250,20 @@ export function QuickDraftBar({
             }`}
           >
             <Bot className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden md:inline">Simulasi</span>
+            <span className="hidden md:inline">
+              {simEnabled ? 'Stop' : hasAnySelection ? 'Auto-Isi' : 'Contoh 5v5'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onUndoDraft}
+            disabled={!canUndo}
+            title="Batalkan 1 langkah terakhir"
+            aria-label="Undo langkah terakhir"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2.5 text-xs font-semibold text-[#C4CAD4] hover:text-[#9CC0F8] disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden md:inline">Undo</span>
           </button>
           <button
             type="button"
@@ -264,7 +283,7 @@ export function QuickDraftBar({
       {!simEnabled && nextTurn && suggestions.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[#20242E] bg-[#12151B] px-2.5 py-1.5">
           {chipHintLabel && (
-            <span className="shrink-0 pr-0.5 text-[9px] font-bold uppercase tracking-wider text-[#676E7D]">
+            <span className="shrink-0 pr-0.5 text-[9px] font-bold uppercase tracking-wider text-[#9A9FA9]">
               {chipHintLabel}
             </span>
           )}

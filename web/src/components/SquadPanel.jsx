@@ -28,11 +28,13 @@ export function SquadPanel({
   heroTags = [],
   heroMatchups = [],
   rankTier = 'all',
+  alwaysOpen = false,
   onLoadSquadToDraft,
   pendingSquadInvite = null,
   onConsumeSquadInvite = null,
 }) {
-  const [sectionOpen, setSectionOpen] = useState(false)
+  const [sectionOpen, setSectionOpen] = useState(alwaysOpen)
+  const isBodyOpen = alwaysOpen || sectionOpen
   const [myName, setMyName] = useState('Saya')
   const [friends, setFriends] = useState(() => loadSquadMembers())
   const [inviteInput, setInviteInput] = useState('')
@@ -157,25 +159,37 @@ export function SquadPanel({
       className="overflow-hidden rounded-md border border-[#262B36] bg-[#15181E]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3 py-2.5">
-        <button
-          type="button"
-          onClick={() => setSectionOpen((v) => !v)}
-          aria-expanded={sectionOpen}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <Users className="h-4 w-4 shrink-0 text-[#4D93F6]" aria-hidden="true" />
-          <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
-            Squad / Mabar
-          </h2>
-          <span className="rounded bg-[#1B2332] px-1.5 py-0.5 text-[10px] font-bold text-[#9CC0F8] tabular-nums">
-            {squadMembers.length}/5 pemain
-          </span>
-          {sectionOpen ? (
-            <ChevronUp className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
-          )}
-        </button>
+        {alwaysOpen ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Users className="h-4 w-4 shrink-0 text-[#4D93F6]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
+              Squad / Mabar
+            </h2>
+            <span className="rounded bg-[#1B2332] px-1.5 py-0.5 text-[10px] font-bold text-[#9CC0F8] tabular-nums">
+              {squadMembers.length}/5 pemain
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSectionOpen((v) => !v)}
+            aria-expanded={sectionOpen}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            <Users className="h-4 w-4 shrink-0 text-[#4D93F6]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
+              Squad / Mabar
+            </h2>
+            <span className="rounded bg-[#1B2332] px-1.5 py-0.5 text-[10px] font-bold text-[#9CC0F8] tabular-nums">
+              {squadMembers.length}/5 pemain
+            </span>
+            {sectionOpen ? (
+              <ChevronUp className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="ml-auto h-4 w-4 text-[#9A9FA9]" aria-hidden="true" />
+            )}
+          </button>
+        )}
 
         <div className="flex items-center gap-1.5">
           <button
@@ -210,7 +224,7 @@ export function SquadPanel({
         </p>
       )}
 
-      {sectionOpen && (
+      {isBodyOpen && (
         <div className="space-y-3 p-3">
           {manualCopyText && (
             <div className="space-y-1 rounded border border-[#5B4922] bg-[#1F190D] p-2">

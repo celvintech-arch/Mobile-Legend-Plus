@@ -155,12 +155,12 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
           ) : (
             <div className={isAlly ? '' : 'text-right'}>
               <p className={`font-display text-xs font-bold uppercase tracking-wider lg:text-sm ${
-                isNext ? 'text-white' : 'text-[#676E7D]'
+                isNext ? 'text-white' : 'text-[#8F96A3]'
               }`}>
-                {isNext ? 'Pilih Hero' : `${isAlly ? 'A' : 'E'}${index + 1}`}
+                {isNext ? 'Pilih Hero' : `Pick ${index + 1}`}
               </p>
-              <p className="hidden text-[10px] text-[#676E7D] lg:block">
-                Slot {index + 1}
+              <p className="hidden text-[10px] text-[#8F96A3] lg:block">
+                {isAlly ? 'Slot Tim' : 'Slot Musuh'}
               </p>
             </div>
           )}
@@ -207,6 +207,8 @@ export function DraftPage({
   onQuickBan,
   onQuickFillSlot,
   onQuickClearSlot,
+  onUndoDraft,
+  canUndo = false,
   onResetDraft,
   onSaveDraft,
   usedSlugs = new Set(),
@@ -266,6 +268,8 @@ export function DraftPage({
         tone: simStep.type === 'ban' ? 'ban' : simStep.side,
         stepNumber: simStep.stepNumber,
         totalSteps: simStep.totalSteps,
+        phaseStepNumber: simStep.phaseStepNumber,
+        phaseTotalSteps: simStep.phaseTotalSteps,
       }
     }
     return getNextDraftTurn(draft, rankTier, null, isFirstPick)
@@ -289,28 +293,28 @@ export function DraftPage({
       {/* Petunjuk singkat 1 baris di atas bar input cepat */}
       <div
         aria-label="Petunjuk penggunaan cepat"
-        className="flex items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#9A9FA9]"
+        className="flex items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#B4BAC6]"
       >
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#E2B455]/18 text-[10px] font-bold text-[#E2B455]">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#E2B455]/25 text-[10px] font-bold text-[#F1D28A]">
             1
           </span>
-          <span>Pilih <strong className="text-[#ECEEF2]">Rank</strong> &amp; <strong className="text-[#ECEEF2]">First/Second</strong></span>
+          <span>Pilih <strong className="text-white">Rank</strong> &amp; <strong className="text-white">First/Second</strong></span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4D93F6]/18 text-[10px] font-bold text-[#9CC0F8]">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4D93F6]/25 text-[10px] font-bold text-[#9CC0F8]">
             2
           </span>
-          <span>Ketik nama/alias + <strong className="text-[#ECEEF2]">Enter</strong> (atau tap hero) — otomatis lanjut ban ke pick</span>
+          <span>Ketik nama/alias + <strong className="text-white">Enter</strong> (atau tap hero) — otomatis lanjut ban ke pick</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4CC38A]/18 text-[10px] font-bold text-[#8CD5B2]">
+          <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#4CC38A]/25 text-[10px] font-bold text-[#8CD5B2]">
             3
           </span>
-          <span>5v5 penuh otomatis buka <strong className="text-[#ECEEF2]">Gameplan</strong> &amp; <strong className="text-[#ECEEF2]">Build</strong></span>
+          <span>5v5 penuh otomatis buka <strong className="text-white">Gameplan</strong> &amp; <strong className="text-white">Build</strong></span>
         </span>
-        <span className="hidden shrink-0 items-center gap-1 text-[#6F7685] lg:ml-auto lg:inline-flex">
-          Tekan <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-[#ECEEF2]">/</kbd> untuk fokus cari
+        <span className="hidden shrink-0 items-center gap-1 text-[#9A9FA9] lg:ml-auto lg:inline-flex">
+          Tekan <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-white">/</kbd> untuk fokus cari
         </span>
       </div>
 
@@ -332,6 +336,8 @@ export function DraftPage({
         onToggleFirstPick={onToggleFirstPick}
         onQuickFillSlot={onQuickFillSlot}
         onToggleSim={onToggleSim}
+        onUndoDraft={onUndoDraft}
+        canUndo={canUndo}
         onResetDraft={onResetDraft}
         hasAnySelection={filledCounts.total > 0}
         simEnabled={Boolean(simConfig?.enabled)}
@@ -381,105 +387,111 @@ export function DraftPage({
       {isDraftComplete ? (
         <div className="anim-tab space-y-3">
           {/* Compact 1-row VS Icon-Only Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#15181E] px-3 py-2">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="font-display text-xs font-bold uppercase tracking-wider text-[#4D93F6] sm:text-sm">
-                Tim
-              </span>
-              <div className="flex items-center gap-1.5">
-                {draft.allyPicks.map((slug, idx) => {
-                  const hero = slug ? heroesBySlug.get(slug) : null
-                  if (!hero) return null
-                  const effectiveBuildSlug =
-                    selectedBuildHeroSlug && draft.allyPicks.includes(selectedBuildHeroSlug)
-                      ? selectedBuildHeroSlug
-                      : draft.allyPicks.find(Boolean)
-                  const isBuildTarget = effectiveBuildSlug === hero.slug
-                  return (
-                    <div key={`cmp-a-${idx}`} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedBuildHeroSlug(hero.slug)
-                          setBuildFocusTick((n) => n + 1)
-                        }}
-                        title={`Lihat build ${hero.name}`}
-                        aria-label={`Lihat build ${hero.name}`}
-                        aria-pressed={isBuildTarget}
-                        className={`press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E2B455] ${
-                          isBuildTarget ? 'ring-2 ring-[#E2B455]' : 'opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        <HeroAvatar
-                          hero={hero}
-                          size="md"
-                          className={`h-10 w-10 sm:h-11 sm:w-11 ${
-                            isBuildTarget ? 'border-[#E2B455]' : 'border-[#3360A8]'
-                          }`}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onQuickClearSlot?.('allyPicks', idx)}
-                        aria-label={`Ubah ${hero.name}`}
-                        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
-                      >
-                        <X className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 px-1">
-              <span className="font-display text-xs font-bold tracking-widest text-[#676E7D] sm:text-sm">
-                VS
+          <div className="space-y-1.5 rounded-md bg-[#15181E] px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+              <span className="font-semibold text-[#9CC0F8]">
+                Ketuk hero Tim untuk ganti Build
               </span>
               {onSaveDraft && (
                 <button
                   type="button"
                   onClick={() => onSaveDraft(draftPrediction?.bluePct ?? null)}
-                  title="Simpan draft & prediksi ke Statistik Saya"
-                  className="press-tactile inline-flex min-h-7 items-center gap-1 rounded border border-[#E2B455]/70 bg-[#E2B455]/15 px-2 text-[10px] font-bold uppercase tracking-wide text-[#F1D28A] hover:bg-[#E2B455]/25"
+                  title="Simpan draft & skor prediksi ke tab Pool → Riwayat & Scan"
+                  className="press-tactile inline-flex min-h-7 items-center gap-1.5 rounded border border-[#E2B455]/75 bg-[#E2B455]/18 px-2.5 text-[10px] font-bold uppercase tracking-wide text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
                 >
-                  <BookmarkPlus className="h-3 w-3" aria-hidden="true" />
-                  <span className="hidden sm:inline">Simpan</span>
+                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Simpan Draft</span>
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <div className="flex items-center gap-1.5">
-                {draft.enemyPicks.map((slug, idx) => {
-                  const hero = slug ? heroesBySlug.get(slug) : null
-                  if (!hero) return null
-                  return (
-                    <div key={`cmp-e-${idx}`} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => onSelectHeroDetail?.(hero)}
-                        title={hero.name}
-                        aria-label={hero.name}
-                        className="press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E05263]"
-                      >
-                        <HeroAvatar hero={hero} size="md" className="h-10 w-10 border-[#9E3644] sm:h-11 sm:w-11" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onQuickClearSlot?.('enemyPicks', idx)}
-                        aria-label={`Ubah ${hero.name}`}
-                        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
-                      >
-                        <X className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )
-                })}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[#4D93F6] sm:text-sm">
+                  Tim
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {draft.allyPicks.map((slug, idx) => {
+                    const hero = slug ? heroesBySlug.get(slug) : null
+                    if (!hero) return null
+                    const effectiveBuildSlug =
+                      selectedBuildHeroSlug && draft.allyPicks.includes(selectedBuildHeroSlug)
+                        ? selectedBuildHeroSlug
+                        : draft.allyPicks.find(Boolean)
+                    const isBuildTarget = effectiveBuildSlug === hero.slug
+                    return (
+                      <div key={`cmp-a-${idx}`} className="group relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedBuildHeroSlug(hero.slug)
+                            setBuildFocusTick((n) => n + 1)
+                          }}
+                          title={`Lihat build ${hero.name}`}
+                          aria-label={`Lihat build ${hero.name}`}
+                          aria-pressed={isBuildTarget}
+                          className={`press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E2B455] ${
+                            isBuildTarget ? 'ring-2 ring-[#E2B455]' : 'opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          <HeroAvatar
+                            hero={hero}
+                            size="md"
+                            className={`h-10 w-10 sm:h-11 sm:w-11 ${
+                              isBuildTarget ? 'border-[#E2B455]' : 'border-[#3360A8]'
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onQuickClearSlot?.('allyPicks', idx)}
+                          aria-label={`Ubah ${hero.name}`}
+                          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
+                        >
+                          <X className="h-2.5 w-2.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
-              <span className="font-display text-xs font-bold uppercase tracking-wider text-[#E05263] sm:text-sm">
-                Musuh
+
+              <span className="font-display px-1 text-xs font-bold tracking-widest text-[#8F96A3] sm:text-sm">
+                VS
               </span>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="flex items-center gap-1.5">
+                  {draft.enemyPicks.map((slug, idx) => {
+                    const hero = slug ? heroesBySlug.get(slug) : null
+                    if (!hero) return null
+                    return (
+                      <div key={`cmp-e-${idx}`} className="group relative">
+                        <button
+                          type="button"
+                          onClick={() => onSelectHeroDetail?.(hero)}
+                          title={hero.name}
+                          aria-label={hero.name}
+                          className="press-tactile block rounded-md focus:outline-none focus:ring-1 focus:ring-[#E05263]"
+                        >
+                          <HeroAvatar hero={hero} size="md" className="h-10 w-10 border-[#9E3644] sm:h-11 sm:w-11" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onQuickClearSlot?.('enemyPicks', idx)}
+                          aria-label={`Ubah ${hero.name}`}
+                          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#3E4656] bg-[#0E1013] text-[#C4CAD4] opacity-90 transition-opacity hover:border-[#E05263] hover:text-[#F4A6AF] lg:opacity-0 lg:group-hover:opacity-100"
+                        >
+                          <X className="h-2.5 w-2.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[#E05263] sm:text-sm">
+                  Musuh
+                </span>
+              </div>
             </div>
           </div>
 
