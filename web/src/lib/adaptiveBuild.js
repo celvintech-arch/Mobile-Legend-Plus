@@ -52,6 +52,37 @@ export const HERO_BUILD_OVERRIDES = {
     ],
     note: 'Marcel mengonversi defense ke damage/utilitas — fokus item Tank/Defense, hindari item damage fisik biasa.',
   },
+  edith: {
+    archetype: 'tank_roam',
+    damageProfile: 'defense_scaling',
+    avoidItemSlugs: [
+      'sea-halberd',
+      'malefic-roar',
+      'malefic-gun',
+      'demon-hunter-sword',
+      'rose-gold-meteor',
+      'wind-of-nature',
+      'glowing-wand',
+      'divine-glaive',
+      'genius-wand',
+      'blood-wings',
+      'wishing-lantern',
+      'clock-of-destiny',
+      'winter-crown',
+    ],
+    preferredItemSlugs: [
+      'thunder-belt',
+      'oracle',
+      'dominance-ice',
+      'antique-cuirass',
+      'athenas-shield',
+      'blade-armor',
+      'chastise-pauldron',
+      'radiant-armor',
+      'immortality',
+    ],
+    note: 'Primal Wrath mengubah tiap Extra Phys/Magic Def menjadi 3.5 Magic Power — fokus Thunder Belt, Oracle (shield amp) & defense.',
+  },
 }
 
 const PHYSICAL_OFFENSIVE_SLUGS = new Set([
@@ -234,10 +265,37 @@ function resolveArchetypeFromRoles(roles = []) {
   return 'team'
 }
 
-function resolveRecipient({ heroes, selectedHeroSlug, selectedRole }) {
+function resolveRecipient({ heroes, selectedHeroSlug, selectedRole, buildVariant = null }) {
   if (selectedHeroSlug) {
     const hero = heroes.find((h) => h.slug === selectedHeroSlug)
     if (hero) {
+      if (hero.slug === 'bane') {
+        const variant = buildVariant === 'physical' ? 'physical' : 'magic'
+        const isPhys = variant === 'physical'
+        return {
+          slug: hero.slug,
+          name: hero.name,
+          role: isPhys ? 'Fighter' : 'Mage',
+          archetype: isPhys ? 'fighter' : 'mage',
+          label: isPhys ? 'Bane Physical' : 'Bane Magic',
+          damageType: isPhys ? 'physical' : 'magic',
+          buildVariant: variant,
+          supportsBuildVariant: true,
+          override: isPhys
+            ? {
+                avoidItemSlugs: [...MAGIC_OFFENSIVE_SLUGS, 'winter-crown'],
+                preferredItemSlugs: ['sea-halberd', 'malefic-roar', 'antique-cuirass', 'athenas-shield', 'queens-wings', 'immortality'],
+                note: null,
+              }
+            : {
+                avoidItemSlugs: [...PHYSICAL_OFFENSIVE_SLUGS],
+                preferredItemSlugs: ['glowing-wand', 'divine-glaive', 'blood-wings', 'winter-crown', 'athenas-shield', 'immortality'],
+                note: null,
+              },
+          overrideNote: null,
+        }
+      }
+
       const override = HERO_BUILD_OVERRIDES[hero.slug] || null
       const roleOverride = selectedRole && selectedRole !== 'ALL' ? [selectedRole] : hero.roles || []
       const archetype = override?.archetype || resolveArchetypeFromRoles(roleOverride)
@@ -249,6 +307,8 @@ function resolveRecipient({ heroes, selectedHeroSlug, selectedRole }) {
         archetype,
         label: ARCHETYPE_LABELS[archetype] || 'Hero',
         damageType,
+        buildVariant: null,
+        supportsBuildVariant: false,
         override,
         overrideNote: override?.note || null,
       }
@@ -495,6 +555,7 @@ export function getAdaptiveBuildAdvice({
   allyPickSlugs = [],
   selectedHeroSlug = null,
   selectedRole = null,
+  buildVariant = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const enemies = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
@@ -504,6 +565,7 @@ export function getAdaptiveBuildAdvice({
     heroes,
     selectedHeroSlug: effectiveHeroSlug,
     selectedRole,
+    buildVariant,
   })
 
   if (enemies.length === 0) {
@@ -517,6 +579,8 @@ export function getAdaptiveBuildAdvice({
         archetype: recipient.archetype,
         label: recipient.label,
         damageType: recipient.damageType,
+        buildVariant: recipient.buildVariant || null,
+        supportsBuildVariant: Boolean(recipient.supportsBuildVariant),
         overrideNote: recipient.overrideNote,
       },
       flags: [],
@@ -772,6 +836,8 @@ export function getAdaptiveBuildAdvice({
       archetype: recipient.archetype,
       label: recipient.label,
       damageType: recipient.damageType,
+      buildVariant: recipient.buildVariant || null,
+      supportsBuildVariant: Boolean(recipient.supportsBuildVariant),
       overrideNote: recipient.overrideNote,
     },
     flags,

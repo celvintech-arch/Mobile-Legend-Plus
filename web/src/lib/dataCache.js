@@ -1,4 +1,5 @@
 import { getSupabaseConfigError, isSupabaseConfigured, supabase } from './supabase'
+import { idbDelete, idbGet, idbSet, isValidMetaSnapshot } from './idbCache'
 
 const CACHE_KEY = 'mlplus_meta_cache_v1'
 const PAGE_SIZE = 1000
@@ -39,10 +40,18 @@ export function readLocalCache() {
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed || !parsed.patch || !Array.isArray(parsed.heroes)) return null
+    if (!isValidMetaSnapshot(parsed)) return null
     return parsed
   } catch {
     return null
+  }
+}
+
+function removeLegacyLocalCache() {
+  try {
+    localStorage.removeItem(CACHE_KEY)
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -54,6 +63,28 @@ function writeLocalCache(data) {
     // Jika kuota localStorage penuh, aplikasi tetap jalan dari state memori.
     return false
   }
+}
+
+export async function readMetaCache() {
+  const fromIdb = await idbGet(CACHE_KEY)
+  if (isValidMetaSnapshot(fromIdb)) return fromIdb
+
+  const legacy = readLocalCache()
+  if (!legacy) return null
+
+  // Migrasi sekali jalan dari localStorage ke IndexedDB agar kuota localStorage lega
+  const migrated = await idbSet(CACHE_KEY, legacy)
+  if (migrated) removeLegacyLocalCache()
+  return legacy
+}
+
+async function writeMetaCache(data) {
+  const savedToIdb = await idbSet(CACHE_KEY, data)
+  if (savedToIdb) {
+    removeLegacyLocalCache()
+    return true
+  }
+  return writeLocalCache(data)
 }
 
 async function fetchAllRows(table, columns, orderCols = null, eqFilters = null) {
@@ -98,7 +129,7 @@ async function fetchAllRows(table, columns, orderCols = null, eqFilters = null) 
  * 4. Jika koneksi gagal -> fallback ke cache lokal bila tersedia.
  */
 export async function loadMetaBundle({ forceRefresh = false } = {}) {
-  const cached = readLocalCache()
+  const cached = await readMetaCache()
   const configError = getSupabaseConfigError()
 
   if (!isSupabaseConfigured || !supabase) {
@@ -189,7 +220,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
       fetchedAt: new Date().toISOString(),
     }
 
-    writeLocalCache(bundle)
+    await writeMetaCache(bundle)
 
     return {
       data: bundle,
@@ -216,9 +247,6 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
 }
 
 export function clearLocalCache() {
-  try {
-    localStorage.removeItem(CACHE_KEY)
-  } catch {
-    // ignore storage errors
-  }
+  idbDelete(CACHE_KEY)
+  removeLegacyLocalCache()
 }

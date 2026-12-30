@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { idbDelete, idbGet, idbSet, isValidMetaSnapshot } from '../src/lib/idbCache.js'
 import {
   classifyMetaSignal,
   computeDraftPrediction,
@@ -953,4 +957,84 @@ assert.equal(plan3.openLanes.length, 2, '3 pemain harus melaporkan 2 lane terbuk
 assert.equal(plan3.summary.coveredLanes, 3)
 console.log(`PASS [29] optimizeSquadAssignments OK (5p: ${roamPick}+${midPick}, syn=${plan5.summary.synergyPairs} | 3p: open=${plan3.openLanes.map((l) => l.shortLabel).join(',')})`)
 
-console.log('\nSEMUA 29 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 30: Presisi hero mixed (Bane variant magic vs physical, Edith override defense->Magic Power)
+const V4_ITEMS = [
+  ...V3_ITEMS,
+  { id: 24, slug: 'oracle', name: 'Oracle', category: 'defense', tags: ['magic_def', 'sustain'], triggers: ['magic', 'regen', 'shield'], reason_template: 'Perkuat shield/regen & magic def' },
+]
+const baneMagic = getAdaptiveBuildAdvice({
+  heroes: V3_HEROES,
+  heroTags: V3_TAGS,
+  items: V4_ITEMS,
+  enemyPickSlugs: ['tigreal', 'khufra', 'estes', 'lunox'],
+  selectedHeroSlug: 'bane',
+  buildVariant: 'magic',
+})
+const banePhys = getAdaptiveBuildAdvice({
+  heroes: V3_HEROES,
+  heroTags: V3_TAGS,
+  items: V4_ITEMS,
+  enemyPickSlugs: ['tigreal', 'khufra', 'estes', 'lunox'],
+  selectedHeroSlug: 'bane',
+  buildVariant: 'physical',
+})
+const baneMagicItems = baneMagic.flags.flatMap((f) => f.items.map((i) => i.slug))
+const banePhysItems = banePhys.flags.flatMap((f) => f.items.map((i) => i.slug))
+assert.equal(baneMagic.recipient.buildVariant, 'magic')
+assert.equal(baneMagic.recipient.supportsBuildVariant, true)
+assert.ok(baneMagicItems.includes('glowing-wand') && !baneMagicItems.includes('sea-halberd') && !baneMagicItems.includes('malefic-roar'), `Bane magic salah: ${baneMagicItems}`)
+assert.equal(banePhys.recipient.buildVariant, 'physical')
+assert.ok(banePhysItems.includes('sea-halberd') && banePhysItems.includes('malefic-roar') && !banePhysItems.includes('blood-wings') && !banePhysItems.includes('divine-glaive'), `Bane physical salah: ${banePhysItems}`)
+
+const edithAdvice = getAdaptiveBuildAdvice({
+  heroes: V3_HEROES,
+  heroTags: V3_TAGS,
+  items: V4_ITEMS,
+  enemyPickSlugs: ['miya', 'claude', 'lunox', 'xavier', 'estes'],
+  selectedHeroSlug: 'edith',
+})
+const edithItems = edithAdvice.flags.flatMap((f) => f.items.map((i) => i.slug))
+const edithMagicFirst = edithAdvice.flags.find((f) => f.id === 'magic_def')?.items.map((i) => i.slug) || []
+assert.ok(edithAdvice.recipient.overrideNote?.includes('3.5 Magic Power'), 'Edith wajib menampilkan overrideNote 3.5 Magic Power')
+assert.ok(edithMagicFirst.includes('oracle') && edithItems.includes('thunder-belt'), `Edith harus memprioritaskan oracle & thunder-belt: ${edithItems}`)
+assert.ok(!edithItems.includes('blood-wings') && !edithItems.includes('divine-glaive') && !edithItems.includes('glowing-wand'), `Edith tidak boleh dapat item flat magic power: ${edithItems}`)
+console.log(`PASS [30] Mixed precision OK (Bane magic/physical terpisah bersih | Edith override Oracle & Thunder Belt)`)
+
+// Skenario 31: idbCache fallback aman di Node (tanpa indexedDB) & validasi kontrak snapshot
+assert.equal(await idbGet('mlplus_meta_cache_v1'), null)
+assert.equal(await idbSet('mlplus_meta_cache_v1', { patch: { id: '2.2.38' }, heroes: [] }), false)
+assert.equal(await idbDelete('mlplus_meta_cache_v1'), false)
+assert.equal(isValidMetaSnapshot(null), false)
+assert.equal(isValidMetaSnapshot({ patch: { id: '2.2.38' } }), false)
+assert.equal(isValidMetaSnapshot({ patch: { id: '2.2.38' }, heroes: [] }), true)
+console.log(`PASS [31] idbCache Node fallback & validasi kontrak snapshot OK`)
+
+// Skenario 32: Anti-drift kamus 23 tag antara supabase/schema.sql dan web/src/lib/scoring.js
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const schemaSql = fs.readFileSync(path.resolve(__dirname, '../../supabase/schema.sql'), 'utf-8')
+const scoringSrc = fs.readFileSync(path.resolve(__dirname, '../src/lib/scoring.js'), 'utf-8')
+const commentMatch = schemaSql.match(/Referensi kamus 23 tag standar[\s\S]*?-- -+/i)
+assert.ok(commentMatch, 'Blok komentar kamus 23 tag di schema.sql harus ditemukan')
+const schemaTags = new Set(
+  commentMatch[0]
+    .split('\n')
+    .slice(1, -1)
+    .join(' ')
+    .replace(/--/g, ' ')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^[a-z_]+$/.test(s))
+)
+const EXPECTED_ACTIVE_TAGS = [
+  'anti_dash', 'anti_heal', 'anti_tank', 'aoe_burst', 'aoe_cc', 'burst', 'cc', 'dash',
+  'dps', 'early_bully', 'flex', 'frontliner', 'hard_cc', 'high_mobility', 'initiator',
+  'late_scaler', 'poke', 'regen', 'shield', 'split_push', 'suppression', 'sustain', 'wave_clear',
+]
+for (const tag of EXPECTED_ACTIVE_TAGS) {
+  assert.ok(scoringSrc.includes(`'${tag}'`), `Tag '${tag}' harus dipakai di scoring.js`)
+  assert.ok(schemaTags.has(tag), `Tag '${tag}' hilang dari komentar kamus schema.sql`)
+}
+assert.equal(schemaTags.size, EXPECTED_ACTIVE_TAGS.length, `Jumlah tag schema.sql (${schemaTags.size}) != ${EXPECTED_ACTIVE_TAGS.length}`)
+console.log(`PASS [32] Anti-drift kamus tag OK (${schemaTags.size}/23 cocok 1:1 antara schema.sql & scoring.js)`)
+
+console.log('\nSEMUA 32 SKENARIO (+ BONUS SMART BAN) LULUS!')

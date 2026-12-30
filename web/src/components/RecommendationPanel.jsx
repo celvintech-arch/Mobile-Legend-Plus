@@ -61,6 +61,7 @@ export function RecommendationPanel({
   const [targetLane, setTargetLane] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
   const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
+  const [baneBuildVariant, setBaneBuildVariant] = useState('magic')
   const lastPhaseRef = useRef(null)
 
   const allyHeroes = useMemo(() => {
@@ -140,8 +141,9 @@ export function RecommendationPanel({
         enemyPickSlugs: draft.enemyPicks,
         allyPickSlugs: draft.allyPicks,
         selectedHeroSlug: effectiveBuildHeroSlug,
+        buildVariant: effectiveBuildHeroSlug === 'bane' ? baneBuildVariant : null,
       }),
-    [heroes, heroTags, items, draft.enemyPicks, draft.allyPicks, effectiveBuildHeroSlug]
+    [heroes, heroTags, items, draft.enemyPicks, draft.allyPicks, effectiveBuildHeroSlug, baneBuildVariant]
   )
 
   const gameplan = useMemo(
@@ -586,6 +588,34 @@ export function RecommendationPanel({
                       {buildAdvice.recipient?.label && buildAdvice.recipient?.slug && (
                         <span className="rounded bg-[#E2B455]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#F1D28A]">
                           {buildAdvice.recipient.label}
+                        </span>
+                      )}
+                      {buildAdvice.recipient?.supportsBuildVariant && (
+                        <span
+                          role="group"
+                          aria-label="Varian build Bane"
+                          className="ml-1 inline-flex overflow-hidden rounded border border-[#2F3644] bg-[#0E1013]"
+                        >
+                          {['magic', 'physical'].map((variant) => {
+                            const active = baneBuildVariant === variant
+                            return (
+                              <button
+                                key={variant}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setBaneBuildVariant(variant)}
+                                className={`px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide transition-colors ${
+                                  active
+                                    ? variant === 'magic'
+                                      ? 'bg-[#8F70D6] text-white'
+                                      : 'bg-[#E2B455] text-[#0E1013]'
+                                    : 'text-[#9A9FA9] hover:text-white'
+                                }`}
+                              >
+                                {variant === 'magic' ? 'Magic' : 'Physical'}
+                              </button>
+                            )
+                          })}
                         </span>
                       )}
                     </span>
