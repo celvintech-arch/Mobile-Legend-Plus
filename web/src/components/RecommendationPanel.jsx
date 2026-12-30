@@ -42,6 +42,30 @@ const TEMPO_STYLE = {
   info: 'border-[#2F3644] bg-[#141820] text-[#ECEEF2]',
 }
 
+function formatSpikeLabel(spike) {
+  const s = String(spike || 'mid').toLowerCase()
+  if (s === 'early') return 'Early'
+  if (s === 'late') return 'Late'
+  return 'Mid'
+}
+
+function buildDistinctPickLine(rec) {
+  const stat = rec?.stat
+  const spike = formatSpikeLabel(rec?.hero?.power_spike)
+  const rawWr = stat?.win_rate
+  const wrNum = rawWr != null && rawWr !== '' ? Number(rawWr) : NaN
+  if (Number.isFinite(wrNum)) {
+    const rawBr = stat?.ban_rate
+    const brNum = rawBr != null && rawBr !== '' ? Number(rawBr) : NaN
+    if (Number.isFinite(brNum) && brNum >= 1) {
+      return `WR ${wrNum.toFixed(1)}% · Ban ${brNum.toFixed(0)}% · ${spike}`
+    }
+    return `WR ${wrNum.toFixed(1)}% · ${spike}`
+  }
+  const lane = rec?.hero?.lanes?.[0]?.replace(' Lane', '') || rec?.hero?.roles?.[0] || 'Flex'
+  return `Meta ${lane} · ${spike}`
+}
+
 export function RecommendationPanel({
   heroes,
   heroTags,
@@ -192,11 +216,21 @@ export function RecommendationPanel({
       aria-label="Command Center Rekomendasi"
       className="flex flex-1 flex-col overflow-hidden rounded-md bg-[#15181E]"
     >
-      {/* Broadcast Tab Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-3">
-        <div className="flex overflow-x-auto" role="tablist" aria-label="Panel rekomendasi">
+      {/* Broadcast Tab Header (Segmented Pill) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222731] bg-[#12151B] px-2.5 py-1.5 sm:px-3">
+        <div
+          className="inline-flex overflow-x-auto rounded-md bg-[#0E1013] p-0.5 ring-1 ring-white/[0.08]"
+          role="tablist"
+          aria-label="Panel rekomendasi"
+        >
           {visibleTabs.map((tab) => {
             const isActive = effectiveSubTab === tab.id
+            const activePillClass =
+              tab.id === 'ban'
+                ? 'bg-[#E05263]/28 text-[#FFD6DC] ring-1 ring-[#E05263]/65'
+                : tab.id === 'pick'
+                  ? 'bg-[#4D93F6]/28 text-[#DCEBFF] ring-1 ring-[#4D93F6]/65'
+                  : 'bg-[#E2B455]/24 text-[#F8E2A8] ring-1 ring-[#E2B455]/60'
             return (
               <button
                 key={tab.id}
@@ -204,8 +238,8 @@ export function RecommendationPanel({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setSubTab(tab.id)}
-                className={`relative min-h-11 shrink-0 px-2.5 text-xs font-semibold tracking-wide transition-colors sm:px-3 ${
-                  isActive ? 'text-white' : 'text-[#9A9FA9] hover:text-white'
+                className={`press-tactile relative min-h-8 shrink-0 whitespace-nowrap rounded px-3 text-xs font-bold tracking-wide transition-colors sm:min-h-9 sm:px-3.5 ${
+                  isActive ? activePillClass : 'text-[#9A9FA9] hover:text-white'
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5">
@@ -224,9 +258,6 @@ export function RecommendationPanel({
                     <span className="h-1.5 w-1.5 rounded-full bg-[#4CC38A]" aria-hidden="true" />
                   )}
                 </span>
-                {isActive && (
-                  <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E2B455]" aria-hidden="true" />
-                )}
               </button>
             )
           })}
@@ -286,10 +317,11 @@ export function RecommendationPanel({
               </button>
             </div>
 
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane rekomendasi pick">
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:gap-1" role="tablist" aria-label="Filter lane rekomendasi pick">
               {['ALL', ...STANDARD_LANES].map((lane) => {
                 const active = targetLane === lane
                 const shortLabel = lane === 'ALL' ? 'Semua Lane' : lane.replace(' Lane', '')
+                const mobileLabel = lane === 'ALL' ? 'Semua' : shortLabel
                 return (
                   <button
                     key={lane}
@@ -298,14 +330,15 @@ export function RecommendationPanel({
                     aria-selected={active}
                     title={lane === 'ALL' ? 'Semua Lane' : lane}
                     onClick={() => setTargetLane(lane)}
-                    className={`press-tactile inline-flex min-h-7 shrink-0 items-center gap-1 rounded border px-2 text-[10px] font-semibold ${
+                    className={`press-tactile inline-flex min-h-7 flex-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded border px-1.5 py-1 text-[10px] font-semibold sm:flex-initial sm:px-2 sm:text-[11px] ${
                       active
                         ? 'border-[#4D93F6] bg-[#4D93F6]/18 text-[#9CC0F8]'
                         : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
                     }`}
                   >
-                    <LaneIcon lane={lane} className="h-3 w-3" />
-                    <span>{shortLabel}</span>
+                    <LaneIcon lane={lane} className="hidden h-3 w-3 shrink-0 sm:block" />
+                    <span className="sm:hidden">{mobileLabel}</span>
+                    <span className="hidden sm:inline">{shortLabel}</span>
                   </button>
                 )
               })}
@@ -364,11 +397,11 @@ export function RecommendationPanel({
                   </button>
 
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onSelectHeroDetail?.(rec.hero)}
-                        className="font-display truncate text-left text-base font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
+                        className="font-display min-w-0 truncate text-left text-base font-bold uppercase leading-none tracking-wide text-white hover:text-[#E2B455]"
                       >
                         {rec.hero.name}
                       </button>
@@ -423,10 +456,7 @@ export function RecommendationPanel({
                       </div>
                     ) : (
                       <p className="truncate text-[10px] text-[#A5ACB8]">
-                        {rec.reasons[0] ||
-                          `${rec.hero.lanes?.[0]?.replace(' Lane', '') || rec.hero.roles?.[0] || 'Flex'}${
-                            rec.stat?.win_rate != null ? ` • WR ${Number(rec.stat.win_rate).toFixed(1)}%` : ''
-                          }`}
+                        {buildDistinctPickLine(rec)}
                       </p>
                     )}
                   </div>

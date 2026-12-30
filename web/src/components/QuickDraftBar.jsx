@@ -111,22 +111,22 @@ export function QuickDraftBar({
     inputRef.current?.focus()
   }
 
-  // Warna aksen tepi kiri menyesuaikan giliran aktif
+  // Warna aksen tepi kiri & badge mengikuti pihak aktif (Tim biru, Musuh merah) saat Ban maupun Pick
   const leftAccent = !nextTurn
     ? 'border-l-[#4CC38A]'
-    : nextTurn.tone === 'enemy'
+    : nextTurn.side === 'enemy'
       ? 'border-l-[#E05263]'
-      : nextTurn.tone === 'ally'
-        ? 'border-l-[#4D93F6]'
-        : 'border-l-[#E2B455]'
+      : 'border-l-[#4D93F6]'
 
   const flowBadgeClass = !nextTurn
     ? 'bg-[#4CC38A]/18 text-[#8CD5B2]'
-    : nextTurn.tone === 'enemy'
-      ? 'bg-[#E05263]/18 text-[#F4A6AF]'
-      : nextTurn.tone === 'ally'
-        ? 'bg-[#4D93F6]/18 text-[#9CC0F8]'
-        : 'bg-[#E2B455]/18 text-[#F1D28A]'
+    : nextTurn.side === 'enemy'
+      ? 'bg-[#E05263]/20 text-[#F4A6AF]'
+      : 'bg-[#4D93F6]/20 text-[#9CC0F8]'
+
+  const mobileTurnText = nextTurn
+    ? `${nextTurn.phaseStepNumber ?? nextTurn.stepNumber}/${nextTurn.phaseTotalSteps ?? nextTurn.totalSteps} · ${nextTurn.type === 'ban' ? 'Ban' : 'Pick'} ${nextTurn.side === 'enemy' ? 'Musuh' : 'Tim'}`
+    : 'OK'
 
   const chipHintLabel = query.trim()
     ? null
@@ -205,15 +205,13 @@ export function QuickDraftBar({
               : 'Draft Selesai'}
           </span>
           <span className="sm:hidden">
-            {nextTurn
-              ? `${nextTurn.phaseStepNumber ?? nextTurn.stepNumber}/${nextTurn.phaseTotalSteps ?? nextTurn.totalSteps} ${nextTurn.type === 'ban' ? 'Ban' : 'Pick'}`
-              : 'OK'}
+            {mobileTurnText}
           </span>
         </span>
 
         {/* Quick Search Input (Enter = auto lock & advance) */}
         {!simEnabled && (
-          <div className="relative min-w-[140px] flex-1">
+          <div className="relative min-w-[120px] flex-1 sm:min-w-[140px]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8F96A3]" aria-hidden="true" />
             <label htmlFor="quick-draft-input" className="sr-only">
               {nextTurn ? `Ketik hero untuk ${nextTurn.label}` : 'Semua slot draft sudah penuh'}
@@ -230,26 +228,29 @@ export function QuickDraftBar({
                 e.preventDefault()
                 if (suggestions[0]) commitPick(suggestions[0].hero.slug)
               }}
-              placeholder={nextTurn ? `${nextTurn.label}: ketik nama/alias + Enter` : 'Draft lengkap'}
+              placeholder={nextTurn ? `Cari hero ${nextTurn.label}...` : 'Draft lengkap'}
               autoComplete="off"
               className="min-h-9 w-full rounded bg-[#0E1013] pl-8 pr-2.5 text-xs text-[#ECEEF2] placeholder:text-[#8F96A3] focus:outline-none focus:ring-1 focus:ring-[#E2B455] disabled:opacity-50"
             />
           </div>
         )}
 
-        <div className={`flex items-center gap-1 ${simEnabled ? 'ml-auto' : ''}`}>
+        <div className={`flex shrink-0 items-center gap-1 ${simEnabled ? 'ml-auto' : ''}`}>
           <button
             type="button"
             onClick={onToggleSim}
             title="Buka mode latihan / simulasi draft vs Bot (tidak mengubah riwayat)"
             aria-pressed={simEnabled}
-            className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2.5 text-xs font-semibold ${
+            className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-1.5 text-xs font-semibold sm:px-2.5 ${
               simEnabled
                 ? 'bg-[#E2B455]/22 text-[#F1D28A]'
                 : 'bg-[#1D212A] text-[#C4CAD4] hover:text-[#F1D28A]'
             }`}
           >
-            <Bot className="h-4 w-4" aria-hidden="true" />
+            <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="md:hidden">
+              {simEnabled ? 'Stop' : 'Contoh'}
+            </span>
             <span className="hidden md:inline">
               {simEnabled ? 'Stop' : hasAnySelection ? 'Auto-Isi' : 'Contoh 5v5'}
             </span>
@@ -260,7 +261,7 @@ export function QuickDraftBar({
             disabled={!canUndo}
             title="Batalkan 1 langkah terakhir"
             aria-label="Undo langkah terakhir"
-            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2.5 text-xs font-semibold text-[#C4CAD4] hover:text-[#9CC0F8] disabled:cursor-not-allowed disabled:opacity-35"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2 text-xs font-semibold text-[#C4CAD4] hover:text-[#9CC0F8] disabled:cursor-not-allowed disabled:opacity-35 sm:px-2.5"
           >
             <Undo2 className="h-4 w-4" aria-hidden="true" />
             <span className="hidden md:inline">Undo</span>
@@ -271,7 +272,7 @@ export function QuickDraftBar({
             disabled={!hasAnySelection}
             title="Kosongkan seluruh draft"
             aria-label="Reset draft"
-            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2.5 text-xs font-semibold text-[#C4CAD4] hover:text-[#F08A95] disabled:cursor-not-allowed disabled:opacity-35"
+            className="press-tactile inline-flex min-h-9 items-center gap-1 rounded bg-[#1D212A] px-2 text-xs font-semibold text-[#C4CAD4] hover:text-[#F08A95] disabled:cursor-not-allowed disabled:opacity-35 sm:px-2.5"
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span className="hidden md:inline">Reset</span>
@@ -279,38 +280,44 @@ export function QuickDraftBar({
         </div>
       </div>
 
-      {/* Baris 2: 1-row quick tap suggestion strip (live Pick / live Ban / Search match) */}
+      {/* Baris 2: 1-row quick tap suggestion strip (dengan fade tepi kanan sebagai indikator scroll) */}
       {!simEnabled && nextTurn && suggestions.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[#20242E] bg-[#12151B] px-2.5 py-1.5">
-          {chipHintLabel && (
-            <span className="shrink-0 pr-0.5 text-[9px] font-bold uppercase tracking-wider text-[#9A9FA9]">
-              {chipHintLabel}
-            </span>
-          )}
-          {suggestions.map(({ hero, tag }, idx) => (
-            <button
-              key={hero.slug}
-              type="button"
-              onClick={() => commitPick(hero.slug)}
-              className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded py-0.5 pl-1 pr-2 text-[11px] font-semibold ${
-                idx === 0 && query.trim()
-                  ? 'bg-[#E2B455]/22 text-[#F1D28A] ring-1 ring-[#E2B455]/70'
-                  : isEffectiveBan
-                    ? 'bg-[#1B1416] text-[#ECEEF2] hover:bg-[#2A191D]'
-                    : isAllyPickTurn
-                      ? 'bg-[#141D29] text-[#ECEEF2] hover:bg-[#1B2B40]'
-                      : 'bg-[#191D25] text-[#ECEEF2] hover:bg-[#232833]'
-              }`}
-            >
-              <HeroAvatar hero={hero} size="xs" className="h-6 w-6 rounded-sm border-0" />
-              <span className="max-w-[84px] truncate">{hero.name}</span>
-              {tag && (
-                <span className={`font-display text-[10px] font-bold tabular-nums ${isEffectiveBan ? 'text-[#F08A95]' : 'text-[#8DB9FA]'}`}>
-                  {tag}
-                </span>
-              )}
-            </button>
-          ))}
+        <div className="relative border-t border-[#20242E] bg-[#12151B]">
+          <div className="flex items-center gap-1.5 overflow-x-auto py-1.5 pl-2.5 pr-8">
+            {chipHintLabel && (
+              <span className="shrink-0 pr-0.5 text-[9px] font-bold uppercase tracking-wider text-[#9A9FA9]">
+                {chipHintLabel}
+              </span>
+            )}
+            {suggestions.map(({ hero, tag }, idx) => (
+              <button
+                key={hero.slug}
+                type="button"
+                onClick={() => commitPick(hero.slug)}
+                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded py-0.5 pl-1 pr-2 text-[11px] font-semibold ${
+                  idx === 0 && query.trim()
+                    ? 'bg-[#E2B455]/22 text-[#F1D28A] ring-1 ring-[#E2B455]/70'
+                    : isEffectiveBan
+                      ? 'bg-[#1B1416] text-[#ECEEF2] hover:bg-[#2A191D]'
+                      : isAllyPickTurn
+                        ? 'bg-[#141D29] text-[#ECEEF2] hover:bg-[#1B2B40]'
+                        : 'bg-[#191D25] text-[#ECEEF2] hover:bg-[#232833]'
+                }`}
+              >
+                <HeroAvatar hero={hero} size="xs" className="h-6 w-6 rounded-sm border-0" />
+                <span className="max-w-[84px] truncate">{hero.name}</span>
+                {tag && (
+                  <span className={`font-display text-[10px] font-bold tabular-nums ${isEffectiveBan ? 'text-[#F08A95]' : 'text-[#8DB9FA]'}`}>
+                    {tag}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-9 bg-gradient-to-l from-[#12151B] via-[#12151B]/80 to-transparent"
+          />
         </div>
       )}
     </section>

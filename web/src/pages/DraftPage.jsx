@@ -76,7 +76,7 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
         type="button"
         onClick={onClick}
         aria-label={`Pick ${sideLabel} ${index + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
-        className={`press-tactile relative flex h-[56px] w-full items-center overflow-hidden rounded-md border lg:h-[78px] ${
+        className={`press-tactile relative flex h-[44px] w-full items-center overflow-hidden rounded-md border lg:h-[78px] ${
           isAlly ? 'text-left' : 'flex-row-reverse text-right'
         } ${borderClass}`}
       >
@@ -101,7 +101,7 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
         )}
 
         {/* Portrait anchor */}
-        <div className={`relative z-10 h-full w-[52px] shrink-0 overflow-hidden lg:w-[74px] ${
+        <div className={`relative z-10 h-full w-[42px] shrink-0 overflow-hidden lg:w-[74px] ${
           hero ? (isAlly ? 'border-r border-[#3360A8]/50' : 'border-l border-[#9E3644]/50') : ''
         }`}>
           {hero ? (
@@ -128,22 +128,24 @@ function CinematicPickSlot({ index, side, hero, stat, isPoolHero, isNext, onClic
         </div>
 
         {/* Text overlay */}
-        <div className="relative z-10 min-w-0 flex-1 px-2.5 py-1">
+        <div className={`relative z-10 min-w-0 flex-1 py-0.5 lg:px-2.5 lg:py-1 ${
+          hero ? (isAlly ? 'pl-2 pr-6' : 'pl-6 pr-2') : 'px-2'
+        }`}>
           {hero ? (
             <>
-              <div className={`flex items-center gap-1 ${isAlly ? '' : 'justify-end'}`}>
+              <div className={`flex min-w-0 items-center gap-1 ${isAlly ? '' : 'justify-end'}`}>
                 {isPoolHero && isAlly && (
                   <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
                 )}
-                <span className="font-display truncate text-base font-bold uppercase leading-none tracking-wide text-white lg:text-xl">
+                <span className="font-display min-w-0 truncate text-sm font-bold uppercase leading-none tracking-wide text-white lg:text-xl">
                   {hero.name}
                 </span>
                 {isPoolHero && !isAlly && (
                   <Star className="h-3 w-3 shrink-0 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
                 )}
               </div>
-              <div className={`mt-1 flex items-center gap-1.5 text-[10px] text-[#C4CAD4] lg:text-[11px] ${isAlly ? '' : 'justify-end'}`}>
-                {lane && <LaneIcon lane={lane} className="h-3 w-3 opacity-85" />}
+              <div className={`mt-0.5 flex items-center gap-1 text-[10px] leading-none text-[#C4CAD4] lg:mt-1 lg:gap-1.5 lg:text-[11px] ${isAlly ? '' : 'justify-end'}`}>
+                {lane && <LaneIcon lane={lane} className="h-2.5 w-2.5 opacity-85 lg:h-3 lg:w-3" />}
                 <span className="truncate">{lane.replace(' Lane', '') || hero.roles?.[0] || 'Flex'}</span>
                 {stat?.win_rate != null && (
                   <span className={`font-semibold tabular-nums ${Number(stat.win_rate) >= 51 ? 'text-[#4CC38A]' : 'text-[#ECEEF2]'}`}>
@@ -290,10 +292,13 @@ export function DraftPage({
 
   return (
     <div className="anim-tab space-y-2.5">
-      {/* Petunjuk singkat 1 baris di atas bar input cepat */}
+      {/* Petunjuk singkat: mobile sentuh (< sm) vs desktop (sm:) */}
+      <p className="px-0.5 text-[11px] text-[#B4BAC6] sm:hidden">
+        Tap slot / cari hero · gulir ke bawah untuk saran
+      </p>
       <div
         aria-label="Petunjuk penggunaan cepat"
-        className="flex items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#B4BAC6]"
+        className="hidden items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#B4BAC6] sm:flex"
       >
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <span className="font-display inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#E2B455]/25 text-[10px] font-bold text-[#F1D28A]">
