@@ -141,6 +141,28 @@ VALID_ITEM_CATEGORIES = {
     "jungling", "roaming", "emblem", "battle_spell",
 }
 
+# 15 item legacy/removed/discarded — wajib sinkron dengan web/src/lib/itemFilters.js
+# Baris item tetap dipertahankan di DB (FK/riwayat aman), hanya is_active dipaksa False.
+LEGACY_ITEM_SLUGS = frozenset({
+    # 7 slug removed / discarded / non-equipment dari API
+    "allow-throw",
+    "ares-crown-removed",
+    "evil-hunter-removed",
+    "goldshine-hammer-removed",
+    "greedy-crusher-removed",
+    "throw-forbidden",
+    "twilight-armor-discarded",
+    # 8 item jungle / roam mask lama
+    "beast-killer",
+    "raptor-machete",
+    "pillager-axe",
+    "star-shard",
+    "wooden-mask",
+    "courage-mask",
+    "shadow-mask",
+    "awe-mask",
+})
+
 DEFAULT_PATCH_FALLBACK = _env_str("FALLBACK_PATCH_ID", "2.2.38")
 DATA_SOURCE_NAME = _env_str("DATA_SOURCE_NAME", "rone_arena")
 USER_AGENT = "AplikasiMLPlus-SyncWorker/0.1 (non-commercial fan project)"
@@ -1756,7 +1778,7 @@ def sync_to_supabase(
                 "triggers": (prev or {}).get("triggers") or [],
                 "reason_template": (prev or {}).get("reason_template"),
                 "icon_url": it.get("icon_url") or (prev or {}).get("icon_url"),
-                "is_active": it["is_active"],
+                "is_active": False if it["slug"] in LEGACY_ITEM_SLUGS else it["is_active"],
             })
 
         for batch in chunked(item_rows, size=100):

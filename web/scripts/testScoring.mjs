@@ -1379,4 +1379,38 @@ const duelManual = buildLaneDuels({
 assert.ok(duelManual.delta > duelStatsOutlier.delta, `laneDuels manual (${duelManual.delta}) harus > stats outlier (${duelStatsOutlier.delta})`)
 console.log(`PASS [49] Batch 9 SQL sanity & laneDuels normalization OK (manual=${duelManual.delta} > stats10=${duelStatsOutlier.delta})`)
 
-console.log('\nSEMUA 49 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 50: Offline anti-drift Batch 10 SQL & paritas 15 slug LEGACY_ITEM_SLUGS (JS vs Python)
+const batch10Sql = fs.readFileSync(path.resolve(__dirname, '../../supabase/seed_curated_meta_batch10_complete.sql'), 'utf-8')
+assert.ok(batch10Sql.includes('BEGIN;') && batch10Sql.includes('COMMIT;'), 'Batch 10 SQL wajib dalam transaksi')
+assert.ok(batch10Sql.includes('ON CONFLICT (patch_id, hero_id, target_hero_id, relation_type, source) DO UPDATE'), 'Batch 10 SQL wajib memakai ON CONFLICT idempotent')
+assert.ok(batch10Sql.includes('UPDATE public.items') && batch10Sql.includes('SET is_active = false'), 'Batch 10 SQL wajib menonaktifkan item legacy tanpa DELETE')
+assert.ok(!/DELETE\s+FROM\s+public\.items/i.test(batch10Sql), 'Batch 10 SQL tidak boleh menghapus baris items')
+
+const b10Pairs = [...batch10Sql.matchAll(/^\s*\('([a-z0-9-]+)',\s*'([a-z0-9-]+)',\s*'(counter|synergy)',/gm)]
+assert.ok(b10Pairs.length >= 42, `Batch 10 minimal 2 matchup/hero (dapat ${b10Pairs.length})`)
+const b10KeySet = new Set()
+const b10CounterSet = new Set()
+for (const [, h, t, rel] of b10Pairs) {
+  assert.notEqual(h, t, `Self-matchup terdeteksi: ${h}`)
+  const k = `${h}|${t}|${rel}`
+  assert.equal(b10KeySet.has(k), false, `Duplikat pasangan manual di Batch 10: ${k}`)
+  b10KeySet.add(k)
+  if (rel === 'counter') b10CounterSet.add(`${h}|${t}`)
+}
+for (const pair of b10CounterSet) {
+  const [h, t] = pair.split('|')
+  assert.equal(b10CounterSet.has(`${t}|${h}`), false, `Kontradiksi counter di Batch 10: ${h} <-> ${t}`)
+}
+
+const syncPySrc = fs.readFileSync(path.resolve(__dirname, '../../sync/sync_data.py'), 'utf-8')
+const pyLegacyBlock = syncPySrc.match(/LEGACY_ITEM_SLUGS\s*=\s*frozenset\(\{([\s\S]*?)\}\)/)
+assert.ok(pyLegacyBlock, 'Konstanta LEGACY_ITEM_SLUGS tidak ditemukan di sync/sync_data.py')
+const pyLegacySlugs = new Set([...pyLegacyBlock[1].matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]))
+assert.equal(pyLegacySlugs.size, 15, `Python LEGACY_ITEM_SLUGS harus berisi 15 slug (dapat ${pyLegacySlugs.size})`)
+assert.deepEqual([...pyLegacySlugs].sort(), [...LEGACY_ITEM_SLUGS].sort(), 'LEGACY_ITEM_SLUGS antara itemFilters.js dan sync_data.py tidak sinkron!')
+for (const slug of LEGACY_ITEM_SLUGS) {
+  assert.ok(batch10Sql.includes(`'${slug}'`), `Slug legacy '${slug}' hilang dari UPDATE Batch 10 SQL`)
+}
+console.log(`PASS [50] Batch 10 SQL (${b10Pairs.length} pasangan, 0 duplikat/kontradiksi) & paritas 15 LEGACY_ITEM_SLUGS (JS==Py==SQL) OK`)
+
+console.log('\nSEMUA 50 SKENARIO (+ BONUS SMART BAN) LULUS!')

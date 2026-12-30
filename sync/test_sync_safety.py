@@ -265,6 +265,47 @@ def main() -> int:
     )
     assert sync_data.should_send_drift_discord_alert(quiet) is False
     print("PASS [G] Health audit (tanpa tag & Exp Lane non-kanonik), quiet alert & empty MD OK")
+
+    # --- TEST H: LEGACY_ITEM_SLUGS selalu dipaksa is_active=False tanpa hapus baris / ubah kurasi ---
+    db_items = {
+        "patches": [{"id": "2.2.38", "is_active": True, "last_synced_at": "2026-12-30T01:00:00+00:00"}],
+        "heroes": [
+            {"id": 1, "slug": "khufra", "name": "Khufra", "external_id": 78, "lanes": ["Roam"], "roles": ["Tank"], "damage_type": "physical", "power_spike": "mid", "aliases": [], "icon_url": None, "is_active": True},
+        ],
+        "hero_tags": [{"hero_id": 1}],
+        "hero_stats": [],
+        "hero_matchups": [],
+        "items": [
+            {"slug": "raptor-machete", "category": "defense", "cost": None, "tags": [], "triggers": [], "reason_template": None, "external_id": 901, "icon_url": None},
+            {"slug": "dominance-ice", "category": "defense", "cost": 2010, "tags": ["anti_heal"], "triggers": ["regen"], "reason_template": "Anti-heal", "external_id": 902, "icon_url": None},
+        ],
+        "upserts": [],
+    }
+    payload_items = sync_data.SyncPayload(
+        patch={"id": "2.2.38", "release_date": "2026-12-16", "active_window": "7d", "is_active": True, "data_status": "live", "notes": ""},
+        heroes=db_items["heroes"],
+        hero_stats=[],
+        hero_matchups=[],
+        items=[
+            # API mengirim item legacy sebagai aktif=True -> wajib dipaksa False
+            {"external_id": 901, "slug": "raptor-machete", "name": "Raptor Machete", "category": "defense", "cost": None, "has_explicit_category": False, "icon_url": None, "is_active": True},
+            {"external_id": 903, "slug": "ares-crown-removed", "name": "Ares Crown (removed)", "category": "defense", "cost": None, "has_explicit_category": False, "icon_url": None, "is_active": True},
+            {"external_id": 902, "slug": "dominance-ice", "name": "Dominance Ice", "category": "defense", "cost": 2010, "has_explicit_category": False, "icon_url": None, "is_active": True},
+        ],
+    )
+    sync_data.sync_to_supabase(FakeClient(db_items), payload_items, evening)
+    item_upserts = [rows for name, rows in db_items["upserts"] if name == "items"]
+    assert item_upserts, "Upsert items tidak terpanggil"
+    by_slug_item = {r["slug"]: r for batch in item_upserts for r in batch}
+    assert len(by_slug_item) == 3, "Baris item legacy tidak boleh dihapus"
+    assert by_slug_item["raptor-machete"]["is_active"] is False
+    assert by_slug_item["ares-crown-removed"]["is_active"] is False
+    assert by_slug_item["dominance-ice"]["is_active"] is True
+    assert by_slug_item["dominance-ice"]["tags"] == ["anti_heal"]
+    assert by_slug_item["dominance-ice"]["triggers"] == ["regen"]
+    assert by_slug_item["dominance-ice"]["reason_template"] == "Anti-heal"
+    assert len(sync_data.LEGACY_ITEM_SLUGS) == 15
+    print(f"PASS [H] LEGACY_ITEM_SLUGS guard OK ({len(sync_data.LEGACY_ITEM_SLUGS)} slug dipaksa is_active=False, baris & kurasi tetap utuh)")
     return 0
 
 
