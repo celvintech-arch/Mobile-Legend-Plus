@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { idbDelete, idbGet, idbSet, isValidMetaSnapshot } from '../src/lib/idbCache.js'
+import { parsePostMatchText } from '../src/lib/ocrParser.js'
 import {
   classifyMetaSignal,
   computeDraftPrediction,
@@ -1037,4 +1038,55 @@ for (const tag of EXPECTED_ACTIVE_TAGS) {
 assert.equal(schemaTags.size, EXPECTED_ACTIVE_TAGS.length, `Jumlah tag schema.sql (${schemaTags.size}) != ${EXPECTED_ACTIVE_TAGS.length}`)
 console.log(`PASS [32] Anti-drift kamus tag OK (${schemaTags.size}/23 cocok 1:1 antara schema.sql & scoring.js)`)
 
-console.log('\nSEMUA 32 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 33: parsePostMatchText (VICTORY, noise V1CTORY, DEFEAT, durasi, skor, KDA, teks kosong/acak)
+const pWin = parsePostMatchText('23:59\nVICTORY\n28 - 19\nDuration 14:32\n9/2/11', {
+  headerText: 'VICTORY\n28 - 19\nDuration 14:32',
+  bodyText: '9/2/11 MVP',
+  lineConfidences: [92, 88],
+})
+assert.equal(pWin.outcome, 'win')
+assert.equal(pWin.durationLabel, '14:32', 'Harus memilih Duration 14:32, bukan jam HP 23:59')
+assert.equal(pWin.durationSec, 14 * 60 + 32)
+assert.equal(pWin.teamScore, 28)
+assert.equal(pWin.enemyScore, 19)
+assert.equal(pWin.kda, '9/2/11')
+assert.equal(pWin.needsReview, false)
+
+const pFuzzyWin = parsePostMatchText('V1CTORY\n16:10\n12/4/8')
+assert.equal(pFuzzyWin.outcome, 'win', 'Varian OCR V1CTORY harus terbaca win')
+assert.equal(pFuzzyWin.durationLabel, '16:10')
+assert.equal(pFuzzyWin.kda, '12/4/8')
+
+const pDefeat = parsePostMatchText('DEFEAT\n15 24\nDuration 18:05\n3/7/6', { lineConfidences: [90] })
+assert.equal(pDefeat.outcome, 'loss')
+assert.equal(pDefeat.teamScore, 15)
+assert.equal(pDefeat.enemyScore, 24)
+
+const pNoise = parsePostMatchText('asdfghjkl 12345 ???')
+assert.equal(pNoise.outcome, null)
+assert.equal(pNoise.needsReview, true, 'Teks acak wajib memicu needsReview=true')
+const pEmpty = parsePostMatchText('')
+assert.equal(pEmpty.needsReview, true)
+assert.equal(pEmpty.confidence, 0)
+console.log(`PASS [33] parsePostMatchText OK (VICTORY conf=${pWin.confidence}%, V1CTORY=win, DEFEAT=loss, noise->needsReview)`)
+
+// Skenario 34: Backward-compatibility draftHistory untuk field OCR opsional (tanpa dataURL/gambar)
+const ocrNorm = normalizeHistoryEntry({
+  id: 'ocr-1',
+  createdAt: '2026-12-30T08:00:00Z',
+  outcome: 'win',
+  durationLabel: '14:32',
+  scoreText: '28-19',
+  kdaText: '9/2/11',
+  source: 'ocr',
+})
+assert.equal(ocrNorm.source, 'ocr')
+assert.equal(ocrNorm.durationLabel, '14:32')
+assert.equal(ocrNorm.scoreText, '28-19')
+assert.equal(ocrNorm.kdaText, '9/2/11')
+assert.equal(normalizedLegacy.source, 'manual', 'Entry lama default source=manual')
+assert.equal(normalizedLegacy.durationLabel, null)
+assert.equal(normalizedLegacy.kdaText, null)
+console.log(`PASS [34] draftHistory OCR optional fields backward-compat OK`)
+
+console.log('\nSEMUA 34 SKENARIO (+ BONUS SMART BAN) LULUS!')

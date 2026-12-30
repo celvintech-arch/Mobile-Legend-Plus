@@ -62,6 +62,19 @@ export function normalizeHistoryEntry(raw, { requireId = false } = {}) {
         ? raw.nemesisHeroSlug.trim()
         : null,
     predictedWinPct: normalizePredictedPct(raw.predictedWinPct),
+    durationLabel:
+      typeof raw.durationLabel === 'string' && /^\d{2}:\d{2}$/.test(raw.durationLabel.trim())
+        ? raw.durationLabel.trim()
+        : null,
+    scoreText:
+      typeof raw.scoreText === 'string' && raw.scoreText.trim()
+        ? raw.scoreText.trim().slice(0, 16)
+        : null,
+    kdaText:
+      typeof raw.kdaText === 'string' && /^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(raw.kdaText.trim())
+        ? raw.kdaText.trim()
+        : null,
+    source: raw.source === 'ocr' ? 'ocr' : 'manual',
     outcomeUpdatedAt:
       typeof raw.outcomeUpdatedAt === 'string' && !Number.isNaN(Date.parse(raw.outcomeUpdatedAt))
         ? raw.outcomeUpdatedAt
@@ -108,6 +121,10 @@ export function createDraftHistoryEntry({
   playedLane = null,
   nemesisHeroSlug = null,
   predictedWinPct = null,
+  durationLabel = null,
+  scoreText = null,
+  kdaText = null,
+  source = 'manual',
 }) {
   const resolvedOutcome =
     outcome === 'win' || outcome === 'loss'
@@ -128,6 +145,10 @@ export function createDraftHistoryEntry({
     playedLane,
     nemesisHeroSlug,
     predictedWinPct,
+    durationLabel,
+    scoreText,
+    kdaText,
+    source,
     outcomeUpdatedAt: resolvedOutcome ? nowIso : null,
     allyPicks: (draft?.allyPicks || []).filter(Boolean),
     enemyPicks: (draft?.enemyPicks || []).filter(Boolean),

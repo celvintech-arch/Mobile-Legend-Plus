@@ -18,10 +18,12 @@ export function HeroPoolPage({
   heroTags = [],
   heroMatchups = [],
   rankTier = 'all',
+  patchId = '-',
   onLoadSquadToDraft,
   pendingSquadInvite = null,
   onConsumeSquadInvite = null,
   draftHistory = [],
+  onAddHistoryEntry,
   onUpdateOutcome,
   onReplaceHistory,
   onDeleteHistoryEntry,
@@ -264,6 +266,9 @@ export function HeroPoolPage({
         heroes={heroes}
         heroPool={heroPool}
         draftHistory={draftHistory}
+        rankTier={rankTier}
+        patchId={patchId}
+        onAddHistoryEntry={onAddHistoryEntry}
         onUpdateOutcome={onUpdateOutcome}
         onReplaceHistory={onReplaceHistory}
         onDeleteHistoryEntry={onDeleteHistoryEntry}

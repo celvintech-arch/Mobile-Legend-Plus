@@ -414,6 +414,12 @@ export default function App() {
     setDraftHistory((prev) => prev.filter((e) => e.id !== id))
   }
 
+  function handleAddHistoryEntry(entry) {
+    if (!entry) return
+    setDraftHistory((prev) => [entry, ...prev].slice(0, 50))
+    setToast('Hasil scan disimpan ke Statistik Saya.')
+  }
+
   function handleLoadSquadToDraft(allySlugs = []) {
     const padded = [null, null, null, null, null]
     const squadSet = new Set()
@@ -639,10 +645,12 @@ export default function App() {
                 heroTags={meta?.heroTags || []}
                 heroMatchups={meta?.heroMatchups || []}
                 rankTier={rankTier}
+                patchId={meta?.patch?.id || '-'}
                 onLoadSquadToDraft={handleLoadSquadToDraft}
                 pendingSquadInvite={pendingSquadInvite}
                 onConsumeSquadInvite={() => setPendingSquadInvite(null)}
                 draftHistory={draftHistory}
+                onAddHistoryEntry={handleAddHistoryEntry}
                 onUpdateOutcome={handleUpdateOutcome}
                 onReplaceHistory={setDraftHistory}
                 onDeleteHistoryEntry={handleDeleteHistoryEntry}

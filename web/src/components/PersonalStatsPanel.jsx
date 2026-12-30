@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import {
   Activity,
+  Camera,
   ChevronDown,
   ChevronUp,
   Download,
@@ -16,6 +17,7 @@ import { STANDARD_LANES } from '../lib/dataCache'
 import { computePersonalAnalytics } from '../lib/draftAnalytics'
 import { exportDraftHistoryJson, importDraftHistoryJson } from '../lib/draftHistory'
 import { HeroAvatar } from './HeroAvatar'
+import { PostMatchScanModal } from './PostMatchScanModal'
 
 function formatShortDate(iso) {
   if (!iso) return '-'
@@ -33,6 +35,9 @@ export function PersonalStatsPanel({
   heroes,
   heroPool,
   draftHistory,
+  rankTier = 'all',
+  patchId = '-',
+  onAddHistoryEntry,
   onUpdateOutcome,
   onReplaceHistory,
   onDeleteHistoryEntry,
@@ -40,6 +45,7 @@ export function PersonalStatsPanel({
 }) {
   const [expandedId, setExpandedId] = useState(null)
   const [sectionOpen, setSectionOpen] = useState(() => (draftHistory?.length || 0) > 0)
+  const [scanOpen, setScanOpen] = useState(false)
   const [feedback, setFeedback] = useState(null)
   const fileInputRef = useRef(null)
 
@@ -113,6 +119,14 @@ export function PersonalStatsPanel({
         </button>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            className="press-tactile inline-flex min-h-8 items-center gap-1 rounded border border-[#E2B455]/70 bg-[#E2B455]/15 px-2.5 text-[11px] font-semibold text-[#F1D28A] hover:bg-[#E2B455] hover:text-[#0E1013]"
+          >
+            <Camera className="h-3 w-3" aria-hidden="true" />
+            <span>Scan Screenshot</span>
+          </button>
           <button
             type="button"
             onClick={handleExportHistory}
@@ -294,6 +308,14 @@ export function PersonalStatsPanel({
                               Pred {entry.predictedWinPct}%
                             </span>
                           )}
+                          {entry.source === 'ocr' && (
+                            <span className="rounded bg-[#211A0E] px-1.5 py-px font-bold uppercase text-[#E6C77A]">
+                              OCR
+                            </span>
+                          )}
+                          {entry.durationLabel && <span>{entry.durationLabel}</span>}
+                          {entry.scoreText && <span>{entry.scoreText}</span>}
+                          {entry.kdaText && <span className="font-semibold text-[#ECEEF2]">{entry.kdaText}</span>}
                         </div>
                         <div className="flex items-center gap-1">
                           <div className="flex items-center gap-0.5">
@@ -432,6 +454,19 @@ export function PersonalStatsPanel({
           )}
         </div>
       )}
+
+      <PostMatchScanModal
+        isOpen={scanOpen}
+        heroes={heroes}
+        rankTier={rankTier}
+        patchId={patchId}
+        onSaveEntry={(entry) => {
+          onAddHistoryEntry?.(entry)
+          setSectionOpen(true)
+          setFeedback({ type: 'success', text: 'Hasil scan match disimpan ke Statistik Saya.' })
+        }}
+        onClose={() => setScanOpen(false)}
+      />
     </section>
   )
 }
