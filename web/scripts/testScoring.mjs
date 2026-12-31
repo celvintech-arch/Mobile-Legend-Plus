@@ -30,6 +30,9 @@ import {
   pickSampleDraft5v5,
 } from '../src/lib/draftSimulator.js'
 import { formatTagLabel, TAG_LABELS } from '../src/lib/tagLabels.js'
+import { buildDraftCardFilename, buildDraftCardModel } from '../src/lib/draftCardExport.js'
+import { computeMetaShifts } from '../src/lib/metaShifts.js'
+import { runCalibrationBacktest } from './backtestDraft.mjs'
 import { computeHistoryStats, exportDraftHistoryJson, importDraftHistoryJson, normalizeHistoryEntry } from '../src/lib/draftHistory.js'
 import { computePersonalAnalytics } from '../src/lib/draftAnalytics.js'
 import {
@@ -1783,4 +1786,147 @@ const crossBanDeny = getSmartBanRecommendations({
 assert.ok(!crossBanDeny.includes('fanny'), 'allowCrossTeamBan=false tetap harus menyembunyikan ban musuh')
 console.log('PASS [64] Ban lintas tim MLBB OK (double-ban beda tim diizinkan, duplikat 1 tim & pick diblok)')
 
-console.log('\nSEMUA 64 SKENARIO (+ BONUS SMART BAN) LULUS!')
+// Skenario 65: Smart Ban memakai buildEffectiveStatsMap (stabilisasi 7d+15d untuk pr < 0.35% saat umur patch >= 12 hari)
+const sbStableHeroes = [
+  { id: 901, slug: 'low-pick-surge', name: 'LowPick', roles: ['Mage'], lanes: ['Mid Lane'], damage_type: 'magic', power_spike: 'mid', is_active: true },
+]
+const sbStableStats = [
+  { hero_id: 901, rank_tier: 'all', time_window: '7d', win_rate: 44.0, pick_rate: 0.2, ban_rate: 12.0, trend_delta_ban: 0, sample_confidence: 0.2 },
+  { hero_id: 901, rank_tier: 'all', time_window: '15d', win_rate: 56.0, pick_rate: 0.22, ban_rate: 12.0, trend_delta_ban: 0, sample_confidence: 0.25 },
+]
+const sbOldPatch = getSmartBanRecommendations({
+  heroes: sbStableHeroes,
+  heroMatchups: [],
+  heroStats: sbStableStats,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  releaseDate: '2020-01-01', // > 12 hari -> stabilisasi 15d aktif
+})
+const sbFreshPatch = getSmartBanRecommendations({
+  heroes: sbStableHeroes,
+  heroMatchups: [],
+  heroStats: sbStableStats,
+  draft: { allyBans: [], enemyBans: [], allyPicks: [], enemyPicks: [] },
+  rankTier: 'all',
+  activeWindow: '7d',
+  releaseDate: new Date().toISOString().slice(0, 10), // 0 hari -> stabilisasi mati
+})
+assert.ok(sbOldPatch[0].stat.isStabilized15d === true, 'Smart Ban harus menstabilkan hero pr<0.35% saat umur patch >= 12 hari')
+assert.ok(sbOldPatch[0].score > sbFreshPatch[0].score, `Skor Smart Ban pasca-stabilisasi (${sbOldPatch[0].score}) harus > skor 7d mentah rendah (${sbFreshPatch[0].score})`)
+console.log(`PASS [65] Smart Ban 15d stabilization OK (old=${sbOldPatch[0].score} > fresh=${sbFreshPatch[0].score})`)
+
+// Skenario 66: computeDraftPrediction membaca timeline_wr_by_lane sesuai lane optimal (isolasi 2v1 dengan 2nd hero stats/tags identik)
+const isoHeroes = [
+  ...duelFlexHeroes,
+  { id: 105, slug: 'roam-neutral', name: 'RoamNeutral', roles: ['Fighter'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+  { id: 106, slug: 'jg-neutral', name: 'JgNeutral', roles: ['Fighter'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'mid', is_active: true },
+]
+const neutralTl = [{ min: 10, max: 12, wr: 50.0 }, { min: 12, max: 14, wr: 50.0 }, { min: 20, max: null, wr: 50.0 }]
+const isoStats = [
+  ...duelFlexStats,
+  { hero_id: 105, rank_tier: 'mythic', time_window: '7d', win_rate: 50.0, pick_rate: 1.0, ban_rate: 1.0, timeline_lane: 'roam', timeline_total_wr: 50.0, timeline_wr: neutralTl },
+  { hero_id: 106, rank_tier: 'mythic', time_window: '7d', win_rate: 50.0, pick_rate: 1.0, ban_rate: 1.0, timeline_lane: 'jungle', timeline_total_wr: 50.0, timeline_wr: neutralTl },
+]
+const predAsJg = computeDraftPrediction({
+  allyPickSlugs: ['julian', 'roam-neutral'], // Julian tetap di Jungle (54% peak)
+  enemyPickSlugs: ['yu-zhong'],
+  heroes: isoHeroes,
+  heroTags: [],
+  heroStats: isoStats,
+  heroMatchups: [],
+  rankTier: 'mythic',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+})
+const predAsExp = computeDraftPrediction({
+  allyPickSlugs: ['julian', 'jg-neutral'], // Julian tergeser ke EXP Lane (50% peak)
+  enemyPickSlugs: ['yu-zhong'],
+  heroes: isoHeroes,
+  heroTags: [],
+  heroStats: isoStats,
+  heroMatchups: [],
+  rankTier: 'mythic',
+  activePatch: { id: '2.2.38', active_window: '7d' },
+})
+assert.ok(Number.isFinite(predAsJg.logOddsDelta) && Number.isFinite(predAsExp.logOddsDelta))
+assert.ok(predAsJg.logOddsDelta > predAsExp.logOddsDelta, `logOddsDelta JG (${predAsJg.logOddsDelta}) harus > EXP (${predAsExp.logOddsDelta})`)
+console.log(`PASS [66] computeDraftPrediction multi-lane timeline_wr_by_lane OK (dL JG=${predAsJg.logOddsDelta} > EXP=${predAsExp.logOddsDelta})`)
+
+// Skenario 67: computeGameplan mendeteksi catatan makro stale saat patch aktif berbeda dari 2.2.38
+const gpCurrent = computeGameplan({
+  allyPickSlugs: ['brody'],
+  enemyPickSlugs: ['ling'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  activePatch: { id: '2.2.38' },
+})
+const gpNew = computeGameplan({
+  allyPickSlugs: ['brody'],
+  enemyPickSlugs: ['ling'],
+  heroes: HEROES,
+  heroTags: HERO_TAGS,
+  activePatch: { id: '2.2.40' },
+})
+assert.equal(gpCurrent.isNotesStale, false)
+assert.equal(gpCurrent.patchId, '2.2.38')
+assert.equal(gpNew.isNotesStale, true)
+assert.equal(gpNew.patchId, '2.2.40')
+assert.equal(gpNew.notesPatchId, '2.2.38')
+console.log(`PASS [67] computeGameplan patch staleness guard OK (active=${gpNew.patchId}, notes=${gpNew.notesPatchId}, stale=${gpNew.isNotesStale})`)
+
+// Skenario 68: buildDraftCardModel & filename sanitizer untuk ekspor PNG 5v5
+const cardHeroesBySlug = new Map(HEROES.map((h) => [h.slug, h]))
+const cardModel = buildDraftCardModel({
+  draft: { allyPicks: ['brody', 'tigreal', 'xavier', 'khufra', 'minsitthar'], enemyPicks: ['fanny', 'ling', 'estes', 'yu-zhong', 'lunox'] },
+  heroesBySlug: cardHeroesBySlug,
+  prediction: { bluePct: 57.4, redPct: 42.6, blueGrade: 'A', redGrade: 'B', advantageLabel: 'Tim Sedikit Unggul' },
+  powerCurve: { ready: true, timingVerdict: 'Tim unggul 10–14m' },
+  rankTier: 'mythic',
+  patchId: '2.2.38',
+})
+assert.equal(cardModel.bluePct, 57)
+assert.equal(cardModel.redPct, 43)
+assert.equal(cardModel.rankLabel, 'MYTHIC')
+assert.equal(cardModel.allyHeroes.length, 5)
+assert.equal(cardModel.enemyHeroes.length, 5)
+assert.equal(cardModel.timingVerdict, 'Tim unggul 10–14m')
+assert.equal(buildDraftCardFilename({ patchId: '2.2/38', rankTier: 'glory' }), 'mlplus-draft-glory-2.238.png')
+console.log(`PASS [68] draftCardExport model & filename OK (${cardModel.filename})`)
+
+// Skenario 69: computeMetaShifts (Rising/Falling + guard sample_confidence < 0.25)
+const shiftHeroes = [
+  { id: 1, slug: 'up-big', name: 'UpBig', is_active: true },
+  { id: 2, slug: 'down-big', name: 'DownBig', is_active: true },
+  { id: 3, slug: 'tiny-noise', name: 'TinyNoise', is_active: true },
+  { id: 4, slug: 'flat', name: 'Flat', is_active: true },
+]
+const shiftStats = new Map([
+  [1, { trend_delta_ban: 6.2, trend_delta_pick: 0.4, pick_rate: 1.5, sample_confidence: 0.65 }],
+  [2, { trend_delta_ban: -5.0, trend_delta_pick: -0.3, pick_rate: 1.2, sample_confidence: 0.6 }],
+  [3, { trend_delta_ban: 12.0, trend_delta_pick: 0.8, pick_rate: 0.1, sample_confidence: 0.1 }], // diabaikan
+  [4, { trend_delta_ban: 0.2, trend_delta_pick: 0.05, pick_rate: 1.0, sample_confidence: 0.55 }], // diabaikan (< 0.8)
+])
+const shifts = computeMetaShifts(shiftHeroes, shiftStats, { limit: 4 })
+assert.deepEqual(shifts.rising.map((r) => r.hero.slug), ['up-big'])
+assert.deepEqual(shifts.falling.map((r) => r.hero.slug), ['down-big'])
+console.log(`PASS [69] computeMetaShifts OK (rising=${shifts.rising[0].hero.name} +${shifts.rising[0].score} | falling=${shifts.falling[0].hero.name} ${shifts.falling[0].score})`)
+
+// Skenario 70: runCalibrationBacktest mengevaluasi Brier, Log-Loss, buckets & temp sweep
+const btEntries = [
+  { id: 'b1', predictedWinPct: 65, outcome: 'win' },
+  { id: 'b2', predictedWinPct: 62, outcome: 'win' },
+  { id: 'b3', predictedWinPct: 58, outcome: 'win' },
+  { id: 'b4', predictedWinPct: 50, outcome: 'loss' },
+  { id: 'b5', predictedWinPct: 38, outcome: 'loss' },
+  { id: 'b6', predictedWinPct: 35, outcome: 'loss' },
+]
+const bt = runCalibrationBacktest(btEntries)
+assert.equal(bt.ready, true)
+assert.equal(bt.count, 6)
+assert.ok(bt.baseline.brierScore >= 0 && bt.baseline.brierScore < 0.25)
+assert.ok(bt.bestByLogLoss.logLoss <= bt.baseline.logLoss)
+assert.equal(bt.buckets.find((b) => b.id === 'high')?.actualWrPct, 100)
+assert.equal(bt.buckets.find((b) => b.id === 'low')?.actualWrPct, 0)
+console.log(`PASS [70] runCalibrationBacktest OK (BS=${bt.baseline.brierScore} | LL=${bt.baseline.logLoss} -> best T=${bt.bestByLogLoss.temp})`)
+
+console.log('\nSEMUA 70 SKENARIO (+ BONUS SMART BAN) LULUS!')

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
-import { loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
+import { ACTIVE_RANK_TIERS, loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { buildEffectiveStatsMap } from './lib/scoring'
 import { createEmptyPool, loadHeroPool, saveHeroPool } from './lib/heroPool'
 import {
@@ -21,6 +21,26 @@ import { InfoMetaPage } from './pages/InfoMetaPage'
 import { TierListPage } from './pages/TierListPage'
 
 const ACTIVE_DRAFT_SESSION_KEY = 'mlplus_active_draft_v1'
+const PREFS_SESSION_KEY = 'mlplus_prefs_v1'
+const VALID_ACTIVE_RANK_IDS = new Set(ACTIVE_RANK_TIERS.map((t) => t.id))
+
+function loadUserPrefs() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { rankTier: 'all', isFirstPick: true, skipBans: false }
+    }
+    const raw = window.localStorage.getItem(PREFS_SESSION_KEY)
+    if (!raw) return { rankTier: 'all', isFirstPick: true, skipBans: false }
+    const parsed = JSON.parse(raw)
+    return {
+      rankTier: VALID_ACTIVE_RANK_IDS.has(parsed?.rankTier) ? parsed.rankTier : 'all',
+      isFirstPick: typeof parsed?.isFirstPick === 'boolean' ? parsed.isFirstPick : true,
+      skipBans: typeof parsed?.skipBans === 'boolean' ? parsed.skipBans : false,
+    }
+  } catch {
+    return { rankTier: 'all', isFirstPick: true, skipBans: false }
+  }
+}
 
 function createEmptyDraft() {
   return {
@@ -68,13 +88,16 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  const [rankTier, setRankTier] = useState('all')
-  const [isFirstPick, setIsFirstPick] = useState(true)
-  const [skipBans, setSkipBans] = useState(false)
+  const [initialPrefs] = useState(() => loadUserPrefs())
+  const [rankTier, setRankTier] = useState(initialPrefs.rankTier)
+  const [isFirstPick, setIsFirstPick] = useState(initialPrefs.isFirstPick)
+  const [skipBans, setSkipBans] = useState(initialPrefs.skipBans)
   const [draft, setDraft] = useState(() => loadSessionDraft())
   const [draftUndoStack, setDraftUndoStack] = useState([])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
+  const [detailHeroHistory, setDetailHeroHistory] = useState([])
+  const [swUpdateWaiting, setSwUpdateWaiting] = useState(null)
   const [toast, setToast] = useState(null)
   const [toastText, setToastText] = useState('')
   const [toastAction, setToastAction] = useState(null)
@@ -126,6 +149,65 @@ export default function App() {
       // Abaikan bila localStorage dibatasi
     }
   }, [draft])
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(
+          PREFS_SESSION_KEY,
+          JSON.stringify({ rankTier, isFirstPick, skipBans })
+        )
+      }
+    } catch {
+      // Abaikan bila localStorage dibatasi
+    }
+  }, [rankTier, isFirstPick, skipBans])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const onSwUpdate = (event) => {
+      if (event?.detail?.registration) {
+        setSwUpdateWaiting(event.detail.registration)
+      }
+    }
+    window.addEventListener('mlplus-sw-update', onSwUpdate)
+    return () => window.removeEventListener('mlplus-sw-update', onSwUpdate)
+  }, [])
+
+  function openDetailHero(hero, { pushHistory = false } = {}) {
+    if (!hero) {
+      setDetailHero(null)
+      setDetailHeroHistory([])
+      return
+    }
+    if (pushHistory && detailHero && detailHero.id !== hero.id) {
+      setDetailHeroHistory((prev) => [...prev.slice(-14), detailHero])
+    } else if (!pushHistory) {
+      setDetailHeroHistory([])
+    }
+    setDetailHero(hero)
+  }
+
+  function handleDetailBack() {
+    if (detailHeroHistory.length === 0) return
+    const prev = detailHeroHistory[detailHeroHistory.length - 1]
+    setDetailHeroHistory((stack) => stack.slice(0, -1))
+    setDetailHero(prev)
+  }
+
+  function handleApplySwUpdate() {
+    const waiting = swUpdateWaiting?.waiting
+    if (!waiting) {
+      window.location.reload()
+      return
+    }
+    navigator.serviceWorker?.addEventListener(
+      'controllerchange',
+      () => window.location.reload(),
+      { once: true }
+    )
+    waiting.postMessage({ type: 'SKIP_WAITING' })
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -433,7 +515,7 @@ export default function App() {
   }
 
   function handleRestartSim() {
-    setDraft(createEmptyDraft())
+    commitDraftMutation(createEmptyDraft())
     setPickerTarget(null)
     const fmt = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
     setSimSecondsLeft(fmt.secondsPerTurn)
@@ -764,7 +846,7 @@ export default function App() {
                 skipBans={skipBans}
                 onToggleSkipBans={setSkipBans}
                 onOpenSlot={setPickerTarget}
-                onSelectHeroDetail={setDetailHero}
+                onSelectHeroDetail={(hero) => openDetailHero(hero)}
                 onQuickPick={handleQuickPick}
                 onQuickBan={handleQuickBan}
                 onQuickFillSlot={handleQuickFillSlot}
@@ -793,14 +875,17 @@ export default function App() {
             {activeTab === 'tier' && (
               <TierListPage
                 heroes={heroes}
+                heroesById={heroesById}
                 heroStats={meta?.heroStats || []}
                 heroTags={meta?.heroTags || []}
+                heroMatchups={meta?.heroMatchups || []}
+                items={meta?.items || []}
                 statsByHeroId={statsByHeroId}
                 heroPoolSlugs={heroPoolSlugs}
                 rankTier={rankTier}
                 activeWindow={meta?.patch?.active_window || null}
                 onRankTierChange={setRankTier}
-                onSelectHeroDetail={setDetailHero}
+                onSelectHeroDetail={(hero) => openDetailHero(hero)}
                 onTogglePoolHero={handleTogglePoolHero}
               />
             )}
@@ -839,6 +924,10 @@ export default function App() {
                 warning={warning}
                 isRefreshing={isRefreshing}
                 onRefresh={() => fetchMeta(true)}
+                heroPool={heroPool}
+                draftHistory={draftHistory}
+                onReplacePool={setHeroPool}
+                onReplaceHistory={setDraftHistory}
               />
             )}
           </>
@@ -870,6 +959,33 @@ export default function App() {
             aria-label="URL tautan draft"
             className="w-full rounded border border-[#2F3644] bg-[#0E1013] px-2.5 py-2 font-mono text-[11px] text-[#ECEEF2]"
           />
+        </div>
+      )}
+
+      {/* Banner pembaruan versi aplikasi (Service Worker waiting) */}
+      {swUpdateWaiting && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-md items-center justify-between gap-2.5 rounded-lg border border-[#4D93F6]/70 bg-[#131C2B] px-3.5 py-2.5 text-xs text-[#DCEBFF] shadow-2xl sm:bottom-6 sm:right-6 sm:left-auto"
+        >
+          <span>Versi baru ML Plus tersedia.</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleApplySwUpdate}
+              className="press-tactile rounded bg-[#4D93F6] px-2.5 py-1 text-[11px] font-bold text-[#0B111B]"
+            >
+              Muat Ulang
+            </button>
+            <button
+              type="button"
+              onClick={() => setSwUpdateWaiting(null)}
+              className="text-[11px] text-[#9A9FA9] hover:text-white"
+            >
+              Nanti
+            </button>
+          </div>
         </div>
       )}
 
@@ -948,6 +1064,7 @@ export default function App() {
       <HeroDetailModal
         hero={detailHero}
         stat={detailHero ? statsByHeroId.get(detailHero.id) : null}
+        statsByHeroId={statsByHeroId}
         heroesById={heroesById}
         heroTags={meta?.heroTags || []}
         heroStats={meta?.heroStats || []}
@@ -955,6 +1072,7 @@ export default function App() {
         items={meta?.items || []}
         rankTier={rankTier}
         activeWindow={meta?.patch?.active_window || null}
+        releaseDate={meta?.patch?.release_date || null}
         inPool={Boolean(detailHero && heroPoolSlugs.has(detailHero.slug))}
         canQuickPick={Boolean(
           activeTab === 'draft' &&
@@ -968,11 +1086,13 @@ export default function App() {
           !allyBanBlockedSlugs.has(detailHero.slug) &&
           draft.allyBans.slice(0, getBanLimitForRank(rankTier)).some((s) => !s)
         )}
-        onSelectHero={setDetailHero}
+        previousHero={detailHeroHistory[detailHeroHistory.length - 1] || null}
+        onBack={handleDetailBack}
+        onSelectHero={(hero) => openDetailHero(hero, { pushHistory: true })}
         onTogglePool={handleTogglePoolHero}
         onQuickPick={handleQuickPick}
         onQuickBan={handleQuickBan}
-        onClose={() => setDetailHero(null)}
+        onClose={() => openDetailHero(null)}
       />
     </div>
   )

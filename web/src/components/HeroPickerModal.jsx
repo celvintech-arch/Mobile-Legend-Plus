@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
+import { useModalFocusTrap } from '../lib/useModalFocusTrap'
 import { HeroPortraitTile } from './HeroPortraitTile'
 import { ROLE_META } from './RoleMeta'
 import { computeTierPower } from './TierBadge'
@@ -23,6 +24,9 @@ export function HeroPickerModal({
   const [laneFilter, setLaneFilter] = useState('ALL')
   const [damageFilter, setDamageFilter] = useState('ALL')
   const searchInputRef = useRef(null)
+  const modalRef = useRef(null)
+
+  useModalFocusTrap(isOpen, modalRef)
 
   useEffect(() => {
     if (isOpen) {
@@ -97,7 +101,10 @@ export function HeroPickerModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="anim-sheet flex max-h-[90dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-2xl sm:rounded-lg">
+      <div
+        ref={modalRef}
+        className="anim-sheet flex max-h-[90dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-2xl sm:rounded-lg"
+      >
         <div className="flex items-center justify-between gap-3 border-b border-[#262B36] bg-[#111318] px-3.5 py-2.5">
           <h2 id="hero-picker-title" className={`font-display truncate text-xl font-bold uppercase tracking-wide ${accentText}`}>
             {slotLabel}

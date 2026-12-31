@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:scoring": "node scripts/testScoring.mjs"
+    "test:scoring": "node scripts/testScoring.mjs",
+    "check:bundle": "node scripts/checkBundle.mjs",
+    "backtest": "node scripts/backtestDraft.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

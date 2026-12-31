@@ -49,9 +49,32 @@ export function PersonalStatsPanel({
   const isBodyOpen = alwaysOpen || sectionOpen
   const [scanOpen, setScanOpen] = useState(false)
   const [feedback, setFeedback] = useState(null)
+  const [historyFilter, setHistoryFilter] = useState('all')
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [visibleCount, setVisibleCount] = useState(15)
   const fileInputRef = useRef(null)
 
   const heroesBySlug = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes])
+
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase()
+    return (draftHistory || []).filter((entry) => {
+      if (historyFilter === 'win' && entry.outcome !== 'win') return false
+      if (historyFilter === 'loss' && entry.outcome !== 'loss') return false
+      if (historyFilter === 'pending' && entry.outcome !== null) return false
+      if (!q) return true
+      const slugs = [
+        ...(entry.allyPicks || []),
+        ...(entry.enemyPicks || []),
+        entry.playedHeroSlug,
+        entry.nemesisHeroSlug,
+      ].filter(Boolean)
+      return slugs.some((slug) => {
+        const hero = heroesBySlug.get(slug)
+        return slug.toLowerCase().includes(q) || hero?.name?.toLowerCase().includes(q)
+      })
+    })
+  }, [draftHistory, historyFilter, historyQuery, heroesBySlug])
 
   const analytics = useMemo(
     () => computePersonalAnalytics(draftHistory, { heroPool, heroesBySlug }),
@@ -335,10 +358,59 @@ export function PersonalStatsPanel({
             </>
           )}
 
-          {/* Daftar Riwayat Draft + Tombol 1-ketuk W/L */}
+          {/* Daftar Riwayat Draft + Filter + Tombol 1-ketuk W/L */}
           {!isEmpty && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filter riwayat draft">
+                  {[
+                    { id: 'all', label: `Semua (${draftHistory.length})` },
+                    { id: 'win', label: `W (${analytics.wins})` },
+                    { id: 'loss', label: `L (${analytics.losses})` },
+                    { id: 'pending', label: `Belum (${Math.max(0, draftHistory.length - analytics.totalLogged)})` },
+                  ].map((f) => {
+                    const active = historyFilter === f.id
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setHistoryFilter(f.id)
+                          setVisibleCount(15)
+                        }}
+                        className={`press-tactile min-h-7 rounded border px-2 text-[10px] font-semibold tabular-nums ${
+                          active
+                            ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
+                            : 'border-[#272C37] bg-[#12151B] text-[#9A9FA9] hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <input
+                  type="search"
+                  value={historyQuery}
+                  onChange={(e) => {
+                    setHistoryQuery(e.target.value)
+                    setVisibleCount(15)
+                  }}
+                  placeholder="Cari hero di riwayat..."
+                  aria-label="Cari hero di riwayat"
+                  className="min-h-7 w-full rounded border border-[#2F3644] bg-[#12151B] px-2.5 text-[11px] text-[#ECEEF2] placeholder:text-[#8F96A3] focus:border-[#E2B455] focus:outline-none sm:w-48"
+                />
+              </div>
+
+              {filteredHistory.length === 0 ? (
+                <p className="rounded border border-[#262B36] bg-[#12151B] px-3 py-6 text-center text-xs text-[#9A9FA9]">
+                  Tidak ada match yang cocok dengan filter ini.
+                </p>
+              ) : (
             <ul className="divide-y divide-[#232732] overflow-hidden rounded border border-[#262B36] bg-[#12151B]">
-              {draftHistory.slice(0, 15).map((entry) => {
+              {filteredHistory.slice(0, visibleCount).map((entry) => {
                 const isExpanded = expandedId === entry.id
                 const allyObjs = (entry.allyPicks || []).map((s) => heroesBySlug.get(s)).filter(Boolean)
                 const enemyObjs = (entry.enemyPicks || []).map((s) => heroesBySlug.get(s)).filter(Boolean)
@@ -498,6 +570,20 @@ export function PersonalStatsPanel({
                 )
               })}
             </ul>
+              )}
+
+              {filteredHistory.length > visibleCount && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + 20)}
+                    className="press-tactile min-h-8 rounded border border-[#2F3644] bg-[#12151B] px-3.5 text-[11px] font-semibold text-[#C4CAD4] hover:border-[#E2B455] hover:text-white tabular-nums"
+                  >
+                    Tampilkan lebih banyak (sisa {filteredHistory.length - visibleCount})
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

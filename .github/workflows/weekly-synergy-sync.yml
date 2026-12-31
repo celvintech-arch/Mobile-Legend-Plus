@@ -1,0 +1,79 @@
+# ============================================================================
+# Aplikasi ML Plus — Weekly Synergy Sync Workflow (/compatibility)
+# Berjalan 1x per minggu (Minggu 04:00 UTC / 11:00 WIB) agar kuota request API
+# tetap sangat sopan (~134 req/rank), tanpa membebani sync harian 2x/hari.
+# Data sinergi manual (`source='manual'`) tetap diprioritaskan & tidak tertimpa.
+# ============================================================================
+
+name: Weekly MLBB Synergy Sync
+
+on:
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Sumber data (live atau mock untuk uji coba)'
+        required: true
+        default: 'live'
+        type: choice
+        options:
+          - live
+          - mock
+      dry_run:
+        description: 'Dry run (validasi saja, tidak menulis ke Supabase)'
+        required: true
+        default: false
+        type: boolean
+      ranks:
+        description: 'Daftar rank tier dipisah koma (default: all,mythic)'
+        required: false
+        default: 'all,mythic'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlbb-daily-sync
+  cancel-in-progress: false
+
+jobs:
+  synergy-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'sync/requirements.txt'
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r sync/requirements.txt
+
+      - name: Run weekly compatibility (synergy) sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_FALLBACK_URL: ${{ vars.API_FALLBACK_URL }}
+          MIN_HERO_COUNT: ${{ vars.MIN_HERO_COUNT }}
+          SYNC_RANK_TIERS: ${{ vars.SYNC_RANK_TIERS }}
+          SYNC_COMPATIBILITY: 'true'
+          SYNC_COMPATIBILITY_RANKS: ${{ inputs.ranks || 'all,mythic' }}
+          SYNC_TIMELINE: 'false'
+          INPUT_SOURCE: ${{ inputs.source || 'live' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS="--source ${INPUT_SOURCE}"
+          if [ "${INPUT_DRY_RUN}" = "true" ]; then
+            ARGS="${ARGS} --dry-run"
+          fi
+          python sync/sync_data.py ${ARGS}

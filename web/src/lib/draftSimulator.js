@@ -260,6 +260,7 @@ export function chooseBotHero({
       : draft
 
   const activeWindow = activePatch?.active_window || null
+  const releaseDate = activePatch?.release_date || null
 
   if (step.type === 'ban') {
     const bans = getSmartBanRecommendations({
@@ -270,6 +271,7 @@ export function chooseBotHero({
       heroPool: step.side === 'ally' ? heroPool : {},
       rankTier,
       activeWindow,
+      releaseDate,
       limit: 5,
     })
     if (bans.length === 0) return null
@@ -286,6 +288,7 @@ export function chooseBotHero({
     heroPool: step.side === 'ally' ? heroPool : {},
     rankTier,
     activeWindow,
+    releaseDate,
     dataStatus: activePatch?.data_status || 'live',
     targetLane: 'ALL',
     prioritizeHeroPool: false,

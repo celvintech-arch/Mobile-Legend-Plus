@@ -34,6 +34,7 @@ export function QuickDraftBar({
   focusTrigger = 0,
 }) {
   const [query, setQuery] = useState('')
+  const [activeIdx, setActiveIdx] = useState(0)
   const [actionsOpen, setActionsOpen] = useState(false)
   const inputRef = useRef(null)
 
@@ -58,6 +59,7 @@ export function QuickDraftBar({
       heroPool,
       rankTier,
       activeWindow: activePatch?.active_window || null,
+      releaseDate: activePatch?.release_date || null,
       dataStatus: activePatch?.data_status || 'live',
       limit: 8,
     })
@@ -84,6 +86,7 @@ export function QuickDraftBar({
       heroPool: nextTurn?.side === 'enemy' ? {} : heroPool,
       rankTier,
       activeWindow: activePatch?.active_window || null,
+      releaseDate: activePatch?.release_date || null,
       allowCrossTeamBan: true,
       limit: 8,
     })
@@ -135,6 +138,7 @@ export function QuickDraftBar({
     if (!slug || !nextTurn) return
     onQuickFillSlot(nextTurn.group, slug, nextTurn.index)
     setQuery('')
+    setActiveIdx(0)
     inputRef.current?.focus()
   }
 
@@ -249,11 +253,36 @@ export function QuickDraftBar({
               type="search"
               disabled={!nextTurn}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setActiveIdx(0)
+              }}
               onKeyDown={(e) => {
-                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                  if (suggestions.length === 0) return
+                  e.preventDefault()
+                  setActiveIdx((i) => (i + 1) % suggestions.length)
+                  return
+                }
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                  if (suggestions.length === 0) return
+                  e.preventDefault()
+                  setActiveIdx((i) => (i - 1 + suggestions.length) % suggestions.length)
+                  return
+                }
+                if (e.key === 'Escape') {
+                  if (query) {
+                    e.preventDefault()
+                    setQuery('')
+                    setActiveIdx(0)
+                  }
+                  return
+                }
+                if (e.key !== 'Enter') return
                 e.preventDefault()
-                if (suggestions[0]) commitPick(suggestions[0].hero.slug)
+                const chosen = suggestions[Math.min(activeIdx, Math.max(0, suggestions.length - 1))]
+                if (chosen) commitPick(chosen.hero.slug)
               }}
               placeholder={nextTurn ? `Cari hero ${nextTurn.label}...` : 'Draft lengkap'}
               autoComplete="off"
@@ -432,13 +461,15 @@ export function QuickDraftBar({
                 {chipHintLabel}
               </span>
             )}
-            {suggestions.map(({ hero, tag }, idx) => (
+            {suggestions.map(({ hero, tag }, idx) => {
+              const isHighlighted = idx === Math.min(activeIdx, suggestions.length - 1) && (Boolean(query.trim()) || activeIdx > 0)
+              return (
               <button
                 key={hero.slug}
                 type="button"
                 onClick={() => commitPick(hero.slug)}
                 className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded py-0.5 pl-1 pr-2 text-[11px] font-semibold ${
-                  idx === 0 && query.trim()
+                  isHighlighted
                     ? 'bg-[#E2B455]/22 text-[#F1D28A] ring-1 ring-[#E2B455]/70'
                     : isEffectiveBan
                       ? 'bg-[#1B1416] text-[#ECEEF2] hover:bg-[#2A191D]'
@@ -455,7 +486,8 @@ export function QuickDraftBar({
                   </span>
                 )}
               </button>
-            ))}
+              )
+            })}
           </div>
           <div
             aria-hidden="true"

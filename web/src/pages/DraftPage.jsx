@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, BookmarkPlus, Plus, Share2, Star, X } from 'lucide-react'
+import { Ban, BookmarkPlus, ImageDown, Plus, Share2, Star, X } from 'lucide-react'
 import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
+import { computeTeamPowerCurve } from '../lib/powerCurve'
 import { computeDraftPrediction } from '../lib/scoring'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
@@ -233,6 +234,7 @@ export function DraftPage({
   const [quickFocusTrigger, setQuickFocusTrigger] = useState(0)
   const [selectedBuildHeroSlug, setSelectedBuildHeroSlug] = useState(null)
   const [buildFocusTick, setBuildFocusTick] = useState(0)
+  const [isExportingPng, setIsExportingPng] = useState(false)
   const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage?.getItem('mlplus_welcome_dismissed_v1') === '1'
@@ -297,18 +299,62 @@ export function DraftPage({
     return getNextDraftTurn(draft, rankTier, null, isFirstPick, skipBans)
   }, [simConfig?.enabled, simStep, draft, rankTier, isFirstPick, skipBans])
 
-  // Shortcut keyboard '/' fokus langsung ke Mode Cepat
+  // Shortcut keyboard '/' fokus langsung ke Mode Cepat & Ctrl/Cmd+Z untuk Undo draft
   useEffect(() => {
     function onKeyDown(e) {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
       const tag = (e.target?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      e.preventDefault()
-      setQuickFocusTrigger((n) => n + 1)
+      const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable
+      if (isEditable) return
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+        if (canUndo && onUndoDraft) {
+          e.preventDefault()
+          onUndoDraft()
+        }
+        return
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        setQuickFocusTrigger((n) => n + 1)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [canUndo, onUndoDraft])
+
+  async function handleExportDraftPng() {
+    if (!isDraftComplete || isExportingPng) return
+    setIsExportingPng(true)
+    try {
+      const { renderDraftCardPng } = await import('../lib/draftCardExport')
+      const curve = computeTeamPowerCurve({
+        heroes,
+        heroStats,
+        allyPickSlugs: draft.allyPicks,
+        enemyPickSlugs: draft.enemyPicks,
+        rankTier,
+        activeWindow: activePatch?.active_window || null,
+      })
+      const { blob, filename } = await renderDraftCardPng({
+        draft,
+        heroesBySlug,
+        prediction: draftPrediction,
+        powerCurve: curve,
+        rankTier,
+        patchId: activePatch?.id || '-',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+    } catch {
+      // Abaikan diam-diam bila browser menolak canvas export
+    } finally {
+      setIsExportingPng(false)
+    }
+  }
 
   return (
     <div className="anim-tab space-y-2.5">
@@ -382,7 +428,8 @@ export function DraftPage({
           <span>5v5 penuh otomatis buka <strong className="text-white">Gameplan</strong> &amp; <strong className="text-white">Build</strong></span>
         </span>
         <span className="hidden shrink-0 items-center gap-1 text-[#9A9FA9] lg:ml-auto lg:inline-flex">
-          Tekan <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-white">/</kbd> untuk fokus cari
+          <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-white">/</kbd> cari ·{' '}
+          <kbd className="rounded bg-[#1D212A] px-1.5 py-px font-mono text-[10px] text-white">Ctrl+Z</kbd> undo
         </span>
       </div>
 
@@ -465,6 +512,16 @@ export function DraftPage({
                 Ketuk hero Tim untuk ganti Build
               </span>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isExportingPng}
+                  onClick={handleExportDraftPng}
+                  title="Unduh kartu ringkasan draft 5v5 sebagai gambar PNG"
+                  className="press-tactile inline-flex min-h-7 items-center gap-1 rounded border border-[#2F3644] bg-[#12151B] px-2 text-[10px] font-semibold text-[#C4CAD4] hover:border-[#E2B455] hover:text-[#F1D28A] disabled:opacity-50"
+                >
+                  <ImageDown className="h-3 w-3" aria-hidden="true" />
+                  <span>{isExportingPng ? 'Proses...' : 'PNG'}</span>
+                </button>
                 {onShareDraft && (
                   <button
                     type="button"
@@ -612,6 +669,7 @@ export function DraftPage({
               heroMatchups={heroMatchups}
               rankTier={rankTier}
               activePatch={activePatch}
+              prediction={draftPrediction}
             />
           </div>
         </div>

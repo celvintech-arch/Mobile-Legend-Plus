@@ -5,7 +5,7 @@
  *   PASS-THROUGH / network-only (caching data Supabase ditangani oleh src/lib/dataCache.js).
  */
 
-const CACHE_NAME = 'mlplus-shell-v1'
+const CACHE_NAME = 'mlplus-shell-v2'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -20,7 +20,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
   )
-  self.skipWaiting()
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('activate', (event) => {

@@ -34,12 +34,14 @@ export function TeamPowerMeter({
   heroMatchups = [],
   rankTier = 'all',
   activePatch = null,
+  prediction: externalPrediction = null,
 }) {
   const [selectedGap, setSelectedGap] = useState(null)
   const [activeCurveIdx, setActiveCurveIdx] = useState(null)
 
-  const prediction = useMemo(
+  const computedPrediction = useMemo(
     () =>
+      externalPrediction ||
       computeDraftPrediction({
         allyPickSlugs,
         enemyPickSlugs,
@@ -50,8 +52,9 @@ export function TeamPowerMeter({
         rankTier,
         activePatch,
       }),
-    [allyPickSlugs, enemyPickSlugs, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch]
+    [externalPrediction, allyPickSlugs, enemyPickSlugs, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch]
   )
+  const prediction = computedPrediction
 
   const powerCurve = useMemo(
     () =>

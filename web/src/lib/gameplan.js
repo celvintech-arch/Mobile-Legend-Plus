@@ -49,7 +49,10 @@ export function computeGameplan({
   enemyPickSlugs = [],
   heroes = [],
   heroTags = [],
+  activePatch = null,
 }) {
+  const activePatchId = activePatch?.id || GAMEPLAN_PATCH_ID
+  const isNotesStale = Boolean(activePatch?.id && activePatch.id !== GAMEPLAN_PATCH_ID)
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const allies = (allyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
   const enemies = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
@@ -57,7 +60,9 @@ export function computeGameplan({
   if (enemies.length === 0) {
     return {
       ready: false,
-      patchId: GAMEPLAN_PATCH_ID,
+      patchId: activePatchId,
+      notesPatchId: GAMEPLAN_PATCH_ID,
+      isNotesStale,
       tempo: null,
       phases: [],
       targets: [],
@@ -312,7 +317,9 @@ export function computeGameplan({
 
   return {
     ready: true,
-    patchId: GAMEPLAN_PATCH_ID,
+    patchId: activePatchId,
+    notesPatchId: GAMEPLAN_PATCH_ID,
+    isNotesStale,
     tempo,
     phases,
     targets,

@@ -7,6 +7,8 @@
  * Seluruh komponen dinormalisasi ke rentang 0..100 sebelum dikalikan bobot.
  */
 
+import { assignOptimalLanes, laneLabelToApiKey } from './laneAssignment.js'
+
 export const DRAFT_PHASE_WEIGHTS = {
   first_pick: {
     label: 'First Pick',
@@ -964,6 +966,7 @@ export function getSmartBanRecommendations({
   heroPool = {},
   rankTier = 'all',
   activeWindow = null,
+  releaseDate = null,
   targetRole = 'ALL',
   prioritizeHeroPool = true,
   allowCrossTeamBan = true,
@@ -990,7 +993,7 @@ export function getSmartBanRecommendations({
   ]
   const protectedIds = new Map(protectedHeroes.map((h) => [h.id, h]))
 
-  const statsMap = buildStatsMap(heroStats, rankTier, activeWindow)
+  const statsMap = buildEffectiveStatsMap(heroStats, rankTier, activeWindow, { releaseDate })
   const statsMapsByTier = {
     all: buildStatsMap(heroStats, 'all', activeWindow),
     mythic: buildStatsMap(heroStats, 'mythic', activeWindow),
@@ -1499,24 +1502,54 @@ export function computeDraftPrediction({
     activePatch,
   })
 
-  // Penyelarasan ringan dengan rata-rata timeline_wr bila kedua sisi punya data kurva durasi
+  // Penyelarasan ringan dengan rata-rata timeline_wr_by_lane (fallback timeline_wr) bila kedua sisi punya data kurva durasi
   let timelineDiffAvg = null
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    const avgSideTimeline = (team) => {
+    const buildLaneKeyMap = (pickSlugs) => {
+      const assigned = assignOptimalLanes(pickSlugs, bySlug)
+      const map = new Map()
+      for (const [laneLabel, h] of assigned.entries()) {
+        const key = laneLabelToApiKey(laneLabel)
+        if (h?.id != null && key) map.set(h.id, key)
+      }
+      return map
+    }
+    const hasCurveData = (r) => {
+      if (!r) return false
+      if (Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0) return true
+      return Boolean(
+        r.timeline_wr_by_lane &&
+          typeof r.timeline_wr_by_lane === 'object' &&
+          Object.values(r.timeline_wr_by_lane).some(
+            (entry) => Array.isArray(entry?.buckets) && entry.buckets.length > 0
+          )
+      )
+    }
+    const avgSideTimeline = (team, laneKeyByHeroId) => {
       const vals = []
       for (const h of team) {
-        const s =
-          statMap.get(h.id) ||
-          heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'mythic' && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0) ||
-          heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'all' && Array.isArray(r.timeline_wr) && r.timeline_wr.length > 0)
-        if (!s || !Array.isArray(s.timeline_wr) || s.timeline_wr.length === 0) continue
-        const valid = s.timeline_wr.map((p) => Number(p.wr)).filter((v) => Number.isFinite(v))
+        const row = statMap.get(h.id)
+        const s = hasCurveData(row)
+          ? row
+          : heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'mythic' && hasCurveData(r)) ||
+            heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'all' && hasCurveData(r))
+        if (!s) continue
+        const laneKey = laneKeyByHeroId.get(h.id) || s.timeline_lane || null
+        const laneEntry =
+          laneKey && s.timeline_wr_by_lane && typeof s.timeline_wr_by_lane === 'object'
+            ? s.timeline_wr_by_lane[laneKey]
+            : null
+        const buckets =
+          Array.isArray(laneEntry?.buckets) && laneEntry.buckets.length > 0
+            ? laneEntry.buckets
+            : s.timeline_wr || []
+        const valid = buckets.map((p) => Number(p.wr)).filter((v) => Number.isFinite(v))
         if (valid.length > 0) vals.push(valid.reduce((a, b) => a + b, 0) / valid.length)
       }
       return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null
     }
-    const aTl = avgSideTimeline(allyTeam)
-    const eTl = avgSideTimeline(enemyTeam)
+    const aTl = avgSideTimeline(allyTeam, buildLaneKeyMap(allyPickSlugs))
+    const eTl = avgSideTimeline(enemyTeam, buildLaneKeyMap(enemyPickSlugs))
     if (aTl != null && eTl != null) {
       timelineDiffAvg = Number((aTl - eTl).toFixed(2))
     }

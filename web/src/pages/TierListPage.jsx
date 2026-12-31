@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowUpDown, Gem, Scale, Search, SlidersHorizontal, Star, TriangleAlert, X } from 'lucide-react'
+import { ArrowUpDown, Gem, Scale, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp, TriangleAlert, X } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, STANDARD_LANES, STANDARD_ROLES, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
+import { computeMetaShifts } from '../lib/metaShifts'
 import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { HeroCompareModal } from '../components/HeroCompareModal'
@@ -18,8 +19,11 @@ const SORT_OPTIONS = [
 
 export function TierListPage({
   heroes,
+  heroesById = null,
   heroStats = [],
   heroTags = [],
+  heroMatchups = [],
+  items = [],
   statsByHeroId,
   heroPoolSlugs,
   rankTier,
@@ -44,6 +48,11 @@ export function TierListPage({
   const tierContext = useMemo(
     () => computeTierContext([...statsByHeroId.values()]),
     [statsByHeroId]
+  )
+
+  const metaShifts = useMemo(
+    () => computeMetaShifts(heroes, statsByHeroId, { limit: 4 }),
+    [heroes, statsByHeroId]
   )
 
   const signalCounts = useMemo(() => {
@@ -341,6 +350,64 @@ export function TierListPage({
         )}
       </div>
 
+      {/* Pergeseran Meta (Rising & Falling) — tersembunyi saat sedang mencari nama hero */}
+      {!query.trim() && (metaShifts.rising.length > 0 || metaShifts.falling.length > 0) && (
+        <section
+          aria-label="Pergeseran Meta Terbesar"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
+          {metaShifts.rising.length > 0 && (
+            <div className="space-y-1.5 rounded-md border border-[#284D3D]/80 bg-[#101A16] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8CD5B2]">
+                <TrendingUp className="h-3.5 w-3.5 text-[#4CC38A]" aria-hidden="true" />
+                <span>Naik Pesat</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {metaShifts.rising.map(({ hero, trendBan, trendPick }) => (
+                  <button
+                    key={`up-${hero.slug}`}
+                    type="button"
+                    onClick={() => handleHeroRowClick(hero)}
+                    className="press-tactile inline-flex items-center gap-1.5 rounded border border-[#284D3D] bg-[#14231C] py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#4CC38A]"
+                  >
+                    <HeroAvatar hero={hero} size="xs" className="h-5 w-5 rounded-sm border-0" />
+                    <span className="max-w-[78px] truncate">{hero.name}</span>
+                    <span className="text-[10px] font-bold text-[#4CC38A] tabular-nums">
+                      {trendBan >= 0.5 ? `+${trendBan.toFixed(1)}%B` : `+${trendPick.toFixed(2)}%P`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {metaShifts.falling.length > 0 && (
+            <div className="space-y-1.5 rounded-md border border-[#562A32]/80 bg-[#191114] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F4A6AF]">
+                <TrendingDown className="h-3.5 w-3.5 text-[#E05263]" aria-hidden="true" />
+                <span>Turun</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {metaShifts.falling.map(({ hero, trendBan, trendPick }) => (
+                  <button
+                    key={`dn-${hero.slug}`}
+                    type="button"
+                    onClick={() => handleHeroRowClick(hero)}
+                    className="press-tactile inline-flex items-center gap-1.5 rounded border border-[#562A32] bg-[#241316] py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-[#ECEEF2] hover:border-[#E05263]"
+                  >
+                    <HeroAvatar hero={hero} size="xs" className="h-5 w-5 rounded-sm border-0" />
+                    <span className="max-w-[78px] truncate">{hero.name}</span>
+                    <span className="text-[10px] font-bold text-[#F4A6AF] tabular-nums">
+                      {trendBan <= -0.5 ? `${trendBan.toFixed(1)}%B` : `${trendPick.toFixed(2)}%P`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Broadcast Table */}
       <div className="overflow-hidden rounded-md border border-[#262B36] bg-[#15181E]">
         <div className="grid grid-cols-[1fr_auto] items-center border-b border-[#262B36] bg-[#111318] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA9] md:grid-cols-[1fr_140px_100px_auto] md:gap-4">
@@ -486,8 +553,11 @@ export function TierListPage({
         heroA={compareHeroA}
         heroB={compareHeroB}
         heroes={heroes}
+        heroesById={heroesById}
         heroStats={heroStats}
         heroTags={heroTags}
+        heroMatchups={heroMatchups}
+        items={items}
         statsByHeroId={statsByHeroId}
         rankTier={rankTier}
         activeWindow={activeWindow}

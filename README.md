@@ -1,8 +1,8 @@
-# Aplikasi ML Plus — Draft Helper MLBB (v1.8a)
+# Aplikasi ML Plus — Draft Helper MLBB (v1.8.2)
 
 Aplikasi pendamping (*second-screen* Web/PWA) non-komersial dan *fan-made* untuk membantu keputusan cepat saat **draft pick rank** Mobile Legends: Bang Bang (20–30 detik per giliran), sekaligus evaluasi pasca-pertandingan dan perencanaan squad mabar.
 
-> **Versi saat ini:** `v1.8a` (Scoring Engine `logit_v3` Rank-Stratified) • **Patch aktif:** `2.2.38`
+> **Versi saat ini:** `v1.8.2` (Scoring Engine `logit_v3` Rank-Stratified + Hardening & Optimasi UX/PWA) • **Patch aktif:** `2.2.38`
 >
 > **Prinsip Keamanan Akun:** 100% pasif dan input manual di perangkat terpisah (HP kedua/laptop). Aplikasi ini **tidak** membaca memori game, tidak memodifikasi klien game, dan tidak melakukan otomatisasi input.
 
@@ -109,13 +109,15 @@ Prasyarat: **Node.js LTS** (20+/22) dan **Python 3.10+** (CI memakai Python 3.12
    npm run dev
    ```
    *(Catatan Windows PowerShell: bila `npm.ps1` diblokir ExecutionPolicy, gunakan `npm.cmd`.)*
-4. Jalankan seluruh unit test frontend (**64 skenario + Bonus Smart Ban**, termasuk ban lintas tim MLBB, multi-lane `powerCurve` / `laneDuels` / `HeroDetailModal`, model Log-Odds `logit_v3`, kalibrasi `brierScore`/`logLoss`/`calibrationGap` di `PersonalStatsPanel`, rank-stratified `buildMatchupIndex`, *tier-matched* EB shrinkage `k=0.30`, *low-pick stabilization* `7d+15d`, window isolation, anti *double-counting* `TAG_MATCHUP_MULTIPLIER`, *Blind-Pick Exposure Penalty*, `normalizeMatchupDelta` simetris, `LEGACY_ITEM_SLUGS`, `getHeroBaseBuildAdvice`, penalti duplikasi lane, Smart Ban v2, Power Curve guard absolut, Lane Duels `activeWindow` & `timelineEdge`, Personal Analytics, Squad Planner, Bane/Edith/boots, anti-drift 23 tag `schema.sql` & `tagLabels.js`, `ocrParser`, `draftHistory`, `skipBans`, `pickSampleDraft5v5`, serta sanity check Batch 9–11 SQL):
+4. Jalankan seluruh unit test frontend (**70 skenario + Bonus Smart Ban**, termasuk paritas stabilisasi 15d di `Smart Ban`/`QuickDraftBar`/`draftSimulator`, `timeline_wr_by_lane` di `computeDraftPrediction`, guard catatan patch `gameplan.js`, `draftCardExport`, `computeMetaShifts`, `runCalibrationBacktest`, ban lintas tim MLBB, multi-lane `powerCurve` / `laneDuels` / `HeroDetailModal`, model Log-Odds `logit_v3`, kalibrasi `brierScore`/`logLoss`/`calibrationGap` di `PersonalStatsPanel`, rank-stratified `buildMatchupIndex`, *tier-matched* EB shrinkage `k=0.30`, window isolation, anti *double-counting* `TAG_MATCHUP_MULTIPLIER`, *Blind-Pick Exposure Penalty*, `normalizeMatchupDelta` simetris, `LEGACY_ITEM_SLUGS`, `getHeroBaseBuildAdvice`, penalti duplikasi lane, Smart Ban v2, Power Curve guard absolut, Lane Duels `activeWindow` & `timelineEdge`, Personal Analytics, Squad Planner, Bane/Edith/boots, anti-drift 23 tag `schema.sql` & `tagLabels.js`, `ocrParser`, `draftHistory`, `skipBans`, `pickSampleDraft5v5`, serta sanity check Batch 9–11 SQL):
    ```powershell
    npm run test:scoring
    ```
-5. Build produksi:
+5. Build produksi, verifikasi budget bundle, & jalankan backtest kalibrasi demo:
    ```powershell
    npm run build
+   npm run check:bundle
+   npm run backtest -- --demo
    ```
 
 ### Worker Sync & Safety Tests (`sync/` — `PASS [A]–[K]`)

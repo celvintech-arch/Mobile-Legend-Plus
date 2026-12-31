@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Ban, Gem, Star, Swords, TrendingUp, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, Ban, Gem, Star, Swords, TrendingUp, TriangleAlert, X } from 'lucide-react'
 import { getHeroBaseBuildAdvice } from '../lib/adaptiveBuild'
 import { summarizeHeroCurve } from '../lib/powerCurve'
-import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
+import { buildEffectiveStatsMap, classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { formatTagLabel } from '../lib/tagLabels'
+import { useModalFocusTrap } from '../lib/useModalFocusTrap'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
 
@@ -23,6 +24,7 @@ const SPIKE_TEXT = {
 export function HeroDetailModal({
   hero,
   stat,
+  statsByHeroId = null,
   heroesById,
   heroTags = [],
   heroStats = [],
@@ -30,9 +32,12 @@ export function HeroDetailModal({
   items = [],
   rankTier = 'all',
   activeWindow = null,
+  releaseDate = null,
   inPool = false,
   canQuickPick = false,
   canQuickBan = false,
+  previousHero = null,
+  onBack = null,
   onSelectHero = null,
   onTogglePool,
   onQuickPick,
@@ -40,6 +45,9 @@ export function HeroDetailModal({
   onClose,
 }) {
   const [curveLane, setCurveLane] = useState(null)
+  const modalRef = useRef(null)
+
+  useModalFocusTrap(Boolean(hero), modalRef)
 
   useEffect(() => {
     setCurveLane(null)
@@ -98,12 +106,15 @@ export function HeroDetailModal({
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id === hero.id ? m.target_hero_id : m.hero_id) }))
       .filter((m) => m.other)
     const timeline = summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow, curveLane)
-    const tierStats = heroStats.filter((s) => s.rank_tier === rankTier && (!activeWindow || s.time_window === activeWindow))
-    const tierCtx = computeTierContext(tierStats.length > 0 ? tierStats : heroStats.filter((s) => s.rank_tier === rankTier))
+    const effectiveMap =
+      statsByHeroId && statsByHeroId.size > 0
+        ? statsByHeroId
+        : buildEffectiveStatsMap(heroStats, rankTier, activeWindow, { releaseDate })
+    const tierCtx = computeTierContext([...effectiveMap.values()])
     const metaSignal = classifyMetaSignal(stat, tierCtx)
     const baseBuild = getHeroBaseBuildAdvice({ hero, items })
     return { tags, strongAgainst, counteredBy, synergies, timeline, metaSignal, baseBuild }
-  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, stat, curveLane])
+  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, releaseDate, statsByHeroId, stat, curveLane])
 
   if (!hero || !details) return null
 
@@ -143,9 +154,23 @@ export function HeroDetailModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="anim-sheet flex max-h-[88dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-lg sm:rounded-lg">
+      <div
+        ref={modalRef}
+        className="anim-sheet flex max-h-[88dvh] w-full flex-col rounded-t-lg border border-[#323846] bg-[#15181E] shadow-2xl sm:max-w-lg sm:rounded-lg"
+      >
         <div className="flex items-center justify-between gap-3 border-b border-[#262B36] bg-[#111318] p-4">
           <div className="flex min-w-0 items-center gap-3">
+            {previousHero && onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                title={`Kembali ke ${previousHero.name}`}
+                aria-label={`Kembali ke ${previousHero.name}`}
+                className="press-tactile flex h-9 w-9 shrink-0 items-center justify-center rounded border border-[#2F3644] bg-[#1D212A] text-[#ECEEF2] hover:border-[#E2B455] hover:text-[#F1D28A]"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             <HeroAvatar hero={hero} size="lg" />
             <div className="min-w-0">
               <h2 id="hero-detail-title" className="font-display truncate text-xl font-bold uppercase tracking-wide text-white">

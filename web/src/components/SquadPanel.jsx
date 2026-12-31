@@ -21,6 +21,18 @@ import {
 import { HeroAvatar } from './HeroAvatar'
 import { LaneIcon } from './LaneIcon'
 
+const SQUAD_ME_NAME_KEY = 'mlplus_squad_me_v1'
+
+function loadMySquadName() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'Saya'
+    const saved = window.localStorage.getItem(SQUAD_ME_NAME_KEY)
+    return saved && saved.trim() ? saved.trim().slice(0, 24) : 'Saya'
+  } catch {
+    return 'Saya'
+  }
+}
+
 export function SquadPanel({
   heroes,
   heroPool,
@@ -35,7 +47,7 @@ export function SquadPanel({
 }) {
   const [sectionOpen, setSectionOpen] = useState(alwaysOpen)
   const isBodyOpen = alwaysOpen || sectionOpen
-  const [myName, setMyName] = useState('Saya')
+  const [myName, setMyName] = useState(() => loadMySquadName())
   const [friends, setFriends] = useState(() => loadSquadMembers())
   const [inviteInput, setInviteInput] = useState('')
   const [manualCopyText, setManualCopyText] = useState(null)
@@ -45,6 +57,16 @@ export function SquadPanel({
   useEffect(() => {
     saveSquadMembers(friends)
   }, [friends])
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(SQUAD_ME_NAME_KEY, (myName || 'Saya').slice(0, 24))
+      }
+    } catch {
+      // Abaikan bila localStorage dibatasi
+    }
+  }, [myName])
 
   const heroesBySlug = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes])
   const validSlugs = useMemo(() => new Set(heroes.map((h) => h.slug)), [heroes])

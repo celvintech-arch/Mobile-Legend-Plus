@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { RefreshCw, Zap } from 'lucide-react'
 import { STANDARD_ROLES } from '../lib/dataCache'
 import { getCuratedItems } from '../lib/itemFilters'
+import { CloudSyncCard } from '../components/CloudSyncCard'
 import { ROLE_META } from '../components/RoleMeta'
 import { StatusBadge } from '../components/StatusBadge'
 
@@ -51,6 +52,10 @@ export function InfoMetaPage({
   warning,
   isRefreshing,
   onRefresh,
+  heroPool = {},
+  draftHistory = [],
+  onReplacePool = null,
+  onReplaceHistory = null,
 }) {
   const heroes = useMemo(() => meta?.heroes || [], [meta])
   const patch = meta?.patch
@@ -174,6 +179,13 @@ export function InfoMetaPage({
             ))}
           </dl>
         </section>
+
+        <CloudSyncCard
+          heroPool={heroPool}
+          draftHistory={draftHistory}
+          onReplacePool={onReplacePool}
+          onReplaceHistory={onReplaceHistory}
+        />
 
         <section className="space-y-3 border-t border-[#222731] pt-4 text-xs leading-relaxed text-[#9A9FA9]">
           <div>

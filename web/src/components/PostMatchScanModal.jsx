@@ -3,6 +3,7 @@ import { AlertTriangle, Camera, CheckCircle2, Loader2, Upload, X } from 'lucide-
 import { STANDARD_LANES } from '../lib/dataCache'
 import { createDraftHistoryEntry } from '../lib/draftHistory'
 import { scanPostMatchScreenshot } from '../lib/screenshotScanner'
+import { useModalFocusTrap } from '../lib/useModalFocusTrap'
 
 export function PostMatchScanModal({
   isOpen,
@@ -31,6 +32,9 @@ export function PostMatchScanModal({
   const fileInputRef = useRef(null)
   const previewUrlRef = useRef(null)
   const activeScanIdRef = useRef(0)
+  const modalRef = useRef(null)
+
+  useModalFocusTrap(isOpen, modalRef)
 
   const sortedHeroes = useMemo(
     () => [...(heroes || [])].sort((a, b) => a.name.localeCompare(b.name)),
@@ -173,6 +177,7 @@ export function PostMatchScanModal({
       onClick={onClose}
     >
       <div
+        ref={modalRef}
         className="w-full max-w-md overflow-hidden rounded-lg border border-[#2F3644] bg-[#15181E] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

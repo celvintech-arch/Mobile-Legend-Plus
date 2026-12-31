@@ -7,7 +7,7 @@
  * kurva power spike sebenarnya.
  */
 
-import { assignOptimalLanes } from './laneDuels.js'
+import { assignOptimalLanes } from './laneAssignment.js'
 
 export const TIMELINE_BUCKETS = [
   { min: 10, max: 12, label: '10–12m', shortLabel: '10m' },
