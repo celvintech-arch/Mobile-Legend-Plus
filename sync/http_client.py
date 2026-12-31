@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any, Optional
+from typing import Any
 
 import requests
 
@@ -28,7 +28,7 @@ def extract_list_payload(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
-def extract_total_count(payload: Any) -> Optional[int]:
+def extract_total_count(payload: Any) -> int | None:
     """Ambil nilai total record dari pembungkus respons Rone Arena API (data.total)."""
     if isinstance(payload, dict):
         data = payload.get("data")
@@ -98,8 +98,8 @@ class UpstreamAPIClient:
                 sess.close()
             self._sessions.clear()
 
-    def get_json(self, path: str, params: Optional[dict[str, Any]] = None) -> Any:
-        last_error: Optional[Exception] = None
+    def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        last_error: Exception | None = None
         rel_path = path if path.startswith("/") else f"/{path}"
 
         for base_url in self.base_urls:
@@ -151,15 +151,15 @@ class UpstreamAPIClient:
     def get_paginated_records(
         self,
         path: str,
-        params: Optional[dict[str, Any]] = None,
-        page_size: Optional[int] = None,
+        params: dict[str, Any] | None = None,
+        page_size: int | None = None,
         max_pages: int = 20,
     ) -> list[dict[str, Any]]:
         """Ambil seluruh halaman endpoint berpagination (size/index 1-based)."""
         records: list[dict[str, Any]] = []
         base_params = dict(params or {})
         eff_page_size = page_size or self.page_size
-        total: Optional[int] = None
+        total: int | None = None
 
         for page_idx in range(1, max_pages + 1):
             req_params = {**base_params, "size": eff_page_size, "index": page_idx}

@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+@theme {
+  --color-bg: #0E1013;
+  --color-surface: #15181E;
+  --color-surface-raised: #1D212A;
+  --color-line: #262B36;
+  --color-line-strong: #3A4252;
+  --color-ink: #ECEEF2;
+  --color-ink-muted: #9A9FA9;
+  --color-ally: #4D93F6;
+  --color-enemy: #E05263;
+  --color-gold: #E2B455;
+  --color-good: #4CC38A;
+  --font-display: "Barlow Condensed", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 :root {
   color-scheme: dark;
   --bg: #0E1013;

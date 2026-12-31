@@ -592,18 +592,20 @@ export function PersonalStatsPanel({
         </div>
       )}
 
-      <PostMatchScanModal
-        isOpen={scanOpen}
-        heroes={heroes}
-        rankTier={rankTier}
-        patchId={patchId}
-        onSaveEntry={(entry) => {
-          onAddHistoryEntry?.(entry)
-          setSectionOpen(true)
-          setFeedback({ type: 'success', text: 'Hasil scan match disimpan ke Statistik Saya.' })
-        }}
-        onClose={() => setScanOpen(false)}
-      />
+      {scanOpen && (
+        <PostMatchScanModal
+          isOpen
+          heroes={heroes}
+          rankTier={rankTier}
+          patchId={patchId}
+          onSaveEntry={(entry) => {
+            onAddHistoryEntry?.(entry)
+            setSectionOpen(true)
+            setFeedback({ type: 'success', text: 'Hasil scan match disimpan ke Statistik Saya.' })
+          }}
+          onClose={() => setScanOpen(false)}
+        />
+      )}
     </section>
   )
 }

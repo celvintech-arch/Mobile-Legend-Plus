@@ -44,6 +44,9 @@ jobs:
       - name: Run scoring unit tests
         run: npm run test:scoring
 
+      - name: Run helper regression tests
+        run: npm run test:helpers
+
       - name: Build production bundle
         run: npm run build
 

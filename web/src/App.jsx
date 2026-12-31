@@ -134,9 +134,27 @@ export default function App() {
   const [detailHero, setDetailHero] = useState(null)
   const [detailHeroHistory, setDetailHeroHistory] = useState([])
   const [swUpdateWaiting, setSwUpdateWaiting] = useState(null)
-  const [toast, setToast] = useState(null)
-  const [toastText, setToastText] = useState('')
-  const [toastAction, setToastAction] = useState(null)
+  const [toastState, setToastState] = useState({ visible: false, text: '', action: null })
+  const toastTimerRef = useRef(null)
+  const toast = toastState.visible
+  const toastText = toastState.text
+  const toastAction = toastState.action
+  const setToast = useCallback((payload) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    if (!payload) {
+      setToastState((prev) => ({ ...prev, visible: false }))
+      return
+    }
+    const text = typeof payload === 'string' ? payload : payload.text || ''
+    const action = typeof payload === 'string' ? null : payload.action || null
+    setToastState({ visible: true, text, action })
+    toastTimerRef.current = setTimeout(() => {
+      setToastState((prev) => ({ ...prev, visible: false }))
+    }, 3200)
+  }, [])
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+  }, [])
   const [manualShareUrl, setManualShareUrl] = useState(null)
   const manualShareDialogRef = useRef(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
@@ -148,7 +166,6 @@ export default function App() {
     playerSide: 'ally',
     paused: false,
   })
-  const [isBotThinking, setIsBotThinking] = useState(false)
   const hydratedFromUrlRef = useRef(false)
   const fetchRequestIdRef = useRef(0)
   const draftRef = useRef(draft)
@@ -174,8 +191,17 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    fetchMeta(false)
-  }, [fetchMeta])
+    const reqId = ++fetchRequestIdRef.current
+    loadMetaBundle({ forceRefresh: false }).then((result) => {
+      if (reqId !== fetchRequestIdRef.current) return
+      if (result.data) setMeta(result.data)
+      setDataSource(result.source)
+      setWarning(result.warning)
+      setError(result.error)
+      setIsLoading(false)
+      setIsRefreshing(false)
+    })
+  }, [])
 
   useEffect(() => {
     saveHeroPool(heroPool)
@@ -254,19 +280,6 @@ export default function App() {
     waiting.postMessage({ type: 'SKIP_WAITING' })
   }
 
-  useEffect(() => {
-    if (!toast) return
-    if (typeof toast === 'string') {
-      setToastText(toast)
-      setToastAction(null)
-    } else {
-      setToastText(toast.text || '')
-      setToastAction(toast.action || null)
-    }
-    const timer = setTimeout(() => setToast(null), 3200)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   const heroes = useMemo(() => meta?.heroes || [], [meta])
 
   const heroesById = useMemo(() => {
@@ -292,27 +305,31 @@ export default function App() {
     if (sqParam) {
       const validSlugs = new Set(heroesBySlug.keys())
       const decodedFriend = decodeSquadInvite(sqParam, validSlugs)
-      if (decodedFriend) {
-        setPendingSquadInvite({ member: decodedFriend, rawCode: sqParam, nonce: Date.now() })
-        setActiveTab('pool')
-        setPoolSubTab('mabar')
-        setToast(`Undangan squad dari ${decodedFriend.name} dibuka.`)
-      } else {
-        setToast('Tautan undangan squad tidak valid.')
-      }
       params.delete('sq')
       const nextQuery = params.toString()
       const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash || ''}`
       window.history.replaceState({}, '', cleanUrl)
+      queueMicrotask(() => {
+        if (decodedFriend) {
+          setPendingSquadInvite({ member: decodedFriend, rawCode: sqParam, nonce: Date.now() })
+          setActiveTab('pool')
+          setPoolSubTab('mabar')
+          setToast(`Undangan squad dari ${decodedFriend.name} dibuka.`)
+        } else {
+          setToast('Tautan undangan squad tidak valid.')
+        }
+      })
       if (!params.toString()) return
     }
 
     const parsed = parseDraftFromSearch(`?${params.toString()}`, heroesBySlug)
     if (!parsed) return
-    setDraft(parsed.draft)
-    if (parsed.rankTier) setRankTier(parsed.rankTier)
-    setToast('Draft dari tautan berhasil dimuat.')
-  }, [heroesBySlug, setDraft])
+    queueMicrotask(() => {
+      setDraft(parsed.draft)
+      if (parsed.rankTier) setRankTier(parsed.rankTier)
+      setToast('Draft dari tautan berhasil dimuat.')
+    })
+  }, [heroesBySlug, setDraft, setToast])
 
   const simStep = useMemo(() => {
     if (!simConfig.enabled) return null
@@ -351,27 +368,25 @@ export default function App() {
       applySimChoice(step)
       setToast(`Waktu habis — otomatis memilih untuk ${step.label}.`)
     },
-    [applySimChoice]
+    [applySimChoice, setToast]
+  )
+
+  const isBotThinking = Boolean(
+    simConfig.enabled &&
+    simStep &&
+    !simConfig.paused &&
+    simConfig.playerSide !== 'both' &&
+    simStep.side !== simConfig.playerSide
   )
 
   // Jalankan langkah Bot otomatis setelah jeda singkat
   useEffect(() => {
-    if (!simConfig.enabled || !simStep || simConfig.paused) {
-      setIsBotThinking(false)
-      return undefined
-    }
-    const isBotTurn = simConfig.playerSide !== 'both' && simStep.side !== simConfig.playerSide
-    if (!isBotTurn) {
-      setIsBotThinking(false)
-      return undefined
-    }
-    setIsBotThinking(true)
+    if (!isBotThinking || !simStep) return undefined
     const timer = setTimeout(() => {
       applySimChoice(simStep)
-      setIsBotThinking(false)
     }, 850)
     return () => clearTimeout(timer)
-  }, [simConfig.enabled, simConfig.paused, simConfig.playerSide, simStep, applySimChoice])
+  }, [isBotThinking, simStep, applySimChoice])
 
   const statsByHeroId = useMemo(
     () =>
@@ -559,7 +574,6 @@ export default function App() {
 
   function handleExitSim() {
     setSimConfig((prev) => ({ ...prev, enabled: false, paused: false }))
-    setIsBotThinking(false)
   }
 
   function handleTogglePoolHero(hero, activeRole) {

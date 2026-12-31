@@ -31,9 +31,6 @@ export function DraftSimulatorBar({
 
   useEffect(() => {
     if (!currentStep || !stepKey || simConfig.paused) return undefined
-    setTimerState((prev) =>
-      prev.stepKey === stepKey ? prev : { stepKey, secondsLeft: format.secondsPerTurn }
-    )
     const interval = setInterval(() => {
       setTimerState((prev) => {
         const base = prev.stepKey === stepKey ? prev.secondsLeft : format.secondsPerTurn

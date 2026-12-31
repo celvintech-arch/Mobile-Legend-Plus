@@ -30,10 +30,6 @@ export function HeroPickerModal({
 
   useEffect(() => {
     if (isOpen) {
-      setQuery('')
-      setRoleFilter('ALL')
-      setLaneFilter('ALL')
-      setDamageFilter('ALL')
       const timer = setTimeout(() => searchInputRef.current?.focus(), 40)
       return () => clearTimeout(timer)
     }

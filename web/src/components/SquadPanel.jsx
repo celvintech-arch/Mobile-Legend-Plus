@@ -124,9 +124,17 @@ export function SquadPanel({
 
   // Auto-proses undangan dari query param ?sq=... (dari App.jsx)
   useEffect(() => {
-    if (!pendingSquadInvite?.member) return
-    mergeIncomingFriend(pendingSquadInvite.member)
-    onConsumeSquadInvite?.()
+    const member = pendingSquadInvite?.member
+    if (!member) return undefined
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      mergeIncomingFriend(member)
+      onConsumeSquadInvite?.()
+    })
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingSquadInvite?.nonce])
 

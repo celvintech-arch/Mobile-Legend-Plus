@@ -49,27 +49,7 @@ export function PostMatchScanModal({
     setPreviewUrl(null)
   }
 
-  function resetAll() {
-    activeScanIdRef.current += 1
-    revokePreview()
-    setIsScanning(false)
-    setProgress({ stage: '', progress: 0 })
-    setError(null)
-    setScanResult(null)
-    setOutcome(null)
-    setDurationLabel('')
-    setScoreText('')
-    setKdaText('')
-    setPlayedHeroSlug('')
-    setPlayedLane('')
-    setNemesisHeroSlug('')
-  }
-
-  useEffect(() => {
-    if (!isOpen) resetAll()
-    return () => revokePreview()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen])
+  useEffect(() => () => revokePreview(), [])
 
   useEffect(() => {
     if (!isOpen) return undefined

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { getAdaptiveBuildAdvice } from '../lib/adaptiveBuild'
 import { computeGameplan } from '../lib/gameplan'
@@ -40,14 +40,13 @@ export function RecommendationPanel({
   onSelectBuildHero = null,
   buildFocusTick = 0,
 }) {
-  const [subTab, setSubTab] = useState('ban')
+  const [tabState, setTabState] = useState({ phaseKey: 'ban', buildTick: 0, tab: 'ban' })
   const [targetRole, setTargetRole] = useState('ALL')
   const [targetLane, setTargetLane] = useState('ALL')
   const [prioritizePool, setPrioritizePool] = useState(true)
   const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
   const [baneBuildVariant, setBaneBuildVariant] = useState('magic')
   const [showScoreHelp, setShowScoreHelp] = useState(false)
-  const lastPhaseRef = useRef(null)
 
   const allyHeroes = useMemo(() => {
     const bySlug = new Map(heroes.map((h) => [h.slug, h]))
@@ -65,24 +64,27 @@ export function RecommendationPanel({
     else setLocalBuildHeroSlug(slug)
   }
 
-  // Auto-switch ke tab Build ketika user mengetuk ikon hero Tim di strip 5v5
-  useEffect(() => {
-    if (buildFocusTick > 0 && isDraftComplete) setSubTab('build')
-  }, [buildFocusTick, isDraftComplete])
-
-  // Auto-switch tab mengikuti perubahan fase (ban -> pick -> selesai) tanpa mengganggu klik manual
-  useEffect(() => {
-    const phaseKey = isDraftComplete ? 'done' : nextTurnType === 'ban' ? 'ban' : nextTurnType === 'pick' ? 'pick' : 'idle'
-    if (lastPhaseRef.current === phaseKey) return
-    lastPhaseRef.current = phaseKey
-    if (phaseKey === 'ban') setSubTab('ban')
-    else if (phaseKey === 'pick') setSubTab('pick')
-    else if (phaseKey === 'done') setSubTab('plan')
-  }, [nextTurnType, isDraftComplete])
+  // Derivasi tab aktif langsung saat render (tanpa useEffect cascading render):
+  // - Klik hero Tim di strip 5v5 (`buildFocusTick`) memfokuskan tab Build
+  // - Perubahan fase (ban -> pick -> selesai) mengganti tab otomatis tanpa mengganggu klik manual
+  const phaseKey = isDraftComplete ? 'done' : nextTurnType === 'ban' ? 'ban' : nextTurnType === 'pick' ? 'pick' : 'idle'
+  const setSubTab = (nextTab) => setTabState({ phaseKey, buildTick: buildFocusTick, tab: nextTab })
+  const derivedSubTab =
+    buildFocusTick > 0 && isDraftComplete && tabState.buildTick !== buildFocusTick
+      ? 'build'
+      : tabState.phaseKey !== phaseKey
+        ? phaseKey === 'ban'
+          ? 'ban'
+          : phaseKey === 'pick'
+            ? 'pick'
+            : phaseKey === 'done'
+              ? 'plan'
+              : tabState.tab
+        : tabState.tab
 
   const visibleTabs = isDraftComplete ? MATCH_TABS : DRAFT_TABS
-  const effectiveSubTab = visibleTabs.some((t) => t.id === subTab)
-    ? subTab
+  const effectiveSubTab = visibleTabs.some((t) => t.id === derivedSubTab)
+    ? derivedSubTab
     : visibleTabs[0].id
 
   const pickResult = useMemo(() => {

@@ -7,7 +7,7 @@ SYNC_DIR = str(pathlib.Path(__file__).resolve().parent)
 if SYNC_DIR not in sys.path:
     sys.path.insert(0, SYNC_DIR)
 
-import sync_data
+import sync_data  # noqa: E402
 
 
 class FakeResponse:

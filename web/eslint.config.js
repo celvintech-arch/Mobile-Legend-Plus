@@ -25,8 +25,6 @@ export default [
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      // Keep visible as warnings while CI enforces zero hard errors
-      'react-hooks/set-state-in-effect': 'warn',
       // Flag unused vars except JSX component tags & intentionally ignored `_` params
       'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^[A-Z_]' }],
       'no-empty': ['error', { allowEmptyCatch: true }],

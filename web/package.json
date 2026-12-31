@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:scoring": "node scripts/testScoring.mjs",
+    "test:helpers": "node scripts/testHelpers.mjs",
     "lint": "eslint .",
     "check:bundle": "node scripts/checkBundle.mjs",
     "backtest": "node scripts/backtestDraft.mjs"
