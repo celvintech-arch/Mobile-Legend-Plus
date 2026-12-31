@@ -152,7 +152,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
   try {
     const { data: activePatch, error: patchError } = await supabase
       .from('patches')
-      .select('id, release_date, active_window, is_active, data_status, notes, last_synced_at, updated_at')
+      .select('id, release_date, active_window, is_active, data_status, notes, gameplan_notes, last_synced_at, updated_at')
       .eq('is_active', true)
       .limit(1)
       .maybeSingle()
