@@ -304,3 +304,21 @@
 .pb-safe {
   padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
 }
+
+/* Optimasi khusus Floating Window / Pop-up View / Slide Over (< 360px) */
+@media (max-width: 359px) {
+  main {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    padding-top: 0.5rem;
+    padding-bottom: 4.5rem;
+  }
+  header .font-display {
+    font-size: 14px;
+  }
+  header .mx-auto {
+    height: 3rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+}

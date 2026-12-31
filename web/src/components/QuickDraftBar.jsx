@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, FastForward, MoreHorizontal, RotateCcw, Search, Share2, Sparkles, Undo2, Zap } from 'lucide-react'
+import { Bot, FastForward, Minimize2, MoreHorizontal, RotateCcw, Search, Share2, Sparkles, Sun, Undo2, Zap } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, UNAVAILABLE_RANK_TIERS } from '../lib/dataCache'
 import { getDraftRecommendations, getSmartBanRecommendations } from '../lib/scoring'
 import { HeroAvatar } from './HeroAvatar'
@@ -32,6 +32,11 @@ export function QuickDraftBar({
   hasAnySelection = false,
   simEnabled = false,
   focusTrigger = 0,
+  miniMode = false,
+  onToggleMiniMode = null,
+  wakeLockSupported = false,
+  wakeLockEnabled = false,
+  onToggleWakeLock = null,
 }) {
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
@@ -347,6 +352,22 @@ export function QuickDraftBar({
               <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{simEnabled ? 'Stop Latihan' : 'Latihan'}</span>
             </button>
+            {onToggleMiniMode && (
+              <button
+                type="button"
+                aria-pressed={miniMode}
+                onClick={onToggleMiniMode}
+                title="Mode Mini untuk jendela Pop-up / Floating Window / Split-Screen"
+                className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold lg:hidden ${
+                  miniMode
+                    ? 'bg-[#4CC38A]/22 text-[#8CD5B2] ring-1 ring-[#4CC38A]/60'
+                    : 'bg-[#1D212A] text-[#C4CAD4] hover:text-white'
+                }`}
+              >
+                <Minimize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Mini</span>
+              </button>
+            )}
           </div>
 
           <button
@@ -449,6 +470,42 @@ export function QuickDraftBar({
             <Bot className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{simEnabled ? 'Stop Latihan Bot' : 'Latihan Bot'}</span>
           </button>
+          {onToggleMiniMode && (
+            <button
+              type="button"
+              aria-pressed={miniMode}
+              onClick={() => {
+                onToggleMiniMode()
+                setActionsOpen(false)
+              }}
+              className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded px-2.5 text-[11px] font-semibold ${
+                miniMode
+                  ? 'bg-[#4CC38A]/22 text-[#8CD5B2] ring-1 ring-[#4CC38A]/60'
+                  : 'bg-[#1D212A] text-[#ECEEF2]'
+              }`}
+            >
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{miniMode ? 'Mode Mini: ON' : 'Mode Mini (Pop-up)'}</span>
+            </button>
+          )}
+          {wakeLockSupported && onToggleWakeLock && (
+            <button
+              type="button"
+              aria-pressed={wakeLockEnabled}
+              onClick={() => {
+                onToggleWakeLock()
+                setActionsOpen(false)
+              }}
+              className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded px-2.5 text-[11px] font-semibold ${
+                wakeLockEnabled
+                  ? 'bg-[#E2B455]/22 text-[#F1D28A] ring-1 ring-[#E2B455]/60'
+                  : 'bg-[#1D212A] text-[#ECEEF2]'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{wakeLockEnabled ? 'Layar Aktif: ON' : 'Jaga Layar Aktif'}</span>
+            </button>
+          )}
         </div>
       )}
 

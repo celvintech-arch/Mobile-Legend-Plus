@@ -3,6 +3,7 @@ import { Ban, BookmarkPlus, ImageDown, Plus, Share2, Star, X } from 'lucide-reac
 import { getBanLimitForRank, getNextDraftTurn } from '../lib/draftSimulator'
 import { computeTeamPowerCurve } from '../lib/powerCurve'
 import { computeDraftPrediction } from '../lib/scoring'
+import { useWakeLock } from '../lib/useWakeLock'
 import { DraftSimulatorBar } from '../components/DraftSimulatorBar'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { LaneIcon } from '../components/LaneIcon'
@@ -236,6 +237,26 @@ export function DraftPage({
   const [selectedBuildHeroSlug, setSelectedBuildHeroSlug] = useState(null)
   const [buildFocusTick, setBuildFocusTick] = useState(0)
   const [isExportingPng, setIsExportingPng] = useState(false)
+  const [miniMode, setMiniMode] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage?.getItem('mlplus_mini_mode_v1') === '1'
+    } catch {
+      return false
+    }
+  })
+  const wakeLock = useWakeLock()
+
+  function handleToggleMiniMode() {
+    setMiniMode((prev) => {
+      const next = !prev
+      try {
+        window.localStorage?.setItem('mlplus_mini_mode_v1', next ? '1' : '0')
+      } catch {
+        // Abaikan bila localStorage dibatasi
+      }
+      return next
+    })
+  }
   const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage?.getItem('mlplus_welcome_dismissed_v1') === '1'
@@ -361,7 +382,7 @@ export function DraftPage({
   return (
     <div className="anim-tab space-y-2.5">
       {/* Kartu sambutan singkat 1x untuk pengguna baru */}
-      {!welcomeDismissed && filledCounts.total === 0 && !simConfig?.enabled && (
+      {!miniMode && !welcomeDismissed && filledCounts.total === 0 && !simConfig?.enabled && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E2B455]/35 bg-[#191610] px-3 py-2 text-xs">
           <span className="text-[#ECEEF2]">
             <strong className="text-[#F1D28A]">Baru di sini?</strong> Pilih cara mulai tercepat:
@@ -404,9 +425,11 @@ export function DraftPage({
       )}
 
       {/* Petunjuk singkat: mobile sentuh (< sm) vs desktop (sm:) */}
-      <p className="px-0.5 text-[11px] text-[#B4BAC6] sm:hidden">
-        Tap slot / cari hero · gulir ke bawah untuk saran
-      </p>
+      {!miniMode && (
+        <p className="px-0.5 text-[11px] text-[#B4BAC6] sm:hidden">
+          Tap slot / cari hero · gulir ke bawah untuk saran
+        </p>
+      )}
       <div
         aria-label="Petunjuk penggunaan cepat"
         className="hidden items-center gap-x-4 gap-y-1 overflow-x-auto px-0.5 text-[11px] text-[#B4BAC6] sm:flex"
@@ -463,6 +486,11 @@ export function DraftPage({
         hasAnySelection={filledCounts.total > 0}
         simEnabled={Boolean(simConfig?.enabled)}
         focusTrigger={quickFocusTrigger}
+        miniMode={miniMode}
+        onToggleMiniMode={handleToggleMiniMode}
+        wakeLockSupported={wakeLock.supported}
+        wakeLockEnabled={wakeLock.enabled}
+        onToggleWakeLock={wakeLock.toggle}
       />
 
       {simConfig?.enabled && (
@@ -481,7 +509,7 @@ export function DraftPage({
       )}
 
       {/* Sticky Mini 5v5 Strip di mobile saat masih fase draft */}
-      {!isDraftComplete && (filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
+      {!isDraftComplete && !miniMode && (filledCounts.allyPicks > 0 || filledCounts.enemyPicks > 0) && (
         <div
           aria-label="Ringkasan pick aktif"
           className="sticky top-[58px] z-20 -mx-3 flex items-center justify-between gap-2 border-b border-[#222731] bg-[#111318]/95 px-3 py-1.5 backdrop-blur-sm lg:hidden"
@@ -679,6 +707,59 @@ export function DraftPage({
       /* Desktop 3-Column Broadcast Layout: TIM | COMMAND CENTER | MUSUH */
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_260px] lg:items-stretch xl:grid-cols-[290px_minmax(0,1fr)_290px]">
         {/* Mobile paired Blue vs Red header + picks (hidden on lg+) */}
+        {miniMode ? (
+          <div className="space-y-1.5 rounded-md border border-[#262B36] bg-[#12151B] px-2 py-1.5 lg:hidden">
+            <div className="flex items-center justify-between gap-1 text-[10px]">
+              <span className="font-bold uppercase tracking-wider text-[#8CD5B2]">
+                Mode Mini · Pop-up
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleMiniMode}
+                className="rounded border border-[#2F3644] bg-[#1D212A] px-2 py-0.5 text-[9px] font-semibold text-[#ECEEF2] hover:border-[#E2B455]"
+              >
+                Perluas Board
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1">
+                {draft.allyPicks.map((slug, idx) => {
+                  const hero = slug ? heroesBySlug.get(slug) : null
+                  const isNext = nextStep?.group === 'allyPicks' && nextStep?.index === idx
+                  return (
+                    <button
+                      key={`mn-a-${idx}`}
+                      type="button"
+                      onClick={() => onOpenSlot({ group: 'allyPicks', index: idx, label: `Pick Tim ${idx + 1}`, tone: 'ally' })}
+                      aria-label={`Pick Tim ${idx + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
+                      className={`rounded-sm ${isNext ? 'ring-1 ring-[#4D93F6]' : ''}`}
+                    >
+                      <HeroAvatar hero={hero} size="xs" className={`h-7 w-7 rounded-sm ${hero ? 'border-[#3360A8]' : 'border-dashed border-[#2F3644]'}`} />
+                    </button>
+                  )
+                })}
+              </div>
+              <span className="font-display px-0.5 text-[10px] font-bold text-[#676E7D]">VS</span>
+              <div className="flex items-center gap-1">
+                {draft.enemyPicks.map((slug, idx) => {
+                  const hero = slug ? heroesBySlug.get(slug) : null
+                  const isNext = nextStep?.group === 'enemyPicks' && nextStep?.index === idx
+                  return (
+                    <button
+                      key={`mn-e-${idx}`}
+                      type="button"
+                      onClick={() => onOpenSlot({ group: 'enemyPicks', index: idx, label: `Pick Musuh ${idx + 1}`, tone: 'enemy' })}
+                      aria-label={`Pick Musuh ${idx + 1}${hero ? `: ${hero.name}` : ' (kosong)'}`}
+                      className={`rounded-sm ${isNext ? 'ring-1 ring-[#E05263]' : ''}`}
+                    >
+                      <HeroAvatar hero={hero} size="xs" className={`h-7 w-7 rounded-sm ${hero ? 'border-[#9E3644]' : 'border-dashed border-[#2F3644]'}`} />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="overflow-hidden rounded-md bg-[#15181E] lg:hidden">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-[#222731] bg-[#12151B] px-2.5 py-1.5">
             <span className="font-display text-sm font-bold uppercase tracking-wider text-[#4D93F6]">
@@ -758,6 +839,7 @@ export function DraftPage({
             </div>
           </div>
         </div>
+        )}
 
         {/* Desktop LEFT: Blue Side (Tim) */}
         <aside aria-label="Pick Tim (Blue Side)" className="hidden lg:flex lg:flex-col lg:gap-2">
