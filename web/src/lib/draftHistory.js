@@ -174,6 +174,7 @@ export function applyDraftOutcomePatch(entries = [], id, patch = {}) {
     return normalizeHistoryEntry({
       ...entry,
       ...patch,
+      id: entry.id,
       outcome: nextOutcome,
       result: nextOutcome || 'pending',
       playedLane:

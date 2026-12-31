@@ -46,6 +46,13 @@ const GLOSSARY_ITEMS = [
   },
 ]
 
+const DATA_SOURCE_LABELS = {
+  network: 'Baru diunduh dari Supabase',
+  cache_fresh: 'Cache lokal (hemat kuota)',
+  cache_offline: 'Cache lokal (offline)',
+  none: 'Belum ada data',
+}
+
 export function InfoMetaPage({
   meta,
   dataSource,
@@ -61,24 +68,40 @@ export function InfoMetaPage({
   const patch = meta?.patch
   const heroesCount = heroes.length
   const activeWindow = patch?.active_window || null
-  const allStats = meta?.heroStats || []
-  const statsCount = activeWindow
-    ? allStats.filter((s) => s.time_window === activeWindow).length
-    : allStats.length
-  const stats15dCount = allStats.filter((s) => s.time_window === '15d').length
-  const allMatchups = meta?.heroMatchups || []
-  const manualMatchupCount = allMatchups.filter((m) => m.source === 'manual').length
-  const counterCount = allMatchups.filter(
-    (m) => m.relation_type === 'counter' && (m.source === 'manual' || (m.rank_tier || 'all') === 'all')
-  ).length
-  const synergyCount = allMatchups.filter(
-    (m) => m.relation_type === 'synergy' && (m.source === 'manual' || (m.rank_tier || 'all') === 'all')
-  ).length
-  const mythicStatsMatchupCount = allMatchups.filter(
-    (m) => m.source === 'stats' && m.rank_tier === 'mythic'
-  ).length
+  const { statsCount, stats15dCount, manualMatchupCount, counterCount, synergyCount, mythicStatsMatchupCount, curatedItemsCount } = useMemo(() => {
+    const allStats = meta?.heroStats || []
+    let sCount = activeWindow ? 0 : allStats.length
+    let s15d = 0
+    for (const s of allStats) {
+      if (activeWindow && s.time_window === activeWindow) sCount += 1
+      if (s.time_window === '15d') s15d += 1
+    }
+
+    const allMatchups = meta?.heroMatchups || []
+    let manual = 0
+    let counter = 0
+    let synergy = 0
+    let mythicStats = 0
+    for (const m of allMatchups) {
+      const isManual = m.source === 'manual'
+      const tier = m.rank_tier || 'all'
+      if (isManual) manual += 1
+      if (m.relation_type === 'counter' && (isManual || tier === 'all')) counter += 1
+      if (m.relation_type === 'synergy' && (isManual || tier === 'all')) synergy += 1
+      if (m.source === 'stats' && m.rank_tier === 'mythic') mythicStats += 1
+    }
+
+    return {
+      statsCount: sCount,
+      stats15dCount: s15d,
+      manualMatchupCount: manual,
+      counterCount: counter,
+      synergyCount: synergy,
+      mythicStatsMatchupCount: mythicStats,
+      curatedItemsCount: getCuratedItems(meta?.items || []).length,
+    }
+  }, [meta, activeWindow])
   const itemsCount = meta?.items?.length || 0
-  const curatedItemsCount = getCuratedItems(meta?.items || []).length
   const heroTagsCount = meta?.heroTags?.length || 0
 
   const roleBreakdown = useMemo(() => {
@@ -92,12 +115,7 @@ export function InfoMetaPage({
     return counts.map((c) => ({ ...c, pct: Math.round((c.total / max) * 100) }))
   }, [heroes])
 
-  const cacheSourceLabel = {
-    network: 'Baru diunduh dari Supabase',
-    cache_fresh: 'Cache lokal (hemat kuota)',
-    cache_offline: 'Cache lokal (offline)',
-    none: 'Belum ada data',
-  }[dataSource] || dataSource
+  const cacheSourceLabel = DATA_SOURCE_LABELS[dataSource] || dataSource
 
   return (
     <div className="anim-tab grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">

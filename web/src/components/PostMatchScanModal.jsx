@@ -34,7 +34,7 @@ export function PostMatchScanModal({
   const activeScanIdRef = useRef(0)
   const modalRef = useRef(null)
 
-  useModalFocusTrap(isOpen, modalRef)
+  useModalFocusTrap(isOpen, modalRef, onClose)
 
   const sortedHeroes = useMemo(
     () => [...(heroes || [])].sort((a, b) => a.name.localeCompare(b.name)),
@@ -72,10 +72,7 @@ export function PostMatchScanModal({
   }, [isOpen])
 
   useEffect(() => {
-    if (!isOpen) return
-    function onKeyDown(e) {
-      if (e.key === 'Escape') onClose()
-    }
+    if (!isOpen) return undefined
     function onPaste(e) {
       const items = e.clipboardData?.items
       if (!items) return
@@ -87,10 +84,8 @@ export function PostMatchScanModal({
         }
       }
     }
-    window.addEventListener('keydown', onKeyDown)
     window.addEventListener('paste', onPaste)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('paste', onPaste)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,16 +165,17 @@ export function PostMatchScanModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs"
+      className="anim-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Scan Screenshot Hasil Match"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
       <div
         ref={modalRef}
-        className="w-full max-w-md overflow-hidden rounded-lg border border-[#2F3644] bg-[#15181E] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="anim-sheet w-full max-w-md overflow-hidden rounded-lg border border-[#2F3644] bg-[#15181E] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[#222731] bg-[#12151B] px-4 py-3">
           <div className="flex items-center gap-2">

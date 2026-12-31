@@ -240,31 +240,49 @@ export function saveSquadMembers(members) {
   }
 }
 
-function buildStatMap(heroStats = [], rankTier = 'all') {
-  const map = new Map()
-  for (const row of heroStats) {
-    if (row.rank_tier === rankTier) map.set(row.hero_id, row)
-  }
-  if (map.size === 0 && rankTier !== 'all') {
+function buildStatMap(heroStats = [], rankTier = 'all', activeWindow = '7d') {
+  const rankCandidates = rankTier !== 'all' ? [rankTier, 'all'] : ['all']
+  for (const tier of rankCandidates) {
+    const map = new Map()
     for (const row of heroStats) {
-      if (row.rank_tier === 'all') map.set(row.hero_id, row)
+      if (row.rank_tier !== tier) continue
+      const prev = map.get(row.hero_id)
+      // Prioritaskan window aktif (default 7d) agar baris 15d tidak menimpa statistik utama
+      if (!prev || (row.time_window === activeWindow && prev.time_window !== activeWindow)) {
+        map.set(row.hero_id, row)
+      }
     }
+    if (map.size > 0) return map
   }
-  return map
+  return new Map()
 }
 
-function buildSynergyMap(matchups = []) {
+function buildSynergyMap(matchups = [], rankTier = 'all') {
+  const tierPrio = (tier) => {
+    const t = tier || 'all'
+    if (t === rankTier) return 3
+    if (t === 'mythic' && ['honor', 'glory', 'immortal'].includes(rankTier)) return 2
+    if (t === 'all') return 1
+    return 0
+  }
   const map = new Map()
   for (const m of matchups) {
     if (m.relation_type !== 'synergy' || m.hero_id == null || m.target_hero_id == null) continue
+    const tRank = tierPrio(m.rank_tier)
+    if (tRank === 0) continue
     const a = Math.min(m.hero_id, m.target_hero_id)
     const b = Math.max(m.hero_id, m.target_hero_id)
     const key = `${a}:${b}`
-    const prio = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
+    const sourcePrio = m.source === 'manual' ? 3 : m.source === 'hybrid' ? 2 : 1
     const prev = map.get(key)
-    const oldPrio = prev ? prev.prio : 0
-    if (!prev || prio > oldPrio || (prio === oldPrio && Number(m.delta_score) > prev.score)) {
-      map.set(key, { score: Number(m.delta_score) || 0, prio })
+    const score = Number(m.delta_score) || 0
+    if (
+      !prev ||
+      sourcePrio > prev.sourcePrio ||
+      (sourcePrio === prev.sourcePrio && tRank > prev.tRank) ||
+      (sourcePrio === prev.sourcePrio && tRank === prev.tRank && score > prev.score)
+    ) {
+      map.set(key, { score, sourcePrio, tRank })
     }
   }
   return map
@@ -316,7 +334,7 @@ function flattenPoolSlugs(pool) {
  */
 export function optimizeSquadAssignments(
   members = [],
-  { heroesBySlug = new Map(), heroStats = [], heroTags = [], matchups = [], rankTier = 'all' } = {}
+  { heroesBySlug = new Map(), heroStats = [], heroTags = [], matchups = [], rankTier = 'all', activeWindow = '7d' } = {}
 ) {
   const lookup =
     heroesBySlug instanceof Map
@@ -353,36 +371,54 @@ export function optimizeSquadAssignments(
   }
 
   const allHeroes = [...lookup.values()].filter((h) => h && h.is_active !== false)
-  const statMap = buildStatMap(heroStats, rankTier)
-  const synergyMap = buildSynergyMap(matchups)
+  const statMap = buildStatMap(heroStats, rankTier, activeWindow)
+  const synergyMap = buildSynergyMap(matchups, rankTier)
   const tagMap = buildTagSetMap(heroTags)
 
-  // --- Tahap 1: Backtracking pembagian lane unik optimal ---
+  // --- Tahap 1: Backtracking pembagian lane unik optimal (matrix precomputed) ---
   const laneIds = SQUAD_LANES.map((l) => l.id)
+  const memberFlexLanes = squad.map((member) => {
+    const laneSet = new Set()
+    for (const s of flattenPoolSlugs(member.pool)) {
+      const h = lookup.get(s)
+      if (!h) continue
+      for (const l of h.lanes || []) {
+        const norm = normalizeSquadLane(l)
+        if (norm) laneSet.add(norm)
+      }
+    }
+    return laneSet
+  })
+  const memberPrefs = squad.map((member) =>
+    (Array.isArray(member.preferredLanes) ? member.preferredLanes : [])
+      .map(normalizeSquadLane)
+      .filter(Boolean)
+  )
+  const laneScoreMatrix = squad.map((member, mIdx) =>
+    laneIds.map((laneId) => {
+      let score = 0
+      const lanePool = Array.isArray(member.pool?.[laneId])
+        ? member.pool[laneId].filter((s) => lookup.has(s))
+        : []
+      if (lanePool.length > 0) {
+        score += 10 + Math.min(lanePool.length, 4)
+      } else if (memberFlexLanes[mIdx].has(laneId)) {
+        score += 6
+      }
+      const prefIdx = memberPrefs[mIdx].indexOf(laneId)
+      if (prefIdx === 0) score += 12
+      else if (prefIdx > 0) score += Math.max(4, 9 - prefIdx * 2)
+      return score
+    })
+  )
+
   let bestLaneScore = -Infinity
   let bestLaneAssign = null
 
-  function scoreMemberLane(member, laneId) {
-    let score = 0
-    const lanePool = Array.isArray(member.pool?.[laneId])
-      ? member.pool[laneId].filter((s) => lookup.has(s))
-      : []
-    if (lanePool.length > 0) {
-      score += 10 + Math.min(lanePool.length, 4)
-    } else {
-      const flexInPool = [...flattenPoolSlugs(member.pool)].some((s) => {
-        const h = lookup.get(s)
-        return h && heroMatchesLane(h, laneId)
-      })
-      if (flexInPool) score += 6
-    }
-    const prefs = (Array.isArray(member.preferredLanes) ? member.preferredLanes : [])
-      .map(normalizeSquadLane)
-      .filter(Boolean)
-    const prefIdx = prefs.indexOf(laneId)
-    if (prefIdx === 0) score += 12
-    else if (prefIdx > 0) score += Math.max(4, 9 - prefIdx * 2)
-    return score
+  function scoreMemberLane(_member, laneId) {
+    const mIdx = squad.indexOf(_member)
+    const lIdx = laneIds.indexOf(laneId)
+    return mIdx >= 0 && lIdx >= 0 ? laneScoreMatrix[mIdx][lIdx] : 0
   }
 
   function searchLanes(idx, usedMask, current, total) {

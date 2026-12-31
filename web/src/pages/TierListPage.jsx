@@ -6,7 +6,7 @@ import { classifyMetaSignal, computeTierContext } from '../lib/scoring'
 import { HeroAvatar } from '../components/HeroAvatar'
 import { HeroCompareModal } from '../components/HeroCompareModal'
 import { LaneIcon } from '../components/LaneIcon'
-import { ROLE_META } from '../components/RoleMeta'
+import { RoleFilterBar } from '../components/RoleFilterBar'
 import { computeTierPower, TierBadge } from '../components/TierBadge'
 
 const SORT_OPTIONS = [
@@ -55,21 +55,11 @@ export function TierListPage({
     [heroes, statsByHeroId]
   )
 
-  const signalCounts = useMemo(() => {
-    let gem = 0
-    let trap = 0
-    for (const hero of heroes) {
-      const sig = classifyMetaSignal(statsByHeroId.get(hero.id) || null, tierContext)
-      if (sig?.id === 'hidden_gem') gem += 1
-      if (sig?.id === 'trap_pick') trap += 1
-    }
-    return { gem, trap }
-  }, [heroes, statsByHeroId, tierContext])
+  const heroesBySlug = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes])
 
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return heroes
-      .map((hero) => {
+  const enrichedRows = useMemo(
+    () =>
+      heroes.map((hero) => {
         const stat = statsByHeroId.get(hero.id) || null
         const tierPower = computeTierPower(stat)
         const wr = stat?.win_rate != null ? Number(stat.win_rate) : -1
@@ -77,9 +67,34 @@ export function TierListPage({
         const br = stat?.ban_rate != null ? Number(stat.ban_rate) : -1
         const trendBan = stat?.trend_delta_ban != null ? Number(stat.trend_delta_ban) : -999
         const metaSignal = classifyMetaSignal(stat, tierContext)
-
         return { hero, stat, tierPower, wr, pr, br, trendBan, metaSignal }
-      })
+      }),
+    [heroes, statsByHeroId, tierContext]
+  )
+
+  const signalCounts = useMemo(() => {
+    let gem = 0
+    let trap = 0
+    for (const row of enrichedRows) {
+      if (row.metaSignal?.id === 'hidden_gem') gem += 1
+      if (row.metaSignal?.id === 'trap_pick') trap += 1
+    }
+    return { gem, trap }
+  }, [enrichedRows])
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const field =
+      sortBy === 'tier'
+        ? 'tierPower'
+        : sortBy === 'ban_rate'
+          ? 'br'
+          : sortBy === 'pick_rate'
+            ? 'pr'
+            : sortBy === 'trend_delta_ban'
+              ? 'trendBan'
+              : 'wr'
+    return enrichedRows
       .filter(({ hero, metaSignal }) => {
         if (roleFilter !== 'ALL') {
           const roles = Array.isArray(hero.roles) ? hero.roles : []
@@ -98,23 +113,13 @@ export function TierListPage({
         )
       })
       .sort((a, b) => {
-        const field =
-          sortBy === 'tier'
-            ? 'tierPower'
-            : sortBy === 'ban_rate'
-              ? 'br'
-              : sortBy === 'pick_rate'
-                ? 'pr'
-                : sortBy === 'trend_delta_ban'
-                  ? 'trendBan'
-                  : 'wr'
         if (b[field] !== a[field]) return b[field] - a[field]
         return a.hero.name.localeCompare(b.hero.name)
       })
-  }, [heroes, statsByHeroId, tierContext, roleFilter, laneFilter, signalFilter, sortBy, query])
+  }, [enrichedRows, roleFilter, laneFilter, signalFilter, sortBy, query])
 
-  const compareHeroA = compareSlugs[0] ? heroes.find((h) => h.slug === compareSlugs[0]) : null
-  const compareHeroB = compareSlugs[1] ? heroes.find((h) => h.slug === compareSlugs[1]) : null
+  const compareHeroA = compareSlugs[0] ? heroesBySlug.get(compareSlugs[0]) || null : null
+  const compareHeroB = compareSlugs[1] ? heroesBySlug.get(compareSlugs[1]) || null : null
 
   function handleHeroRowClick(hero) {
     if (!compareMode) {
@@ -224,30 +229,14 @@ export function TierListPage({
 
         {/* Panel filter Role + Lane + Sinyal Meta (terbuka di desktop sm+, collapsible di mobile) */}
         <div className={`${mobileFiltersOpen ? 'space-y-2' : 'hidden'} sm:block sm:space-y-2`}>
-          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role tier list">
-            {['ALL', ...STANDARD_ROLES].map((role) => {
-              const active = roleFilter === role
-              const meta = ROLE_META[role] || ROLE_META.ALL
-              const Icon = meta.icon
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setRoleFilter(role)}
-                  className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold ${
-                    active
-                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
-                      : 'border-[#262B36] bg-[#15181E] text-[#9A9FA9] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                  <span>{role === 'ALL' ? 'Semua' : role}</span>
-                </button>
-              )
-            })}
-          </div>
+          <RoleFilterBar
+            roles={['ALL', ...STANDARD_ROLES]}
+            value={roleFilter}
+            onChange={setRoleFilter}
+            ariaLabel="Filter role tier list"
+            allLabel="Semua"
+            buttonClassName="min-h-9 px-2.5 text-xs"
+          />
 
           {/* Filter Lane (selaras dengan Draft & Squad) */}
           <div className="flex items-center gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane tier list">

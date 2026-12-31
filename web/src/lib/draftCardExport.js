@@ -127,8 +127,7 @@ function drawAvatar(ctx, hero, img, x, y, size, borderColor) {
 
   if (img) {
     ctx.save()
-    ctx.beginPath()
-    ctx.rect(x + 2, y + 2, size - 4, size - 4)
+    drawRoundedRect(ctx, x + 2, y + 2, size - 4, size - 4, 4, null)
     ctx.clip()
     ctx.drawImage(img, x + 2, y + 2, size - 4, size - 4)
     ctx.restore()
@@ -184,6 +183,9 @@ export async function renderDraftCardPng(params) {
   canvas.width = CARD_W
   canvas.height = CARD_H
   const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('Canvas 2D tidak tersedia pada browser ini.')
+  }
 
   // Background matte obsidian + subtle grid
   ctx.fillStyle = '#0E1013'

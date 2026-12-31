@@ -20,10 +20,13 @@ function getIndexedDb() {
   }
 }
 
+let dbPromise = null
+
 function openDb() {
   const idb = getIndexedDb()
   if (!idb) return Promise.resolve(null)
-  return new Promise((resolve) => {
+  if (dbPromise) return dbPromise
+  dbPromise = new Promise((resolve) => {
     try {
       const req = idb.open(DB_NAME, DB_VERSION)
       req.onupgradeneeded = () => {
@@ -32,13 +35,28 @@ function openDb() {
           db.createObjectStore(STORE_NAME)
         }
       }
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
-      req.onblocked = () => resolve(null)
+      req.onsuccess = () => {
+        const db = req.result
+        db.onversionchange = () => {
+          db.close()
+          dbPromise = null
+        }
+        resolve(db)
+      }
+      req.onerror = () => {
+        dbPromise = null
+        resolve(null)
+      }
+      req.onblocked = () => {
+        dbPromise = null
+        resolve(null)
+      }
     } catch {
+      dbPromise = null
       resolve(null)
     }
   })
+  return dbPromise
 }
 
 export async function idbGet(key) {
@@ -50,6 +68,7 @@ export async function idbGet(key) {
       const req = tx.objectStore(STORE_NAME).get(key)
       req.onsuccess = () => resolve(req.result ?? null)
       req.onerror = () => resolve(null)
+      tx.onerror = () => resolve(null)
       tx.onabort = () => resolve(null)
     } catch {
       resolve(null)

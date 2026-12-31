@@ -29,12 +29,16 @@ function collectPoolSlugs(heroPool) {
   return set
 }
 
-function heroNameOf(slug, heroesBySlug) {
-  const lookup =
-    heroesBySlug instanceof Map
-      ? heroesBySlug
-      : new Map(Object.entries(heroesBySlug || {}))
-  return lookup.get(slug)?.name || slug
+function heroNameOf(slug, heroLookup) {
+  return heroLookup.get(slug)?.name || slug
+}
+
+function compareByWinRateWithMinGames(a, b) {
+  const aMin = a.games >= 2 ? 1 : 0
+  const bMin = b.games >= 2 ? 1 : 0
+  if (bMin !== aMin) return bMin - aMin
+  if (b.winRate !== a.winRate) return (b.winRate || 0) - (a.winRate || 0)
+  return b.games - a.games
 }
 
 /**
@@ -44,6 +48,10 @@ export function computePersonalAnalytics(
   historyEntries = [],
   { heroPool = {}, heroesBySlug = new Map() } = {}
 ) {
+  const heroLookup =
+    heroesBySlug instanceof Map
+      ? heroesBySlug
+      : new Map(Object.entries(heroesBySlug || {}))
   const normalized = (Array.isArray(historyEntries) ? historyEntries : [])
     .map(normalizeHistoryEntry)
     .filter(Boolean)
@@ -107,9 +115,9 @@ export function computePersonalAnalytics(
     if (isWin) buckets[bKey].wins += 1
     else buckets[bKey].losses += 1
 
-    if (pPct >= 55 || pPct <= 45) {
+    if (pPct > 55 || pPct < 45) {
       evaluatedPredictions += 1
-      if ((pPct >= 55 && isWin) || (pPct <= 45 && !isWin)) {
+      if ((pPct > 55 && isWin) || (pPct < 45 && !isWin)) {
         correctPredictions += 1
       }
     }
@@ -150,7 +158,7 @@ export function computePersonalAnalytics(
     if (e.playedHeroSlug) {
       const rec = heroMap.get(e.playedHeroSlug) || {
         slug: e.playedHeroSlug,
-        name: heroNameOf(e.playedHeroSlug, heroesBySlug),
+        name: heroNameOf(e.playedHeroSlug, heroLookup),
         games: 0,
         wins: 0,
         losses: 0,
@@ -174,7 +182,7 @@ export function computePersonalAnalytics(
       for (const slug of enemySet) {
         const rec = nemesisMap.get(slug) || {
           slug,
-          name: heroNameOf(slug, heroesBySlug),
+          name: heroNameOf(slug, heroLookup),
           appearances: 0,
           score: 0,
         }
@@ -188,7 +196,7 @@ export function computePersonalAnalytics(
         const slug = e.nemesisHeroSlug
         const rec = nemesisMap.get(slug) || {
           slug,
-          name: heroNameOf(slug, heroesBySlug),
+          name: heroNameOf(slug, heroLookup),
           appearances: 0,
           score: 0,
         }
@@ -205,13 +213,7 @@ export function computePersonalAnalytics(
   }))
 
   const topHeroes = [...heroStats]
-    .sort((a, b) => {
-      const aMin = a.games >= 2 ? 1 : 0
-      const bMin = b.games >= 2 ? 1 : 0
-      if (bMin !== aMin) return bMin - aMin
-      if (b.winRate !== a.winRate) return (b.winRate || 0) - (a.winRate || 0)
-      return b.games - a.games
-    })
+    .sort(compareByWinRateWithMinGames)
     .slice(0, 5)
 
   const laneStats = [...laneMap.values()].map((l) => ({
@@ -222,13 +224,7 @@ export function computePersonalAnalytics(
   const bestLane =
     [...laneStats]
       .filter((l) => l.games > 0)
-      .sort((a, b) => {
-        const aMin = a.games >= 2 ? 1 : 0
-        const bMin = b.games >= 2 ? 1 : 0
-        if (bMin !== aMin) return bMin - aMin
-        if (b.winRate !== a.winRate) return (b.winRate || 0) - (a.winRate || 0)
-        return b.games - a.games
-      })[0] || null
+      .sort(compareByWinRateWithMinGames)[0] || null
 
   const nemesisList = [...nemesisMap.values()]
     .filter((n) => n.appearances >= 2)

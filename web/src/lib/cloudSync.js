@@ -41,7 +41,7 @@ export async function sendMagicLink(email) {
   const client = getCloudAuthClient()
   if (!client) throw new Error('Supabase belum dikonfigurasi.')
   const cleaned = String(email || '').trim().toLowerCase()
-  if (!cleaned || !cleaned.includes('@')) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
     throw new Error('Masukkan alamat email yang valid.')
   }
   const redirectTo =
@@ -57,7 +57,8 @@ export async function sendMagicLink(email) {
 export async function signOutCloud() {
   const client = getCloudAuthClient()
   if (!client) return
-  await client.auth.signOut()
+  const { error } = await client.auth.signOut()
+  if (error) throw new Error(error.message)
 }
 
 export async function pushCloudProfile({ heroPool, draftHistory, squadMembers = [], prefs = {}, displayName = 'Saya' }) {

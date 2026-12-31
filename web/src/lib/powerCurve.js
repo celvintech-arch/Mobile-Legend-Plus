@@ -207,12 +207,19 @@ export function summarizeHeroCurve(heroId, heroStats = [], rankTier = 'all', act
   const tierOrder = resolveTierFallbackOrder(rankTier)
   let chosenTier = null
   let chosenRow = null
-  for (const tier of tierOrder) {
-    const map = pickTimelineStatsForTier(heroStats, tier, activeWindow)
-    if (map.has(heroId)) {
-      chosenTier = tier
-      chosenRow = map.get(heroId)
-      break
+  let bestTierIdx = Infinity
+  let bestExact = false
+  for (const row of heroStats) {
+    if (row.hero_id !== heroId || !hasValidTimeline(row)) continue
+    const tIdx = tierOrder.indexOf(row.rank_tier)
+    if (tIdx === -1) continue
+    const isExact = Boolean(activeWindow && row.time_window === activeWindow)
+    if (tIdx < bestTierIdx || (tIdx === bestTierIdx && isExact && !bestExact)) {
+      chosenTier = row.rank_tier
+      chosenRow = row
+      bestTierIdx = tIdx
+      bestExact = isExact
+      if (tIdx === 0 && isExact) break
     }
   }
   if (!chosenRow) return null

@@ -12,6 +12,10 @@ export function useWakeLock() {
 
   const [enabled, setEnabled] = useState(false)
   const sentinelRef = useRef(null)
+  const enabledRef = useRef(false)
+  useEffect(() => {
+    enabledRef.current = enabled
+  }, [enabled])
 
   const release = useCallback(async () => {
     const sentinel = sentinelRef.current
@@ -30,6 +34,14 @@ export function useWakeLock() {
     try {
       if (sentinelRef.current && !sentinelRef.current.released) return true
       const sentinel = await navigator.wakeLock.request('screen')
+      if (!enabledRef.current) {
+        try {
+          await sentinel.release()
+        } catch {
+          // Abaikan jika sudah dilepas
+        }
+        return false
+      }
       sentinelRef.current = sentinel
       sentinel.addEventListener('release', () => {
         if (sentinelRef.current === sentinel) sentinelRef.current = null
@@ -52,7 +64,9 @@ export function useWakeLock() {
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && active) {
-        acquire()
+        acquire().then((ok) => {
+          if (!ok && active) setEnabled(false)
+        })
       }
     }
     document.addEventListener('visibilitychange', onVisibility)

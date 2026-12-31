@@ -18,9 +18,9 @@ export class ErrorBoundary extends Component {
     window.location.reload()
   }
 
-  handleResetCache = () => {
+  handleResetCache = async () => {
     try {
-      clearLocalCache()
+      await clearLocalCache()
     } catch {
       // Abaikan bila storage dibatasi
     }

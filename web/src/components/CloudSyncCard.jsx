@@ -9,6 +9,7 @@ import {
   signOutCloud,
 } from '../lib/cloudSync'
 import { loadSquadMembers, saveSquadMembers } from '../lib/squadPlanner'
+import { PREFS_SESSION_KEY, SQUAD_ME_NAME_KEY } from '../lib/storageKeys'
 
 export function CloudSyncCard({
   heroPool,
@@ -27,11 +28,22 @@ export function CloudSyncCard({
     if (!available) return undefined
     const client = getCloudAuthClient()
     if (!client) return undefined
-    client.auth.getSession().then(({ data }) => setSession(data?.session || null)).catch(() => {})
+    let active = true
+    client.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) setSession(data?.session || null)
+      })
+      .catch(() => {
+        if (active) setStatus({ type: 'error', text: 'Gagal memeriksa sesi Cloud Sync.' })
+      })
     const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession || null)
+      if (active) setSession(nextSession || null)
     })
-    return () => listener?.subscription?.unsubscribe()
+    return () => {
+      active = false
+      listener?.subscription?.unsubscribe()
+    }
   }, [available])
 
   if (!available) return null
@@ -55,10 +67,10 @@ export function CloudSyncCard({
     setBusy(true)
     setStatus(null)
     try {
-      const displayName = window.localStorage?.getItem('mlplus_squad_me_v1') || 'Saya'
+      const displayName = window.localStorage?.getItem(SQUAD_ME_NAME_KEY) || 'Saya'
       let prefs = {}
       try {
-        prefs = JSON.parse(window.localStorage?.getItem('mlplus_prefs_v1') || '{}')
+        prefs = JSON.parse(window.localStorage?.getItem(PREFS_SESSION_KEY) || '{}')
       } catch {
         prefs = {}
       }
@@ -90,7 +102,11 @@ export function CloudSyncCard({
       if (Array.isArray(remote.draft_history)) onReplaceHistory?.(remote.draft_history)
       if (Array.isArray(remote.squad_members)) saveSquadMembers(remote.squad_members)
       if (remote.display_name) {
-        window.localStorage?.setItem('mlplus_squad_me_v1', String(remote.display_name).slice(0, 24))
+        try {
+          window.localStorage?.setItem(SQUAD_ME_NAME_KEY, String(remote.display_name).slice(0, 24))
+        } catch {
+          // Abaikan bila localStorage dibatasi
+        }
       }
       setStatus({ type: 'success', text: 'Data cloud berhasil dipulihkan ke perangkat ini.' })
     } catch (err) {
@@ -105,6 +121,8 @@ export function CloudSyncCard({
     try {
       await signOutCloud()
       setStatus({ type: 'success', text: 'Keluar dari Cloud Sync. Data lokal tetap aman.' })
+    } catch (err) {
+      setStatus({ type: 'error', text: err?.message || 'Gagal keluar dari Cloud Sync.' })
     } finally {
       setBusy(false)
     }
@@ -126,7 +144,7 @@ export function CloudSyncCard({
 
       <div className="space-y-2.5 px-4 py-3 text-xs">
         <p className="text-[11px] leading-relaxed text-[#9A9FA9]">
-          Tanpa login semua data tetap tersimpan lokal di browser ini. Login Magic Link hanya diperlukan bila ingin menyinkronkan Hero Pool, Riwayat &amp; Squad lintas HP/laptop (memerlukan migrasi <code className="rounded bg-[#0E1013] px-1 py-0.5">migrations_v20_cloud_sync.sql</code> di Supabase).
+          Tanpa login semua data tetap tersimpan lokal di browser ini. Login Magic Link hanya diperlukan bila ingin menyinkronkan Hero Pool, Riwayat &amp; Squad lintas HP/laptop.
         </p>
 
         {session ? (

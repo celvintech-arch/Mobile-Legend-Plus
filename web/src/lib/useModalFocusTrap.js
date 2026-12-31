@@ -10,22 +10,29 @@ const FOCUSABLE_SELECTOR = [
 ].join(', ')
 
 /**
- * Mengunci navigasi Tab/Shift+Tab di dalam container modal dan mengembalikan
- * fokus ke elemen pemicu saat modal ditutup.
+ * Mengunci navigasi Tab/Shift+Tab di dalam container modal, opsional menangani
+ * tombol Escape via `onEscape`, dan mengembalikan fokus ke elemen pemicu saat ditutup.
  */
-export function useModalFocusTrap(isOpen, containerRef) {
+export function useModalFocusTrap(isOpen, containerRef, onEscape = null) {
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined
 
     const previouslyFocused = document.activeElement
 
     function onKeyDown(e) {
+      if (e.key === 'Escape' && typeof onEscape === 'function') {
+        e.preventDefault()
+        onEscape()
+        return
+      }
       if (e.key !== 'Tab') return
       const container = containerRef.current
       if (!container) return
-      const focusables = [...container.querySelectorAll(FOCUSABLE_SELECTOR)].filter(
-        (el) => el.offsetParent !== null || el === document.activeElement
-      )
+      const focusables = [...container.querySelectorAll(FOCUSABLE_SELECTOR)].filter((el) => {
+        if (el === document.activeElement) return true
+        if (typeof el.checkVisibility === 'function') return el.checkVisibility()
+        return el.getClientRects().length > 0
+      })
       if (focusables.length === 0) {
         e.preventDefault()
         return
@@ -56,5 +63,5 @@ export function useModalFocusTrap(isOpen, containerRef) {
         }
       }
     }
-  }, [isOpen, containerRef])
+  }, [isOpen, containerRef, onEscape])
 }

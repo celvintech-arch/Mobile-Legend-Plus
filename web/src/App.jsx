@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Loader2, Shield, Star, Swords, Trophy } from 'lucide-react'
 import { ACTIVE_RANK_TIERS, loadMetaBundle, readLocalCache, STANDARD_LANES } from './lib/dataCache'
 import { buildEffectiveStatsMap } from './lib/scoring'
@@ -12,18 +12,37 @@ import {
 import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
 import { canUseNativeShare, copyTextSafe, shareOrCopyLink } from './lib/shareUtils'
 import { decodeSquadInvite } from './lib/squadPlanner'
-import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep, pickSampleDraft5v5 } from './lib/draftSimulator'
-import { HeroDetailModal } from './components/HeroDetailModal'
-import { HeroPickerModal } from './components/HeroPickerModal'
+import { chooseBotHero, getBanLimitForRank, getNextSimStep, pickSampleDraft5v5 } from './lib/draftSimulator'
+import { useModalFocusTrap } from './lib/useModalFocusTrap'
 import { StatusBadge } from './components/StatusBadge'
 import { DraftPage } from './pages/DraftPage'
-import { HeroPoolPage } from './pages/HeroPoolPage'
-import { InfoMetaPage } from './pages/InfoMetaPage'
-import { TierListPage } from './pages/TierListPage'
 
-const ACTIVE_DRAFT_SESSION_KEY = 'mlplus_active_draft_v1'
-const PREFS_SESSION_KEY = 'mlplus_prefs_v1'
+const HeroDetailModal = lazy(() =>
+  import('./components/HeroDetailModal').then((m) => ({ default: m.HeroDetailModal }))
+)
+const HeroPickerModal = lazy(() =>
+  import('./components/HeroPickerModal').then((m) => ({ default: m.HeroPickerModal }))
+)
+const HeroPoolPage = lazy(() =>
+  import('./pages/HeroPoolPage').then((m) => ({ default: m.HeroPoolPage }))
+)
+const InfoMetaPage = lazy(() =>
+  import('./pages/InfoMetaPage').then((m) => ({ default: m.InfoMetaPage }))
+)
+const TierListPage = lazy(() =>
+  import('./pages/TierListPage').then((m) => ({ default: m.TierListPage }))
+)
+
+import { ACTIVE_DRAFT_SESSION_KEY, PREFS_SESSION_KEY } from './lib/storageKeys'
 const VALID_ACTIVE_RANK_IDS = new Set(ACTIVE_RANK_TIERS.map((t) => t.id))
+const ROLE_DEFAULT_LANE = {
+  Tank: 'Roam',
+  Fighter: 'EXP Lane',
+  Assassin: 'Jungle',
+  Mage: 'Mid Lane',
+  Marksman: 'Gold Lane',
+  Support: 'Roam',
+}
 
 function loadUserPrefs() {
   try {
@@ -82,19 +101,35 @@ const TABS = [
 export default function App() {
   const [activeTab, setActiveTab] = useState('draft')
   const [poolSubTab, setPoolSubTab] = useState('heroes')
-  const [meta, setMeta] = useState(() => readLocalCache())
-  const [dataSource, setDataSource] = useState(() => (readLocalCache() ? 'cache_fresh' : 'none'))
+  const [bootData] = useState(() => ({
+    cache: readLocalCache(),
+    prefs: loadUserPrefs(),
+  }))
+  const [meta, setMeta] = useState(() => bootData.cache)
+  const [dataSource, setDataSource] = useState(() =>
+    bootData.cache ? 'cache_fresh' : 'none'
+  )
   const [warning, setWarning] = useState(null)
   const [error, setError] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  const [initialPrefs] = useState(() => loadUserPrefs())
-  const [rankTier, setRankTier] = useState(initialPrefs.rankTier)
-  const [isFirstPick, setIsFirstPick] = useState(initialPrefs.isFirstPick)
-  const [skipBans, setSkipBans] = useState(initialPrefs.skipBans)
-  const [draft, setDraft] = useState(() => loadSessionDraft())
-  const [draftUndoStack, setDraftUndoStack] = useState([])
+  const [rankTier, setRankTier] = useState(bootData.prefs.rankTier)
+  const [isFirstPick, setIsFirstPick] = useState(bootData.prefs.isFirstPick)
+  const [skipBans, setSkipBans] = useState(bootData.prefs.skipBans)
+  const [draftState, setDraftState] = useState(() => ({
+    present: loadSessionDraft(),
+    past: [],
+  }))
+  const draft = draftState.present
+  const draftUndoStack = draftState.past
+  const setDraft = useCallback((updater) => {
+    setDraftState((s) => {
+      const next = typeof updater === 'function' ? updater(s.present) : updater
+      if (next === s.present) return s
+      return { present: next, past: s.past }
+    })
+  }, [])
   const [pickerTarget, setPickerTarget] = useState(null)
   const [detailHero, setDetailHero] = useState(null)
   const [detailHeroHistory, setDetailHeroHistory] = useState([])
@@ -103,6 +138,7 @@ export default function App() {
   const [toastText, setToastText] = useState('')
   const [toastAction, setToastAction] = useState(null)
   const [manualShareUrl, setManualShareUrl] = useState(null)
+  const manualShareDialogRef = useRef(null)
   const [heroPool, setHeroPool] = useState(() => loadHeroPool())
   const [draftHistory, setDraftHistory] = useState(() => loadDraftHistory())
   const [pendingSquadInvite, setPendingSquadInvite] = useState(null)
@@ -112,15 +148,23 @@ export default function App() {
     playerSide: 'ally',
     paused: false,
   })
-  const [simSecondsLeft, setSimSecondsLeft] = useState(DRAFT_FORMATS.ranked.secondsPerTurn)
   const [isBotThinking, setIsBotThinking] = useState(false)
   const hydratedFromUrlRef = useRef(false)
+  const fetchRequestIdRef = useRef(0)
+  const draftRef = useRef(draft)
+  useEffect(() => {
+    draftRef.current = draft
+  }, [draft])
+
+  useModalFocusTrap(Boolean(manualShareUrl), manualShareDialogRef, () => setManualShareUrl(null))
 
   const fetchMeta = useCallback(async (forceRefresh = false) => {
+    const reqId = ++fetchRequestIdRef.current
     if (forceRefresh) setIsRefreshing(true)
     else setIsLoading(true)
 
     const result = await loadMetaBundle({ forceRefresh })
+    if (reqId !== fetchRequestIdRef.current) return
     if (result.data) setMeta(result.data)
     setDataSource(result.source)
     setWarning(result.warning)
@@ -268,21 +312,19 @@ export default function App() {
     setDraft(parsed.draft)
     if (parsed.rankTier) setRankTier(parsed.rankTier)
     setToast('Draft dari tautan berhasil dimuat.')
-  }, [heroesBySlug])
+  }, [heroesBySlug, setDraft])
 
   const simStep = useMemo(() => {
     if (!simConfig.enabled) return null
     return getNextSimStep(simConfig.formatId, draft, rankTier, isFirstPick)
   }, [simConfig.enabled, simConfig.formatId, draft, rankTier, isFirstPick])
 
-  const simStepKey = simStep ? `${simConfig.formatId}:${simStep.stepNumber}` : null
-
   const applySimChoice = useCallback(
     (step) => {
       if (!step || heroes.length === 0) return
       const slug = chooseBotHero({
         step,
-        draft,
+        draft: draftRef.current,
         heroes,
         heroTags: meta?.heroTags || [],
         heroStats: meta?.heroStats || [],
@@ -300,15 +342,17 @@ export default function App() {
       })
       setPickerTarget(null)
     },
-    [draft, heroes, meta, rankTier, heroPool]
+    [heroes, meta, rankTier, heroPool, setDraft]
   )
 
-  // Reset countdown setiap kali giliran simulasi berpindah
-  useEffect(() => {
-    if (!simConfig.enabled || !simStepKey) return
-    const fmt = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
-    setSimSecondsLeft(fmt.secondsPerTurn)
-  }, [simConfig.enabled, simConfig.formatId, simStepKey])
+  const handleSimTimeout = useCallback(
+    (step) => {
+      if (!step) return
+      applySimChoice(step)
+      setToast(`Waktu habis — otomatis memilih untuk ${step.label}.`)
+    },
+    [applySimChoice]
+  )
 
   // Jalankan langkah Bot otomatis setelah jeda singkat
   useEffect(() => {
@@ -328,22 +372,6 @@ export default function App() {
     }, 850)
     return () => clearTimeout(timer)
   }, [simConfig.enabled, simConfig.paused, simConfig.playerSide, simStep, applySimChoice])
-
-  // Timer 30 detik per giliran simulasi
-  useEffect(() => {
-    if (!simConfig.enabled || !simStep || simConfig.paused) return undefined
-    const interval = setInterval(() => {
-      setSimSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1))
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [simConfig.enabled, simStep, simConfig.paused])
-
-  // Auto-pick ketika waktu habis pada giliran pemain
-  useEffect(() => {
-    if (!simConfig.enabled || !simStep || simConfig.paused || simSecondsLeft > 0) return
-    applySimChoice(simStep)
-    setToast(`Waktu habis — otomatis memilih untuk ${simStep.label}.`)
-  }, [simConfig.enabled, simConfig.paused, simStep, simSecondsLeft, applySimChoice])
 
   const statsByHeroId = useMemo(
     () =>
@@ -401,17 +429,24 @@ export default function App() {
     : null
 
   function commitDraftMutation(updater) {
-    const next = typeof updater === 'function' ? updater(draft) : updater
-    if (next === draft) return
-    setDraftUndoStack((stack) => [...stack.slice(-29), draft])
-    setDraft(next)
+    setDraftState((s) => {
+      const next = typeof updater === 'function' ? updater(s.present) : updater
+      if (next === s.present) return s
+      return {
+        present: next,
+        past: [...s.past.slice(-29), s.present],
+      }
+    })
   }
 
   function handleUndoDraft() {
-    if (draftUndoStack.length === 0) return
-    const previous = draftUndoStack[draftUndoStack.length - 1]
-    setDraftUndoStack((stack) => stack.slice(0, -1))
-    setDraft(previous)
+    setDraftState((s) => {
+      if (s.past.length === 0) return s
+      return {
+        present: s.past[s.past.length - 1],
+        past: s.past.slice(0, -1),
+      }
+    })
   }
 
   function handleSelectHero(slug) {
@@ -518,8 +553,6 @@ export default function App() {
   function handleRestartSim() {
     commitDraftMutation(createEmptyDraft())
     setPickerTarget(null)
-    const fmt = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
-    setSimSecondsLeft(fmt.secondsPerTurn)
     setSimConfig((prev) => ({ ...prev, enabled: true, paused: false }))
     setToast('Simulasi draft dimulai ulang.')
   }
@@ -527,15 +560,6 @@ export default function App() {
   function handleExitSim() {
     setSimConfig((prev) => ({ ...prev, enabled: false, paused: false }))
     setIsBotThinking(false)
-  }
-
-  const ROLE_DEFAULT_LANE = {
-    Tank: 'Roam',
-    Fighter: 'EXP Lane',
-    Assassin: 'Jungle',
-    Mage: 'Mid Lane',
-    Marksman: 'Gold Lane',
-    Support: 'Roam',
   }
 
   function handleTogglePoolHero(hero, activeRole) {
@@ -878,74 +902,101 @@ export default function App() {
                 activePatch={meta?.patch}
                 simConfig={simConfig}
                 simStep={simStep}
-                simSecondsLeft={simSecondsLeft}
                 isBotThinking={isBotThinking}
                 onToggleSim={handleToggleSim}
                 onChangeSimConfig={handleChangeSimConfig}
                 onToggleSimPause={() => setSimConfig((prev) => ({ ...prev, paused: !prev.paused }))}
                 onSkipSimTurn={() => applySimChoice(simStep)}
+                onSimTimeout={handleSimTimeout}
                 onRestartSim={handleRestartSim}
                 onExitSim={handleExitSim}
               />
             )}
 
             {activeTab === 'tier' && (
-              <TierListPage
-                heroes={heroes}
-                heroesById={heroesById}
-                heroStats={meta?.heroStats || []}
-                heroTags={meta?.heroTags || []}
-                heroMatchups={meta?.heroMatchups || []}
-                items={meta?.items || []}
-                statsByHeroId={statsByHeroId}
-                heroPoolSlugs={heroPoolSlugs}
-                rankTier={rankTier}
-                activeWindow={meta?.patch?.active_window || null}
-                onRankTierChange={setRankTier}
-                onSelectHeroDetail={(hero) => openDetailHero(hero)}
-                onTogglePoolHero={handleTogglePoolHero}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex min-h-[40dvh] items-center justify-center text-xs text-[#9A9FA9]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E2B455]" aria-hidden="true" />
+                    Memuat Tier List...
+                  </div>
+                }
+              >
+                <TierListPage
+                  heroes={heroes}
+                  heroesById={heroesById}
+                  heroStats={meta?.heroStats || []}
+                  heroTags={meta?.heroTags || []}
+                  heroMatchups={meta?.heroMatchups || []}
+                  items={meta?.items || []}
+                  statsByHeroId={statsByHeroId}
+                  heroPoolSlugs={heroPoolSlugs}
+                  rankTier={rankTier}
+                  activeWindow={meta?.patch?.active_window || null}
+                  onRankTierChange={setRankTier}
+                  onSelectHeroDetail={(hero) => openDetailHero(hero)}
+                  onTogglePoolHero={handleTogglePoolHero}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'pool' && (
-              <HeroPoolPage
-                heroes={heroes}
-                heroPool={heroPool}
-                heroPoolSlugs={heroPoolSlugs}
-                onToggleHero={handleTogglePoolHero}
-                onToggleHeroLane={handleToggleHeroLane}
-                onReplacePool={setHeroPool}
-                onClearPool={() => setHeroPool(createEmptyPool())}
-                heroStats={meta?.heroStats || []}
-                heroTags={meta?.heroTags || []}
-                heroMatchups={meta?.heroMatchups || []}
-                rankTier={rankTier}
-                patchId={meta?.patch?.id || '-'}
-                onLoadSquadToDraft={handleLoadSquadToDraft}
-                pendingSquadInvite={pendingSquadInvite}
-                onConsumeSquadInvite={() => setPendingSquadInvite(null)}
-                draftHistory={draftHistory}
-                onAddHistoryEntry={handleAddHistoryEntry}
-                onUpdateOutcome={handleUpdateOutcome}
-                onReplaceHistory={setDraftHistory}
-                onDeleteHistoryEntry={handleDeleteHistoryEntry}
-                activeSubTab={poolSubTab}
-                onSubTabChange={setPoolSubTab}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex min-h-[40dvh] items-center justify-center text-xs text-[#9A9FA9]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E2B455]" aria-hidden="true" />
+                    Memuat Hero Pool &amp; Squad...
+                  </div>
+                }
+              >
+                <HeroPoolPage
+                  heroes={heroes}
+                  heroPool={heroPool}
+                  heroPoolSlugs={heroPoolSlugs}
+                  onToggleHero={handleTogglePoolHero}
+                  onToggleHeroLane={handleToggleHeroLane}
+                  onReplacePool={setHeroPool}
+                  onClearPool={() => setHeroPool(createEmptyPool())}
+                  heroStats={meta?.heroStats || []}
+                  heroTags={meta?.heroTags || []}
+                  heroMatchups={meta?.heroMatchups || []}
+                  rankTier={rankTier}
+                  patchId={meta?.patch?.id || '-'}
+                  onLoadSquadToDraft={handleLoadSquadToDraft}
+                  pendingSquadInvite={pendingSquadInvite}
+                  onConsumeSquadInvite={() => setPendingSquadInvite(null)}
+                  draftHistory={draftHistory}
+                  onAddHistoryEntry={handleAddHistoryEntry}
+                  onUpdateOutcome={handleUpdateOutcome}
+                  onReplaceHistory={setDraftHistory}
+                  onDeleteHistoryEntry={handleDeleteHistoryEntry}
+                  activeSubTab={poolSubTab}
+                  onSubTabChange={setPoolSubTab}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'info' && (
-              <InfoMetaPage
-                meta={meta}
-                dataSource={dataSource}
-                warning={warning}
-                isRefreshing={isRefreshing}
-                onRefresh={() => fetchMeta(true)}
-                heroPool={heroPool}
-                draftHistory={draftHistory}
-                onReplacePool={setHeroPool}
-                onReplaceHistory={setDraftHistory}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex min-h-[40dvh] items-center justify-center text-xs text-[#9A9FA9]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E2B455]" aria-hidden="true" />
+                    Memuat Info Meta...
+                  </div>
+                }
+              >
+                <InfoMetaPage
+                  meta={meta}
+                  dataSource={dataSource}
+                  warning={warning}
+                  isRefreshing={isRefreshing}
+                  onRefresh={() => fetchMeta(true)}
+                  heroPool={heroPool}
+                  draftHistory={draftHistory}
+                  onReplacePool={setHeroPool}
+                  onReplaceHistory={setDraftHistory}
+                />
+              </Suspense>
             )}
           </>
         )}
@@ -954,7 +1005,9 @@ export default function App() {
       {/* Kotak salin manual bila clipboard & native share dibatasi browser/WebView */}
       {manualShareUrl && (
         <div
+          ref={manualShareDialogRef}
           role="dialog"
+          aria-modal="true"
           aria-label="Salin tautan draft"
           className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-lg rounded-lg border border-[#E2B455]/70 bg-[#15181E] p-3 shadow-2xl sm:bottom-6"
         >
@@ -1093,53 +1146,61 @@ export default function App() {
         </div>
       </nav>
 
-      <HeroPickerModal
-        isOpen={Boolean(pickerTarget)}
-        slotLabel={pickerTarget?.label || ''}
-        slotTone={pickerTarget?.tone || 'ally'}
-        heroes={heroes}
-        statsByHeroId={statsByHeroId}
-        usedSlugs={pickerUsedSlugs}
-        heroPoolSlugs={heroPoolSlugs}
-        currentHeroSlug={currentPickerSlug}
-        onSelect={handleSelectHero}
-        onClearSlot={handleClearSlot}
-        onClose={() => setPickerTarget(null)}
-      />
+      {pickerTarget && (
+        <Suspense fallback={null}>
+          <HeroPickerModal
+            isOpen
+            slotLabel={pickerTarget?.label || ''}
+            slotTone={pickerTarget?.tone || 'ally'}
+            heroes={heroes}
+            statsByHeroId={statsByHeroId}
+            usedSlugs={pickerUsedSlugs}
+            heroPoolSlugs={heroPoolSlugs}
+            currentHeroSlug={currentPickerSlug}
+            onSelect={handleSelectHero}
+            onClearSlot={handleClearSlot}
+            onClose={() => setPickerTarget(null)}
+          />
+        </Suspense>
+      )}
 
-      <HeroDetailModal
-        hero={detailHero}
-        stat={detailHero ? statsByHeroId.get(detailHero.id) : null}
-        statsByHeroId={statsByHeroId}
-        heroesById={heroesById}
-        heroTags={meta?.heroTags || []}
-        heroStats={meta?.heroStats || []}
-        heroMatchups={meta?.heroMatchups || []}
-        items={meta?.items || []}
-        rankTier={rankTier}
-        activeWindow={meta?.patch?.active_window || null}
-        releaseDate={meta?.patch?.release_date || null}
-        inPool={Boolean(detailHero && heroPoolSlugs.has(detailHero.slug))}
-        canQuickPick={Boolean(
-          activeTab === 'draft' &&
-          detailHero &&
-          !usedSlugs.has(detailHero.slug) &&
-          draft.allyPicks.some((s) => !s)
-        )}
-        canQuickBan={Boolean(
-          activeTab === 'draft' &&
-          detailHero &&
-          !allyBanBlockedSlugs.has(detailHero.slug) &&
-          draft.allyBans.slice(0, getBanLimitForRank(rankTier)).some((s) => !s)
-        )}
-        previousHero={detailHeroHistory[detailHeroHistory.length - 1] || null}
-        onBack={handleDetailBack}
-        onSelectHero={(hero) => openDetailHero(hero, { pushHistory: true })}
-        onTogglePool={handleTogglePoolHero}
-        onQuickPick={handleQuickPick}
-        onQuickBan={handleQuickBan}
-        onClose={() => openDetailHero(null)}
-      />
+      {detailHero && (
+        <Suspense fallback={null}>
+          <HeroDetailModal
+            hero={detailHero}
+            stat={detailHero ? statsByHeroId.get(detailHero.id) : null}
+            statsByHeroId={statsByHeroId}
+            heroesById={heroesById}
+            heroTags={meta?.heroTags || []}
+            heroStats={meta?.heroStats || []}
+            heroMatchups={meta?.heroMatchups || []}
+            items={meta?.items || []}
+            rankTier={rankTier}
+            activeWindow={meta?.patch?.active_window || null}
+            releaseDate={meta?.patch?.release_date || null}
+            inPool={Boolean(detailHero && heroPoolSlugs.has(detailHero.slug))}
+            canQuickPick={Boolean(
+              activeTab === 'draft' &&
+              detailHero &&
+              !usedSlugs.has(detailHero.slug) &&
+              draft.allyPicks.some((s) => !s)
+            )}
+            canQuickBan={Boolean(
+              activeTab === 'draft' &&
+              detailHero &&
+              !allyBanBlockedSlugs.has(detailHero.slug) &&
+              draft.allyBans.slice(0, getBanLimitForRank(rankTier)).some((s) => !s)
+            )}
+            previousHero={detailHeroHistory[detailHeroHistory.length - 1] || null}
+            onBack={handleDetailBack}
+            onSelectHero={(hero) => openDetailHero(hero, { pushHistory: true })}
+            onTogglePool={handleTogglePoolHero}
+            onQuickPick={handleQuickPick}
+            onQuickBan={handleQuickBan}
+            onClose={() => openDetailHero(null)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

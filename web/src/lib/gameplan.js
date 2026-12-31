@@ -79,25 +79,43 @@ export function computeGameplan({
     return tags.some((t) => set.has(t))
   }
 
-  const allyProfile = computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags })
-  const enemyProfile = computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags })
+  const allyProfile = computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags, bySlug })
+  const enemyProfile = computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags, bySlug })
 
-  // Identifikasi hero kunci di kedua sisi
-  const enemyEarly = enemies.filter((h) => h.power_spike === 'early' || hasTag(h, ['early_bully']))
-  const enemyLate = enemies.filter((h) => h.power_spike === 'late' || hasTag(h, ['late_scaler']))
-  const enemyHealers = enemies.filter((h) => hasTag(h, ['regen', 'shield']))
-  const enemySetup = enemies.filter((h) => hasTag(h, ['aoe_cc', 'initiator']))
-  const enemyDash = enemies.filter((h) => hasTag(h, ['dash', 'high_mobility']))
-  const enemyBurst = enemies.filter((h) => hasTag(h, ['burst', 'aoe_burst']))
-  const enemyFront = enemies.filter((h) => hasTag(h, ['frontliner']))
-  const enemySplit = enemies.filter((h) => hasTag(h, ['split_push']))
-  const enemySuppression = enemies.filter((h) => hasTag(h, ['suppression']))
+  // Identifikasi hero kunci di kedua sisi dalam 2 single-pass loop
+  const enemyEarly = []
+  const enemyLate = []
+  const enemyHealers = []
+  const enemySetup = []
+  const enemyDash = []
+  const enemyBurst = []
+  const enemyFront = []
+  const enemySplit = []
+  const enemySuppression = []
+  for (const h of enemies) {
+    if (h.power_spike === 'early' || hasTag(h, ['early_bully'])) enemyEarly.push(h)
+    if (h.power_spike === 'late' || hasTag(h, ['late_scaler'])) enemyLate.push(h)
+    if (hasTag(h, ['regen', 'shield'])) enemyHealers.push(h)
+    if (hasTag(h, ['aoe_cc', 'initiator'])) enemySetup.push(h)
+    if (hasTag(h, ['dash', 'high_mobility'])) enemyDash.push(h)
+    if (hasTag(h, ['burst', 'aoe_burst'])) enemyBurst.push(h)
+    if (hasTag(h, ['frontliner'])) enemyFront.push(h)
+    if (hasTag(h, ['split_push'])) enemySplit.push(h)
+    if (hasTag(h, ['suppression'])) enemySuppression.push(h)
+  }
 
-  const allyEarly = allies.filter((h) => h.power_spike === 'early' || hasTag(h, ['early_bully']))
-  const allyLate = allies.filter((h) => h.power_spike === 'late' || hasTag(h, ['late_scaler']))
-  const allySplit = allies.filter((h) => hasTag(h, ['split_push']))
-  const allyPoke = allies.filter((h) => hasTag(h, ['poke']))
-  const allyFront = allies.filter((h) => hasTag(h, ['frontliner', 'initiator']))
+  const allyEarly = []
+  const allyLate = []
+  const allySplit = []
+  const allyPoke = []
+  const allyFront = []
+  for (const h of allies) {
+    if (h.power_spike === 'early' || hasTag(h, ['early_bully'])) allyEarly.push(h)
+    if (h.power_spike === 'late' || hasTag(h, ['late_scaler'])) allyLate.push(h)
+    if (hasTag(h, ['split_push'])) allySplit.push(h)
+    if (hasTag(h, ['poke'])) allyPoke.push(h)
+    if (hasTag(h, ['frontliner', 'initiator'])) allyFront.push(h)
+  }
 
   // 1. Tentukan Tempo Permainan
   const earlyDiff = allyProfile.early - enemyProfile.early

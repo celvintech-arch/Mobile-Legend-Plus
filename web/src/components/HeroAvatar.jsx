@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { getInitials } from '../lib/matchupUtils'
 
 const ROLE_COLORS = {
   tank: 'bg-[#1D283A] text-[#9CC0F8] border-[#314668]',
@@ -9,18 +10,9 @@ const ROLE_COLORS = {
   support: 'bg-[#19282C] text-[#8FD0DC] border-[#2A464E]',
 }
 
-function getInitials(name = '?') {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
-  return name.slice(0, 2).toUpperCase()
-}
-
 export function HeroAvatar({ hero, size = 'md', className = '' }) {
-  const [imgFailed, setImgFailed] = useState(false)
-
-  useEffect(() => {
-    setImgFailed(false)
-  }, [hero?.icon_url])
+  const [failedUrl, setFailedUrl] = useState(null)
+  const imgFailed = Boolean(hero?.icon_url && failedUrl === hero.icon_url)
 
   const sizeClass =
     size === 'xs'
@@ -53,7 +45,7 @@ export function HeroAvatar({ hero, size = 'md', className = '' }) {
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedUrl(hero.icon_url)}
         className={`${sizeClass} shrink-0 rounded border border-[#2F3644] bg-[#12141A] object-cover ${className}`}
       />
     )
@@ -61,6 +53,7 @@ export function HeroAvatar({ hero, size = 'md', className = '' }) {
 
   return (
     <div
+      role="img"
       className={`${sizeClass} font-display flex shrink-0 items-center justify-center rounded border font-bold tracking-wider ${fallbackColor} ${className}`}
       aria-label={hero.name}
     >

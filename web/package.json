@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:scoring": "node scripts/testScoring.mjs",
+    "lint": "eslint .",
     "check:bundle": "node scripts/checkBundle.mjs",
     "backtest": "node scripts/backtestDraft.mjs"
   },
@@ -19,8 +20,12 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^4.5.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
     "tailwindcss": "^4.1.0",
     "vite": "^6.3.0"
   }

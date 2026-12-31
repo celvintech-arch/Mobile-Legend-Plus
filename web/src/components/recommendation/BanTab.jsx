@@ -1,7 +1,7 @@
 import { Ban, Star, Zap } from 'lucide-react'
 import { STANDARD_ROLES } from '../../lib/dataCache'
 import { HeroAvatar } from '../HeroAvatar'
-import { ROLE_META } from '../RoleMeta'
+import { RoleFilterBar } from '../RoleFilterBar'
 import { TierBadge } from '../TierBadge'
 
 export function BanTab({
@@ -19,31 +19,16 @@ export function BanTab({
   return (
     <div className="anim-tab flex flex-1 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
-        <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role smart ban">
-          {['ALL', ...STANDARD_ROLES].map((role) => {
-            const active = targetRole === role
-            const meta = ROLE_META[role] || ROLE_META.ALL
-            const Icon = meta.icon
-            return (
-              <button
-                key={role}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                title={role === 'ALL' ? 'Semua Role' : role}
-                onClick={() => onTargetRoleChange(role)}
-                className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
-                  active
-                    ? 'border-[#E05263] bg-[#E05263]/18 text-[#F4A6AF]'
-                    : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
-                }`}
-              >
-                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E05263]' : meta.color}`} aria-hidden="true" />
-                <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
-              </button>
-            )
-          })}
-        </div>
+        <RoleFilterBar
+          roles={['ALL', ...STANDARD_ROLES]}
+          value={targetRole}
+          onChange={onTargetRoleChange}
+          ariaLabel="Filter role smart ban"
+          allLabel="All"
+          tone="enemy"
+          buttonClassName="min-h-9 gap-1 px-2 text-[11px]"
+          labelClassName="hidden sm:inline"
+        />
 
         <button
           type="button"

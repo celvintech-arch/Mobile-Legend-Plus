@@ -1,6 +1,7 @@
 import datetime as dt
 import pathlib
 import sys
+import unittest
 
 SYNC_DIR = str(pathlib.Path(__file__).resolve().parent)
 if SYNC_DIR not in sys.path:
@@ -38,6 +39,10 @@ class FakeTable:
         self._range = (start, end)
         return self
 
+    def order(self, col, **kwargs):
+        self._order_col = col
+        return self
+
     def update(self, payload):
         self._op = "update"
         self._payload = payload
@@ -61,24 +66,36 @@ class FakeTable:
                 r for r in rows
                 if all(r.get(k) == v for k, v in self._filters.items())
             ]
+            if hasattr(self, "_order_col") and self._order_col:
+                col = self._order_col
+                res = sorted(res, key=lambda r: (r.get(col) is None, r.get(col)))
             if hasattr(self, "_range"):
                 s, e = self._range
                 res = res[s:e + 1]
             return FakeResponse(res)
         if self._op == "upsert":
             self.db["upserts"].append((self.name, self._payload))
-            if self.name == "hero_stats":
-                by_key = {
-                    (r["patch_id"], r["hero_id"], r["rank_tier"], r["time_window"]): r
-                    for r in rows
-                }
+            conflict_cols = [c.strip() for c in (self._on_conflict or "").split(",") if c.strip()]
+            if conflict_cols:
+                by_key = {tuple(r.get(c) for c in conflict_cols): r for r in rows}
                 for p in self._payload:
-                    key = (p["patch_id"], p["hero_id"], p["rank_tier"], p["time_window"])
-                    by_key[key] = dict(p)
-                self.db["hero_stats"] = list(by_key.values())
+                    key = tuple(p.get(c) for c in conflict_cols)
+                    merged = dict(by_key.get(key, {}))
+                    merged.update(p)
+                    by_key[key] = merged
+                self.db[self.name] = list(by_key.values())
             return FakeResponse(self._payload)
-        if self._op in ("update", "insert"):
-            return FakeResponse([self._payload] if self._payload else [])
+        if self._op == "update":
+            updated = []
+            for r in rows:
+                if all(r.get(k) == v for k, v in self._filters.items()):
+                    r.update(self._payload or {})
+                    updated.append(r)
+            return FakeResponse(updated)
+        if self._op == "insert":
+            items = self._payload if isinstance(self._payload, list) else ([self._payload] if self._payload else [])
+            rows.extend(dict(item) for item in items)
+            return FakeResponse(items)
         return FakeResponse([])
 
 
@@ -447,8 +464,82 @@ def main() -> int:
     assert row_tr["trend_delta_ban"] == 4.5, f"Harus pertahankan trend_delta_ban=4.5 saat jeda <12j, dapat {row_tr['trend_delta_ban']}"
     assert row_tr["trend_delta_pick"] == 0.25, f"Harus pertahankan trend_delta_pick=0.25 saat jeda <12j, dapat {row_tr['trend_delta_pick']}"
     print("PASS [L] Preserve trend_delta_ban/pick when re-sync gap < 12h OK")
+
+    # Test [M]: Numeric/date guards & hero_stats conflict-key deduplication + atomic patch switch
+    assert sync_data.to_float(True) is None, "to_float harus menolak bool"
+    assert sync_data.to_int(False) is None, "to_int harus menolak bool"
+    assert sync_data.to_float("1,234") == 1234.0, "to_float harus menangani pemisah ribuan"
+    assert sync_data.to_float(float("nan")) is None, "to_float harus menolak NaN"
+    assert sync_data.parse_iso_date("1797408000.5") == dt.datetime.fromtimestamp(1797408000.5, tz=dt.timezone.utc).date()
+    assert sync_data.parse_iso_date("2026-12-30T23:00:00-05:00") == dt.date(2026, 12, 31)
+    assert sync_data.normalize_timeline_response(
+        {"data": {"win_rate": [{"time_min": 0, "time_max": 10, "win_rate": float("nan")}]}},
+        api_lane="gold",
+    ) is None, "NaN win_rate harus ditolak"
+
+    db_m = {
+        "patches": [{"id": "2.2.38", "is_active": True, "release_date": "2026-12-16"}],
+        "heroes": [{
+            "id": 50, "slug": "fanny", "name": "Fanny",
+            "roles": ["Assassin"], "lanes": ["Jungle"],
+            "damage_type": "physical", "power_spike": "early",
+            "aliases": [], "icon_url": None, "is_active": True,
+            "external_id": 17,
+        }],
+        "hero_tags": [{"hero_id": 50}],
+        "hero_stats": [],
+        "hero_matchups": [],
+        "items": [],
+        "upserts": [],
+    }
+    payload_m = sync_data.SyncPayload(
+        patch={"id": "2.2.39", "release_date": "2026-12-30", "active_window": "1d", "is_active": True, "data_status": "early_patch", "notes": ""},
+        heroes=db_m["heroes"],
+        hero_stats=[
+            {
+                "patch_id": "2.2.39", "hero_external_id": 17, "hero_slug": "fanny", "rank_tier": "all", "time_window": "1d",
+                "win_rate": 49.0, "pick_rate": 1.0, "ban_rate": 40.0, "sample_confidence": 0.5,
+                "data_source": "rone_arena", "synced_at": morning.isoformat(),
+            },
+            {
+                "patch_id": "2.2.39", "hero_external_id": None, "hero_slug": "fanny", "rank_tier": "all", "time_window": "1d",
+                "win_rate": 50.5, "pick_rate": 1.2, "ban_rate": 42.0, "sample_confidence": 0.6,
+                "data_source": "rone_arena", "synced_at": morning.isoformat(),
+            },
+        ],
+        hero_matchups=[],
+        items=[],
+    )
+    rep_m = sync_data.sync_to_supabase(FakeClient(db_m), payload_m, morning)
+    assert rep_m["stats_upserted"] == 1, f"Duplicate hero_stats harus di-dedup menjadi 1, dapat {rep_m['stats_upserted']}"
+    active_patches = [p["id"] for p in db_m["patches"] if p.get("is_active")]
+    assert active_patches == ["2.2.39"], f"Patch aktif harus berpindah atomik ke 2.2.39, dapat {active_patches}"
+    print("PASS [M] Numeric/date guards, NaN timeline guard, hero_stats dedup & atomic patch switch OK")
     return 0
 
 
+class SyncSafetyTests(unittest.TestCase):
+    def test_all_safety_scenarios(self):
+        self.assertEqual(main(), 0)
+
+    def test_rate_limiter_thread_safety(self):
+        import concurrent.futures
+        import time
+
+        limiter = sync_data.RateLimiter(rps=20.0)  # 0.05s interval
+        timestamps = []
+
+        def _hit():
+            limiter.wait()
+            return time.monotonic()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            timestamps = sorted(pool.map(lambda _: _hit(), range(4)))
+        span = timestamps[-1] - timestamps[0]
+        self.assertGreaterEqual(span, 0.12)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        unittest.main()
     raise SystemExit(main())

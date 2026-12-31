@@ -2,7 +2,7 @@ import { Gem, Star, Swords, TriangleAlert } from 'lucide-react'
 import { STANDARD_LANES, STANDARD_ROLES } from '../../lib/dataCache'
 import { HeroAvatar } from '../HeroAvatar'
 import { LaneIcon } from '../LaneIcon'
-import { ROLE_META } from '../RoleMeta'
+import { RoleFilterBar } from '../RoleFilterBar'
 import { TierBadge } from '../TierBadge'
 
 function formatSpikeLabel(spike) {
@@ -48,31 +48,15 @@ export function PickTab({
       {/* Visual Role + Lane Icon Filter Bar + Pool Toggle */}
       <div className="space-y-1.5 border-b border-[#262B36] bg-[#12151B] px-2.5 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role rekomendasi pick">
-            {['ALL', ...STANDARD_ROLES].map((role) => {
-              const active = targetRole === role
-              const meta = ROLE_META[role] || ROLE_META.ALL
-              const Icon = meta.icon
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  title={role === 'ALL' ? 'Semua Role' : role}
-                  onClick={() => onTargetRoleChange(role)}
-                  className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-semibold ${
-                    active
-                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
-                      : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                  <span className="hidden sm:inline">{role === 'ALL' ? 'All' : role}</span>
-                </button>
-              )
-            })}
-          </div>
+          <RoleFilterBar
+            roles={['ALL', ...STANDARD_ROLES]}
+            value={targetRole}
+            onChange={onTargetRoleChange}
+            ariaLabel="Filter role rekomendasi pick"
+            allLabel="All"
+            buttonClassName="min-h-8 gap-1 px-2 text-[11px]"
+            labelClassName="hidden sm:inline"
+          />
 
           <button
             type="button"

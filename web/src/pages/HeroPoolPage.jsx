@@ -6,7 +6,7 @@ import { HeroPortraitTile } from '../components/HeroPortraitTile'
 import { LaneIcon } from '../components/LaneIcon'
 import { PersonalStatsPanel } from '../components/PersonalStatsPanel'
 import { SquadPanel } from '../components/SquadPanel'
-import { ROLE_META } from '../components/RoleMeta'
+import { RoleFilterBar } from '../components/RoleFilterBar'
 
 export function HeroPoolPage({
   heroes,
@@ -304,35 +304,15 @@ export function HeroPoolPage({
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Pilih role hero pool">
-                {STANDARD_ROLES.map((role) => {
-                  const { selected, total } = roleCounts[role] || { selected: 0, total: 0 }
-                  const isActive = role === activeRole
-                  const meta = ROLE_META[role]
-                  const Icon = meta.icon
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setActiveRole(role)}
-                      className={`press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded border px-3 text-xs font-semibold ${
-                        isActive
-                          ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
-                          : 'border-[#262B36] bg-[#15181E] text-[#B4BAC6] hover:text-white'
-                      }`}
-                    >
-                      <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                      <span>{role}</span>
-                      <span className="font-display text-xs tabular-nums">
-                        <span className={selected > 0 ? 'text-[#F1D28A]' : 'text-[#A5ACB8]'}>{selected}</span>
-                        <span className="text-[#8F96A3]">/{total}</span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+              <RoleFilterBar
+                roles={STANDARD_ROLES}
+                value={activeRole}
+                onChange={setActiveRole}
+                ariaLabel="Pilih role hero pool"
+                buttonClassName="min-h-10 px-3 text-xs"
+                containerClassName="flex gap-1.5 overflow-x-auto pb-0.5"
+                countsByRole={roleCounts}
+              />
 
               <div className="relative min-w-[180px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8F96A3]" aria-hidden="true" />

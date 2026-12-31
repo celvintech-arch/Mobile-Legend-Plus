@@ -154,7 +154,7 @@ export function getNextDraftTurn(draft, rankTier = 'all', formatOverride = null,
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i]
     if (!draft?.[step.group]?.[step.index]) {
-      const sameTypeTotal = steps.filter((s) => s.type === 'pick' ? s.type === 'pick' : s.type === step.type).length
+      const sameTypeTotal = steps.filter((s) => s.type === step.type).length
       const sameTypeNumber = steps.slice(0, i + 1).filter((s) => s.type === step.type).length
       return {
         ...step,
@@ -272,7 +272,7 @@ export function chooseBotHero({
       rankTier,
       activeWindow,
       releaseDate,
-      limit: 5,
+      limit: 3,
     })
     if (bans.length === 0) return null
     const idx = Math.min(bans.length - 1, Math.floor(rng() * Math.min(3, bans.length)))
@@ -292,9 +292,9 @@ export function chooseBotHero({
     dataStatus: activePatch?.data_status || 'live',
     targetLane: 'ALL',
     prioritizeHeroPool: false,
-    limit: 5,
+    limit: 3,
   })
-  const picks = Array.isArray(recResult) ? recResult : recResult?.recommendations || []
+  const picks = recResult?.recommendations || []
   if (picks.length === 0) return null
   const idx = Math.min(picks.length - 1, Math.floor(rng() * Math.min(3, picks.length)))
   return picks[idx]?.hero?.slug || picks[0]?.hero?.slug || null

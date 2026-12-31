@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { TrendingUp, X } from 'lucide-react'
 import { getHeroBaseBuildAdvice } from '../lib/adaptiveBuild'
 import { summarizeHeroCurve } from '../lib/powerCurve'
 import { formatTagLabel } from '../lib/tagLabels'
 import { useModalFocusTrap } from '../lib/useModalFocusTrap'
+import { buildCurveGeometry } from '../lib/curveGeometry'
 import { HeroAvatar } from './HeroAvatar'
 import { ItemBadge } from './ItemBadge'
 import { TierBadge } from './TierBadge'
@@ -29,34 +30,24 @@ function StatCompareRow({ label, valA, valB, suffix = '', higherIsBetter = true 
   )
 }
 
+import { dedupMatchupsByOther } from '../lib/matchupUtils'
+
 function getHeroTopMatchups(heroId, heroMatchups, heroesById, rankTier) {
   if (!heroId || !heroMatchups?.length) return { counters: [], synergies: [] }
-  const rankPrio = (m) => {
-    const mTier = String(m.rank_tier || 'all').toLowerCase()
-    const tierBonus = mTier === rankTier ? 0.3 : mTier === 'mythic' ? 0.2 : mTier === 'all' ? 0.1 : 0
-    return (m.source === 'manual' ? 4 : m.source === 'hybrid' ? 3 : 1) + tierBonus
-  }
-  const dedup = (rows, getOtherId) => {
-    const best = new Map()
-    for (const m of rows) {
-      const oid = getOtherId(m)
-      const prev = best.get(oid)
-      if (!prev || rankPrio(m) > rankPrio(prev)) best.set(oid, m)
-    }
-    return [...best.values()]
-  }
-  const counters = dedup(
+  const counters = dedupMatchupsByOther(
     heroMatchups.filter((m) => m.relation_type === 'counter' && m.hero_id === heroId && Number(m.delta_score) > 0),
-    (m) => m.target_hero_id
+    (m) => m.target_hero_id,
+    rankTier
   )
     .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
     .slice(0, 3)
     .map((m) => ({ ...m, other: heroesById?.get(m.target_hero_id) }))
     .filter((m) => m.other)
 
-  const synergies = dedup(
+  const synergies = dedupMatchupsByOther(
     heroMatchups.filter((m) => m.relation_type === 'synergy' && (m.hero_id === heroId || m.target_hero_id === heroId)),
-    (m) => (m.hero_id === heroId ? m.target_hero_id : m.hero_id)
+    (m) => (m.hero_id === heroId ? m.target_hero_id : m.hero_id),
+    rankTier
   )
     .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
     .slice(0, 3)
@@ -86,27 +77,12 @@ export function HeroCompareModal({
   onClose,
 }) {
   const modalRef = useRef(null)
-  const [curveLaneA, setCurveLaneA] = useState(null)
-  const [curveLaneB, setCurveLaneB] = useState(null)
+  const [curveLaneStateA, setCurveLaneStateA] = useState({ heroId: null, lane: null })
+  const [curveLaneStateB, setCurveLaneStateB] = useState({ heroId: null, lane: null })
+  const curveLaneA = curveLaneStateA.heroId === heroA?.id ? curveLaneStateA.lane : null
+  const curveLaneB = curveLaneStateB.heroId === heroB?.id ? curveLaneStateB.lane : null
 
-  useModalFocusTrap(Boolean(heroA && heroB), modalRef)
-
-  useEffect(() => {
-    setCurveLaneA(null)
-  }, [heroA?.id])
-
-  useEffect(() => {
-    setCurveLaneB(null)
-  }, [heroB?.id])
-
-  useEffect(() => {
-    if (!heroA || !heroB) return
-    function onKey(e) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [heroA, heroB, onClose])
+  useModalFocusTrap(Boolean(heroA && heroB), modalRef, onClose)
 
   const lookupById = useMemo(
     () => heroesById || new Map(heroes.map((h) => [h.id, h])),
@@ -170,28 +146,12 @@ export function HeroCompareModal({
     const ptsA = curveA?.points || []
     const ptsB = curveB?.points || []
     const basePts = ptsA.length >= ptsB.length ? ptsA : ptsB
-    if (basePts.length < 2) return null
-    const vals = []
-    for (const p of ptsA) if (p.wr != null) vals.push(p.wr)
-    for (const p of ptsB) if (p.wr != null) vals.push(p.wr)
-    if (vals.length < 2) return null
-    const W = 280
-    const H = 84
-    const padL = 26
-    const padR = 10
-    const padT = 8
-    const padB = 18
-    const innerW = W - padL - padR
-    const innerH = H - padT - padB
-    const minY = Math.floor(Math.min(...vals, 48) - 0.8)
-    const maxY = Math.ceil(Math.max(...vals, 52) + 0.8)
-    const spanY = Math.max(2, maxY - minY)
-    const xOf = (idx) => padL + (idx / Math.max(1, basePts.length - 1)) * innerW
-    const yOf = (val) => padT + (1 - (val - minY) / spanY) * innerH
-    const aPts = ptsA.map((p, i) => (p.wr != null ? `${xOf(i).toFixed(1)},${yOf(p.wr).toFixed(1)}` : null)).filter(Boolean).join(' ')
-    const bPts = ptsB.map((p, i) => (p.wr != null ? `${xOf(i).toFixed(1)},${yOf(p.wr).toFixed(1)}` : null)).filter(Boolean).join(' ')
-    const midY = yOf(50)
-    return { W, H, padL, padR, padT, innerH, minY, maxY, xOf, aPts, bPts, basePts, midY, showMid: midY >= padT && midY <= padT + innerH }
+    const geo = buildCurveGeometry(
+      [ptsA.map((p) => p.wr), ptsB.map((p) => p.wr)],
+      { pointCount: basePts.length, width: 280, height: 84, padT: 8, padB: 18 }
+    )
+    if (!geo) return null
+    return { ...geo, aPts: geo.polylines[0], bPts: geo.polylines[1], basePts }
   })()
 
   return (
@@ -285,7 +245,7 @@ export function HeroCompareModal({
                           <button
                             key={`la-${lk}`}
                             type="button"
-                            onClick={() => setCurveLaneA(lk)}
+                            onClick={() => setCurveLaneStateA({ heroId: heroA?.id, lane: lk })}
                             className={`px-1.5 py-0.5 text-[9px] font-semibold ${
                               curveA.selectedLane === lk ? 'bg-[#4D93F6] text-[#0B111B]' : 'text-[#9CC0F8] hover:text-white'
                             }`}
@@ -303,7 +263,7 @@ export function HeroCompareModal({
                           <button
                             key={`lb-${lk}`}
                             type="button"
-                            onClick={() => setCurveLaneB(lk)}
+                            onClick={() => setCurveLaneStateB({ heroId: heroB?.id, lane: lk })}
                             className={`px-1.5 py-0.5 text-[9px] font-semibold ${
                               curveB.selectedLane === lk ? 'bg-[#E05263] text-white' : 'text-[#F4A6AF] hover:text-white'
                             }`}

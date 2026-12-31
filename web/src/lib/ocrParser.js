@@ -44,7 +44,7 @@ function parseDurationFromLines(lines, headerText = '') {
       if (hasLabel) priority += 5
       if (inHeader) priority += 2
       // Hindari jam status bar HP di baris paling atas (mis. 23:59 atau 22:15 tanpa label durasi)
-      const looksLikePhoneClock = !hasLabel && idx === 0 && mm >= 20 && !inHeader
+      const looksLikePhoneClock = !hasLabel && inHeader && idx === 0 && mm >= 20
       if (looksLikePhoneClock) priority -= 4
       if (!hasLabel && mm === 23 && ss >= 50) priority -= 3
 
@@ -76,7 +76,8 @@ function parseScores(lines, headerText = '') {
 
   for (const rawLine of sourceLines) {
     const line = rawLine.trim()
-    if (!line || /\d{1,2}:\d{2}/.test(line)) {
+    if (!line) continue
+    if (/\d{1,2}:\d{2}/.test(line)) {
       // Tetap cek jika ada pola 28 - 19 terpisah dari jam
       const pairWithoutTime = line.replace(/\b\d{1,2}:\d{2}\b/g, ' ').trim()
       const m = pairWithoutTime.match(SCORE_PAIR_RE)
@@ -135,7 +136,9 @@ export function parsePostMatchText(
   rawText = '',
   { lineConfidences = [], headerText = '', bodyText = '' } = {}
 ) {
-  const combined = [headerText, bodyText, rawText].filter(Boolean).join('\n')
+  const combined = headerText || bodyText
+    ? [headerText, bodyText].filter(Boolean).join('\n')
+    : rawText
   const trimmed = combined.trim()
 
   if (!trimmed) {
@@ -194,7 +197,7 @@ export function parsePostMatchText(
   const kda = parseKda(bodyText || trimmed)
 
   // 5. Confidence keseluruhan (ambang review otomatis: < 80%)
-  let confidence = 0
+  let confidence
   if (outcome) {
     confidence = outcomeConfidence * 0.65
     if (durationLabel) confidence += hasDurationLabel ? 15 : 11

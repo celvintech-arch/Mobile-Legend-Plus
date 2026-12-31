@@ -89,7 +89,7 @@ export function PersonalStatsPanel({
     a.href = url
     a.download = `mlplus-draft-history-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
     setFeedback({ type: 'success', text: 'Riwayat draft diunduh sebagai JSON.' })
   }
 
@@ -97,18 +97,22 @@ export function PersonalStatsPanel({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    const text = await file.text()
-    const res = importDraftHistoryJson(text, draftHistory)
-    if (!res.ok) {
-      setFeedback({ type: 'error', text: res.error })
-      return
+    try {
+      const text = await file.text()
+      const res = importDraftHistoryJson(text, draftHistory)
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: res.error })
+        return
+      }
+      onReplaceHistory(res.entries)
+      setSectionOpen(true)
+      setFeedback({
+        type: 'success',
+        text: `Impor ${res.importedCount} match (dilewati: ${res.skippedCount}).`,
+      })
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Gagal membaca file JSON riwayat.' })
     }
-    onReplaceHistory(res.entries)
-    setSectionOpen(true)
-    setFeedback({
-      type: 'success',
-      text: `Impor ${res.importedCount} match (dilewati: ${res.skippedCount}).`,
-    })
   }
 
   const bestHero = analytics.topHeroes[0] || null

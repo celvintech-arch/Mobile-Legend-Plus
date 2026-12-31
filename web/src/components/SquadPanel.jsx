@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -19,10 +19,9 @@ import {
   saveSquadMembers,
 } from '../lib/squadPlanner'
 import { copyTextSafe, shareOrCopyLink } from '../lib/shareUtils'
+import { SQUAD_ME_NAME_KEY } from '../lib/storageKeys'
 import { HeroAvatar } from './HeroAvatar'
 import { LaneIcon } from './LaneIcon'
-
-const SQUAD_ME_NAME_KEY = 'mlplus_squad_me_v1'
 
 function loadMySquadName() {
   try {
@@ -47,6 +46,10 @@ export function SquadPanel({
   onConsumeSquadInvite = null,
 }) {
   const [sectionOpen, setSectionOpen] = useState(alwaysOpen)
+  const copiedTimerRef = useRef(null)
+  useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+  }, [])
   const isBodyOpen = alwaysOpen || sectionOpen
   const [myName, setMyName] = useState(() => loadMySquadName())
   const [friends, setFriends] = useState(() => loadSquadMembers())
@@ -87,28 +90,34 @@ export function SquadPanel({
       return false
     }
 
-    const existingIdx = friends.findIndex(
-      (f) => f.id === decoded.id || f.name.trim().toLowerCase() === decoded.name.trim().toLowerCase()
-    )
-    if (existingIdx !== -1) {
-      setFriends((prev) =>
-        prev.map((f, idx) =>
+    let outcome = 'added'
+    setFriends((prev) => {
+      const existingIdx = prev.findIndex(
+        (f) => f.id === decoded.id || f.name.trim().toLowerCase() === decoded.name.trim().toLowerCase()
+      )
+      if (existingIdx !== -1) {
+        outcome = 'updated'
+        return prev.map((f, idx) =>
           idx === existingIdx ? { ...f, name: decoded.name, pool: decoded.pool, preferredLanes: decoded.preferredLanes } : f
         )
-      )
-      setSectionOpen(true)
+      }
+      if (prev.length >= 4) {
+        outcome = 'full'
+        return prev
+      }
+      outcome = 'added'
+      return [...prev, decoded]
+    })
+
+    setSectionOpen(true)
+    if (outcome === 'updated') {
       setFeedback({ type: 'success', text: `Pool ${decoded.name} diperbarui (tanpa duplikat).` })
       return true
     }
-
-    if (friends.length >= 4) {
-      setSectionOpen(true)
+    if (outcome === 'full') {
       setFeedback({ type: 'error', text: 'Room sudah penuh (5/5 pemain). Hapus salah satu teman dulu.' })
       return false
     }
-
-    setFriends((prev) => [...prev, decoded])
-    setSectionOpen(true)
     setFeedback({ type: 'success', text: `${decoded.name} ditambahkan ke squad.` })
     return true
   }
@@ -143,7 +152,8 @@ export function SquadPanel({
       setCopiedType(type)
       setManualCopyText(null)
       setFeedback({ type: 'success', text: res.status === 'shared' ? `${label} dibagikan.` : `${label} disalin ke clipboard.` })
-      setTimeout(() => setCopiedType(null), 1800)
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => setCopiedType(null), 1800)
     } else if (res.status === 'manual') {
       setSectionOpen(true)
       setManualCopyText({ label, text })

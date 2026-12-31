@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { dedupMatchupsByOther } from '../lib/matchupUtils'
+import { buildCurveGeometry } from '../lib/curveGeometry'
 import { ArrowLeft, Ban, Gem, Star, Swords, TrendingUp, TriangleAlert, X } from 'lucide-react'
 import { getHeroBaseBuildAdvice } from '../lib/adaptiveBuild'
 import { summarizeHeroCurve } from '../lib/powerCurve'
@@ -44,46 +46,26 @@ export function HeroDetailModal({
   onQuickBan,
   onClose,
 }) {
-  const [curveLane, setCurveLane] = useState(null)
+  const [curveLaneState, setCurveLaneState] = useState({ heroId: null, lane: null })
+  const curveLane = curveLaneState.heroId === hero?.id ? curveLaneState.lane : null
   const modalRef = useRef(null)
 
-  useModalFocusTrap(Boolean(hero), modalRef)
+  useModalFocusTrap(Boolean(hero), modalRef, onClose)
 
-  useEffect(() => {
-    setCurveLane(null)
-  }, [hero?.id])
-
-  useEffect(() => {
-    if (!hero) return
-    function onKey(e) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [hero, onClose])
+  const timeline = useMemo(
+    () => (hero ? summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow, curveLane) : null),
+    [hero, heroStats, rankTier, activeWindow, curveLane]
+  )
 
   const details = useMemo(() => {
     if (!hero) return null
     const tags = heroTags
       .filter((t) => t.hero_id === hero.id)
       .sort((a, b) => (Number(b.weight) || 1) - (Number(a.weight) || 1))
-    const matchRankPrio = (m) => {
-      const mTier = String(m.rank_tier || 'all').toLowerCase()
-      const tierBonus = mTier === rankTier ? 0.3 : mTier === 'mythic' ? 0.2 : mTier === 'all' ? 0.1 : 0
-      return (m.source === 'manual' ? 4 : m.source === 'hybrid' ? 3 : 1) + tierBonus
-    }
-    const dedupMatchupsByOther = (rows, getOtherId) => {
-      const best = new Map()
-      for (const m of rows) {
-        const oid = getOtherId(m)
-        const prev = best.get(oid)
-        if (!prev || matchRankPrio(m) > matchRankPrio(prev)) best.set(oid, m)
-      }
-      return [...best.values()]
-    }
     const strongAgainst = dedupMatchupsByOther(
       heroMatchups.filter((m) => m.relation_type === 'counter' && m.hero_id === hero.id && Number(m.delta_score) > 0),
-      (m) => m.target_hero_id
+      (m) => m.target_hero_id,
+      rankTier
     )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
@@ -91,7 +73,8 @@ export function HeroDetailModal({
       .filter((m) => m.other)
     const counteredBy = dedupMatchupsByOther(
       heroMatchups.filter((m) => m.relation_type === 'counter' && m.target_hero_id === hero.id && Number(m.delta_score) > 0),
-      (m) => m.hero_id
+      (m) => m.hero_id,
+      rankTier
     )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
@@ -99,13 +82,13 @@ export function HeroDetailModal({
       .filter((m) => m.other)
     const synergies = dedupMatchupsByOther(
       heroMatchups.filter((m) => m.relation_type === 'synergy' && (m.hero_id === hero.id || m.target_hero_id === hero.id)),
-      (m) => (m.hero_id === hero.id ? m.target_hero_id : m.hero_id)
+      (m) => (m.hero_id === hero.id ? m.target_hero_id : m.hero_id),
+      rankTier
     )
       .sort((a, b) => Number(b.delta_score) - Number(a.delta_score))
       .slice(0, 5)
       .map((m) => ({ ...m, other: heroesById.get(m.hero_id === hero.id ? m.target_hero_id : m.hero_id) }))
       .filter((m) => m.other)
-    const timeline = summarizeHeroCurve(hero.id, heroStats, rankTier, activeWindow, curveLane)
     const effectiveMap =
       statsByHeroId && statsByHeroId.size > 0
         ? statsByHeroId
@@ -113,35 +96,20 @@ export function HeroDetailModal({
     const tierCtx = computeTierContext([...effectiveMap.values()])
     const metaSignal = classifyMetaSignal(stat, tierCtx)
     const baseBuild = getHeroBaseBuildAdvice({ hero, items })
-    return { tags, strongAgainst, counteredBy, synergies, timeline, metaSignal, baseBuild }
-  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, releaseDate, statsByHeroId, stat, curveLane])
+    return { tags, strongAgainst, counteredBy, synergies, metaSignal, baseBuild }
+  }, [hero, heroTags, heroStats, heroMatchups, heroesById, items, rankTier, activeWindow, releaseDate, statsByHeroId, stat])
 
   if (!hero || !details) return null
 
   const curveSvg = (() => {
-    if (!details.timeline) return null
-    const pts = details.timeline.points
-    const vals = pts.map((p) => p.wr).filter((v) => v != null && Number.isFinite(v))
-    if (vals.length < 2) return null
-    const W = 280
-    const H = 68
-    const padL = 26
-    const padR = 10
-    const padT = 8
-    const padB = 16
-    const innerW = W - padL - padR
-    const innerH = H - padT - padB
-    const minY = Math.floor(Math.min(...vals, 48) - 0.8)
-    const maxY = Math.ceil(Math.max(...vals, 52) + 0.8)
-    const spanY = Math.max(2, maxY - minY)
-    const xOf = (idx) => padL + (idx / Math.max(1, pts.length - 1)) * innerW
-    const yOf = (val) => padT + (1 - (val - minY) / spanY) * innerH
-    const polyline = pts
-      .map((p, i) => (p.wr != null ? `${xOf(i).toFixed(1)},${yOf(p.wr).toFixed(1)}` : null))
-      .filter(Boolean)
-      .join(' ')
-    const midY = yOf(50)
-    return { W, H, padL, padR, padT, innerH, minY, maxY, xOf, yOf, pts, polyline, midY, showMid: midY >= padT && midY <= padT + innerH }
+    if (!timeline) return null
+    const pts = timeline.points
+    const geo = buildCurveGeometry(
+      [pts.map((p) => p.wr)],
+      { pointCount: pts.length, width: 280, height: 68, padT: 8, padB: 16 }
+    )
+    if (!geo) return null
+    return { ...geo, pts, polyline: geo.polylines[0] }
   })()
 
   return (
@@ -333,16 +301,16 @@ export function HeroDetailModal({
                   <span>Win Rate per Durasi</span>
                 </span>
                 <div className="flex items-center gap-1.5">
-                  {details.timeline?.availableLanes?.length >= 2 && (
+                  {timeline?.availableLanes?.length >= 2 && (
                     <div className="inline-flex overflow-hidden rounded border border-[#2F3644] bg-[#0E1013]">
-                      {details.timeline.availableLanes.map((laneKey) => {
-                        const active = details.timeline.selectedLane === laneKey
+                      {timeline.availableLanes.map((laneKey) => {
+                        const active = timeline.selectedLane === laneKey
                         const label = laneKey === 'exp' ? 'EXP' : laneKey.charAt(0).toUpperCase() + laneKey.slice(1)
                         return (
                           <button
                             key={laneKey}
                             type="button"
-                            onClick={() => setCurveLane(laneKey)}
+                            onClick={() => setCurveLaneState({ heroId: hero?.id, lane: laneKey })}
                             className={`px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                               active ? 'bg-[#E2B455] text-[#0E1013]' : 'text-[#A5ACB8] hover:text-white'
                             }`}
@@ -353,7 +321,7 @@ export function HeroDetailModal({
                       })}
                     </div>
                   )}
-                  <span className="uppercase text-[#8F96A3]">Data: {details.timeline.tier}</span>
+                  <span className="uppercase text-[#8F96A3]">Data: {timeline.tier}</span>
                 </div>
               </div>
               <svg viewBox={`0 0 ${curveSvg.W} ${curveSvg.H}`} className="h-auto w-full rounded bg-[#0E1013]">
@@ -376,9 +344,9 @@ export function HeroDetailModal({
                   </g>
                 ))}
               </svg>
-              {details.timeline?.summaryText && (
+              {timeline?.summaryText && (
                 <p className="text-[10px] font-semibold text-[#F1D28A] tabular-nums">
-                  {details.timeline.summaryText}
+                  {timeline.summaryText}
                 </p>
               )}
             </div>

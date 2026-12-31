@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react'
 import { STANDARD_LANES, STANDARD_ROLES } from '../lib/dataCache'
 import { useModalFocusTrap } from '../lib/useModalFocusTrap'
 import { HeroPortraitTile } from './HeroPortraitTile'
-import { ROLE_META } from './RoleMeta'
+import { RoleFilterBar } from './RoleFilterBar'
 import { computeTierPower } from './TierBadge'
 
 export function HeroPickerModal({
@@ -26,7 +26,7 @@ export function HeroPickerModal({
   const searchInputRef = useRef(null)
   const modalRef = useRef(null)
 
-  useModalFocusTrap(isOpen, modalRef)
+  useModalFocusTrap(isOpen, modalRef, onClose)
 
   useEffect(() => {
     if (isOpen) {
@@ -37,16 +37,8 @@ export function HeroPickerModal({
       const timer = setTimeout(() => searchInputRef.current?.focus(), 40)
       return () => clearTimeout(timer)
     }
+    return undefined
   }, [isOpen])
-
-  useEffect(() => {
-    if (!isOpen) return
-    function onKeyDown(e) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, onClose])
 
   const filteredHeroes = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -75,15 +67,17 @@ export function HeroPickerModal({
           (Array.isArray(hero.aliases) && hero.aliases.some((a) => a.toLowerCase().includes(q)))
         )
       })
+      .map((hero) => ({
+        hero,
+        power: computeTierPower(statsByHeroId?.get(hero.id) || null),
+        inPoolRank: heroPoolSlugs.has(hero.slug) ? 0 : 1,
+      }))
       .sort((a, b) => {
-        const aPower = computeTierPower(statsByHeroId?.get(a.id) || null)
-        const bPower = computeTierPower(statsByHeroId?.get(b.id) || null)
-        if (bPower !== aPower) return bPower - aPower
-        const aInPool = heroPoolSlugs.has(a.slug) ? 0 : 1
-        const bInPool = heroPoolSlugs.has(b.slug) ? 0 : 1
-        if (aInPool !== bInPool) return aInPool - bInPool
-        return a.name.localeCompare(b.name)
+        if (b.power !== a.power) return b.power - a.power
+        if (a.inPoolRank !== b.inPoolRank) return a.inPoolRank - b.inPoolRank
+        return a.hero.name.localeCompare(b.hero.name)
       })
+      .map(({ hero }) => hero)
   }, [heroes, statsByHeroId, query, roleFilter, laneFilter, damageFilter, heroPoolSlugs])
 
   if (!isOpen) return null
@@ -164,31 +158,14 @@ export function HeroPickerModal({
             )}
           </div>
 
-          <div className="flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter role hero">
-            {['ALL', ...STANDARD_ROLES].map((role) => {
-              const active = roleFilter === role
-              const meta = ROLE_META[role] || ROLE_META.ALL
-              const Icon = meta.icon
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  title={role === 'ALL' ? 'Semua Role' : role}
-                  onClick={() => setRoleFilter(role)}
-                  className={`press-tactile inline-flex h-10 shrink-0 items-center gap-1 rounded border px-2.5 text-[11px] font-semibold ${
-                    active
-                      ? 'border-[#E2B455] bg-[#E2B455]/18 text-[#F1D28A]'
-                      : 'border-[#272C37] bg-[#0E1013] text-[#9A9FA9] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E2B455]' : meta.color}`} aria-hidden="true" />
-                  <span>{role === 'ALL' ? 'All' : role}</span>
-                </button>
-              )
-            })}
-          </div>
+          <RoleFilterBar
+            roles={['ALL', ...STANDARD_ROLES]}
+            value={roleFilter}
+            onChange={setRoleFilter}
+            ariaLabel="Filter role hero"
+            allLabel="All"
+            buttonClassName="h-10 gap-1 px-2.5 text-[11px]"
+          />
 
           <div className="flex w-full gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter lane hero">
             {['ALL', ...STANDARD_LANES].map((lane) => {

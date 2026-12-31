@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Check, Star } from 'lucide-react'
+import { getInitials } from '../lib/matchupUtils'
 import { LaneIcon } from './LaneIcon'
 import { computeTierLabel } from './TierBadge'
 
@@ -12,12 +13,6 @@ const ROLE_BG = {
   support: 'from-[#1E3B42] to-[#0F1A1D]',
 }
 
-function getInitials(name = '?') {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
-  return name.slice(0, 2).toUpperCase()
-}
-
 export function HeroPortraitTile({
   hero,
   selected = false,
@@ -27,11 +22,8 @@ export function HeroPortraitTile({
   tierStat = undefined,
   onClick,
 }) {
-  const [imgFailed, setImgFailed] = useState(false)
-
-  useEffect(() => {
-    setImgFailed(false)
-  }, [hero?.icon_url])
+  const [failedUrl, setFailedUrl] = useState(null)
+  const imgFailed = Boolean(hero?.icon_url && failedUrl === hero.icon_url)
 
   const primaryRole = (hero?.roles?.[0] || '').toLowerCase()
   const primaryLane = hero?.lanes?.[0] || ''
@@ -58,7 +50,7 @@ export function HeroPortraitTile({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedUrl(hero.icon_url)}
           className="h-full w-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
         />
       ) : (
@@ -110,8 +102,12 @@ export function HeroPortraitTile({
         </span>
       ) : (
         inPool && (
-          <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/65">
-            <Star className="h-3 w-3 fill-[#E2B455] text-[#E2B455]" aria-label="Hero andalan" />
+          <span
+            role="img"
+            aria-label="Hero andalan"
+            className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/65"
+          >
+            <Star className="h-3 w-3 fill-[#E2B455] text-[#E2B455]" aria-hidden="true" />
           </span>
         )
       )}

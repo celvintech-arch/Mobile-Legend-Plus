@@ -246,7 +246,7 @@ export async function loadMetaBundle({ forceRefresh = false } = {}) {
   }
 }
 
-export function clearLocalCache() {
-  idbDelete(CACHE_KEY)
+export async function clearLocalCache() {
   removeLegacyLocalCache()
+  return idbDelete(CACHE_KEY)
 }

@@ -30,14 +30,22 @@ import argparse
 import datetime as dt
 import json
 import logging
+import math
 import os
 import re
 import sys
-import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import requests
+
+from http_client import (
+    RateLimiter,
+    UpstreamAPIClient as _BaseUpstreamAPIClient,
+    extract_list_payload,
+    extract_total_count,
+)
 
 try:
     from dotenv import load_dotenv
@@ -146,7 +154,6 @@ VALID_WINDOWS = {"1d", "3d", "7d", "15d", "30d"}
 VALID_RANK_TIERS = {"all", "epic", "legend", "mythic", "honor", "glory", "immortal"}
 VALID_DAMAGE_TYPES = {"physical", "magic", "mixed"}
 VALID_POWER_SPIKES = {"early", "mid", "late", "balanced"}
-VALID_DATA_STATUS = {"live", "early_patch", "fallback"}
 VALID_RELATION_TYPES = {"counter", "synergy"}
 VALID_ITEM_CATEGORIES = {
     "attack", "magic", "defense", "movement",
@@ -205,27 +212,33 @@ def slugify(value: str) -> str:
 
 
 def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return default
     if isinstance(value, str):
-        cleaned = value.strip().replace("%", "").replace(",", ".")
+        cleaned = value.strip().replace("%", "")
+        if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d+)?", cleaned):
+            cleaned = cleaned.replace(",", "")
+        elif "," in cleaned and "." not in cleaned:
+            cleaned = cleaned.replace(",", ".")
         try:
-            return float(cleaned)
+            num = float(cleaned)
         except ValueError:
             return default
+        return num if math.isfinite(num) else default
     try:
-        return float(value)
+        num = float(value)
     except (TypeError, ValueError):
         return default
+    return num if math.isfinite(num) else default
 
 
 def to_int(value: Any, default: Optional[int] = None) -> Optional[int]:
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return default
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
+    num = to_float(value)
+    if num is None:
         return default
+    return int(num)
 
 
 def to_str_list(value: Any) -> list[str]:
@@ -252,11 +265,22 @@ def parse_iso_date(value: Any) -> Optional[dt.date]:
             return dt.datetime.fromtimestamp(ts, tz=dt.timezone.utc).date()
         except (OverflowError, OSError, ValueError):
             return None
-    text = str(value).strip()[:10]
-    if text.isdigit() and len(text) >= 10:
-        return parse_iso_date(int(str(value).strip()))
+    raw = str(value).strip()
+    if re.fullmatch(r"\d{10,}(\.\d+)?", raw):
+        try:
+            return parse_iso_date(float(raw))
+        except ValueError:
+            return None
+    if "T" in raw or " " in raw:
+        try:
+            parsed_dt = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if parsed_dt.tzinfo is not None:
+                parsed_dt = parsed_dt.astimezone(dt.timezone.utc)
+            return parsed_dt.date()
+        except ValueError:
+            pass
     try:
-        return dt.date.fromisoformat(text)
+        return dt.date.fromisoformat(raw[:10])
     except ValueError:
         return None
 
@@ -343,129 +367,24 @@ def chunked(items: list[dict[str, Any]], size: int = 200) -> list[list[dict[str,
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
-def extract_list_payload(payload: Any) -> list[dict[str, Any]]:
-    """Ambil list record dari berbagai bentuk pembungkus JSON API umum."""
-    if isinstance(payload, list):
-        return [r for r in payload if isinstance(r, dict)]
-    if isinstance(payload, dict):
-        for key in ("records", "data", "items", "results", "heroes", "matchups"):
-            candidate = payload.get(key)
-            if isinstance(candidate, list):
-                return [r for r in candidate if isinstance(r, dict)]
-            if isinstance(candidate, dict):
-                nested = extract_list_payload(candidate)
-                if nested:
-                    return nested
-    return []
+class UpstreamAPIClient(_BaseUpstreamAPIClient):
+    """Binding default konfigurasi env sync_data ke UpstreamAPIClient generik."""
 
-
-def extract_total_count(payload: Any) -> Optional[int]:
-    """Ambil nilai total record dari pembungkus respons Rone Arena API (data.total)."""
-    if isinstance(payload, dict):
-        data = payload.get("data")
-        if isinstance(data, dict) and data.get("total") is not None:
-            return to_int(data.get("total"))
-        if payload.get("total") is not None:
-            return to_int(payload.get("total"))
-    return None
-
-
-# ---------------------------------------------------------------------------
-# HTTP CLIENT DENGAN RATE LIMIT, RETRY & FALLBACK MIRROR
-# ---------------------------------------------------------------------------
-
-class RateLimiter:
-    def __init__(self, rps: float) -> None:
-        self.min_interval = 1.0 / max(rps, 0.1)
-        self._last_ts = 0.0
-
-    def wait(self) -> None:
-        now = time.monotonic()
-        elapsed = now - self._last_ts
-        if elapsed < self.min_interval:
-            time.sleep(self.min_interval - elapsed)
-        self._last_ts = time.monotonic()
-
-
-class UpstreamAPIClient:
     def __init__(
         self,
         primary_base: str = PRIMARY_API_BASE,
         fallback_base: str = FALLBACK_API_BASE,
         rps: float = MAX_REQUESTS_PER_SECOND,
     ) -> None:
-        self.base_urls = [u for u in dict.fromkeys([primary_base, fallback_base]) if u]
-        self.limiter = RateLimiter(rps)
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
-
-    def get_json(self, path: str, params: Optional[dict[str, Any]] = None) -> Any:
-        last_error: Optional[Exception] = None
-        rel_path = path if path.startswith("/") else f"/{path}"
-
-        for base_url in self.base_urls:
-            url = f"{base_url}{rel_path}"
-            for attempt in range(1, HTTP_MAX_RETRIES + 1):
-                self.limiter.wait()
-                try:
-                    resp = self.session.get(url, params=params, timeout=HTTP_TIMEOUT_SECONDS)
-                    if resp.status_code == 429 or 500 <= resp.status_code < 600:
-                        retry_after_raw = (resp.headers.get("Retry-After") or "").strip()
-                        if retry_after_raw.isdigit():
-                            wait_s = max(2, min(int(retry_after_raw), 60))
-                        elif resp.status_code == 429:
-                            wait_s = min(5 * (2 ** attempt), 45)
-                        else:
-                            wait_s = min(2 ** attempt, 10)
-                        logger.warning(
-                            "HTTP %s dari %s (percobaan %d/%d), tunggu %ds...",
-                            resp.status_code, url, attempt, HTTP_MAX_RETRIES, wait_s,
-                        )
-                        if attempt < HTTP_MAX_RETRIES:
-                            time.sleep(wait_s)
-                        last_error = RuntimeError(f"HTTP {resp.status_code} from {url}")
-                        continue
-                    resp.raise_for_status()
-                    return resp.json()
-                except (requests.RequestException, ValueError) as exc:
-                    last_error = exc
-                    wait_s = min(2 ** attempt, 10)
-                    logger.warning(
-                        "Gagal akses %s (percobaan %d/%d): %s",
-                        url, attempt, HTTP_MAX_RETRIES, exc,
-                    )
-                    if attempt < HTTP_MAX_RETRIES:
-                        time.sleep(wait_s)
-            logger.warning("Beralih ke mirror berikutnya setelah gagal di %s", base_url)
-
-        raise RuntimeError(f"Semua endpoint API gagal untuk path '{rel_path}': {last_error}")
-
-    def get_paginated_records(
-        self,
-        path: str,
-        params: Optional[dict[str, Any]] = None,
-        page_size: int = API_PAGE_SIZE,
-        max_pages: int = 20,
-    ) -> list[dict[str, Any]]:
-        """Ambil seluruh halaman endpoint berpagination (size/index 1-based)."""
-        records: list[dict[str, Any]] = []
-        base_params = dict(params or {})
-        total: Optional[int] = None
-
-        for page_idx in range(1, max_pages + 1):
-            req_params = {**base_params, "size": page_size, "index": page_idx}
-            payload = self.get_json(path, params=req_params)
-            batch = extract_list_payload(payload)
-            if total is None:
-                total = extract_total_count(payload)
-            if not batch:
-                break
-            records.extend(batch)
-            if total is not None and len(records) >= total:
-                break
-            if total is None and len(batch) < page_size:
-                break
-        return records
+        super().__init__(
+            primary_base=primary_base,
+            fallback_base=fallback_base,
+            rps=rps,
+            timeout_seconds=HTTP_TIMEOUT_SECONDS,
+            max_retries=HTTP_MAX_RETRIES,
+            page_size=API_PAGE_SIZE,
+            user_agent=USER_AGENT,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -674,7 +593,11 @@ def normalize_hero_stats(
             pick_rate = normalize_rate(item.get("pick_rate"), is_ratio=False)
             ban_rate = normalize_rate(item.get("ban_rate"), is_ratio=False)
 
-        sample_count = to_float(item.get("match_count") or item.get("sample_count") or item.get("games"))
+        raw_sample = next(
+            (item.get(k) for k in ("match_count", "sample_count", "games") if item.get(k) is not None),
+            None,
+        )
+        sample_count = to_float(raw_sample)
         dedup_key = f"ext:{hero_ext_id}" if hero_ext_id is not None else f"slug:{hero_slug}"
 
         rows_by_key[dedup_key] = {
@@ -783,7 +706,8 @@ def normalize_matchups(
         hero_slug = str(item.get("hero_slug") or slugify(str(item.get("hero_name") or ""))).strip().lower()
         target_slug = str(item.get("target_slug") or slugify(str(item.get("target_name") or ""))).strip().lower()
         rel_type = str(item.get("relation_type") or item.get("type") or "").strip().lower()
-        delta_score = to_float(item.get("delta_score") or item.get("delta"))
+        raw_delta = item.get("delta_score") if item.get("delta_score") is not None else item.get("delta")
+        delta_score = to_float(raw_delta)
         reason = item.get("reason")
 
         if not hero_slug or not target_slug or hero_slug == target_slug:
@@ -929,7 +853,7 @@ def normalize_timeline_response(raw: Any, api_lane: str) -> Optional[dict[str, A
         if t_min is None or raw_wr is None:
             continue
         wr_pct = raw_wr * 100.0 if 0.0 <= raw_wr <= 1.0 else raw_wr
-        if wr_pct < 0.0 or wr_pct > 100.0:
+        if not (0.0 <= wr_pct <= 100.0):
             continue
         points.append({
             "min": t_min,
@@ -1075,6 +999,7 @@ def fetch_live_payload(
         tl_ok = 0
         tl_skipped = 0
         tl_failed = 0
+        tl_tasks: list[tuple[dict[str, Any], str, str, Any, str, bool]] = []
         for rank_tier in target_ranks:
             for h in heroes:
                 stat_row = stats_lookup.get((h["slug"], rank_tier))
@@ -1088,52 +1013,54 @@ def fetch_live_payload(
                     tl_skipped += 1
                     continue
                 ident = h["external_id"] if h["external_id"] is not None else h["slug"]
-                try:
-                    tl_raw = client.get_json(
-                        API_ENDPOINTS["hero_timeline"].format(hero_identifier=ident),
-                        params={"lane": api_lane, "rank": rank_tier},
-                    )
-                    normalized_tl = normalize_timeline_response(tl_raw, api_lane)
-                    if normalized_tl:
-                        stat_row["timeline_wr"] = normalized_tl["timeline_wr"]
-                        stat_row["timeline_lane"] = normalized_tl["timeline_lane"]
-                        stat_row["timeline_total_wr"] = normalized_tl["timeline_total_wr"]
-                        by_lane = dict(stat_row.get("timeline_wr_by_lane") or {})
-                        by_lane[api_lane] = {
-                            "total_wr": normalized_tl["timeline_total_wr"],
-                            "buckets": normalized_tl["timeline_wr"],
-                        }
-                        stat_row["timeline_wr_by_lane"] = by_lane
-                        tl_ok += 1
-                    else:
-                        tl_failed += 1
-                except Exception as exc:
-                    tl_failed += 1
-                    logger.debug("Timeline gagal untuk %s (%s/%s): %s", h["name"], rank_tier, api_lane, exc)
+                tl_tasks.append((stat_row, h["name"], rank_tier, ident, api_lane, True))
 
-                # Multi-lane timeline (v1.8a): tarik lane ke-2 untuk 30 hero flex di refresh pagi
+                # Multi-lane timeline (v1.8a): tarik lane ke-2 untuk hero flex di refresh pagi
                 extra_lanes: list[str] = []
                 for raw_l in (h.get("lanes") or [])[1:]:
                     mapped = LANE_TO_TIMELINE_PARAM.get(str(raw_l or "").strip().lower())
                     if mapped and mapped != api_lane and mapped not in extra_lanes:
                         extra_lanes.append(mapped)
                 for sec_lane in extra_lanes[:1]:
-                    try:
-                        sec_raw = client.get_json(
-                            API_ENDPOINTS["hero_timeline"].format(hero_identifier=ident),
-                            params={"lane": sec_lane, "rank": rank_tier},
-                        )
-                        sec_tl = normalize_timeline_response(sec_raw, sec_lane)
-                        if sec_tl:
-                            by_lane = dict(stat_row.get("timeline_wr_by_lane") or {})
-                            by_lane[sec_lane] = {
-                                "total_wr": sec_tl["timeline_total_wr"],
-                                "buckets": sec_tl["timeline_wr"],
-                            }
-                            stat_row["timeline_wr_by_lane"] = by_lane
-                            tl_ok += 1
-                    except Exception as exc:
-                        logger.debug("Timeline lane-2 gagal untuk %s (%s/%s): %s", h["name"], rank_tier, sec_lane, exc)
+                    tl_tasks.append((stat_row, h["name"], rank_tier, ident, sec_lane, False))
+
+        def _fetch_one_timeline(task: tuple[dict[str, Any], str, str, Any, str, bool]):
+            stat_row, h_name, rank_tier, ident, api_lane, is_primary = task
+            try:
+                tl_raw = client.get_json(
+                    API_ENDPOINTS["hero_timeline"].format(hero_identifier=ident),
+                    params={"lane": api_lane, "rank": rank_tier},
+                )
+                return stat_row, api_lane, is_primary, normalize_timeline_response(tl_raw, api_lane), None
+            except Exception as exc:
+                return stat_row, api_lane, is_primary, None, (h_name, rank_tier, exc)
+
+        if tl_tasks:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                futures = [pool.submit(_fetch_one_timeline, task) for task in tl_tasks]
+                for fut in as_completed(futures):
+                    stat_row, api_lane, is_primary, norm_tl, err = fut.result()
+                    if err is not None:
+                        h_name, rank_tier, exc = err
+                        if is_primary:
+                            tl_failed += 1
+                        logger.debug("Timeline gagal untuk %s (%s/%s): %s", h_name, rank_tier, api_lane, exc)
+                        continue
+                    if not norm_tl:
+                        if is_primary:
+                            tl_failed += 1
+                        continue
+                    if is_primary:
+                        stat_row["timeline_wr"] = norm_tl["timeline_wr"]
+                        stat_row["timeline_lane"] = norm_tl["timeline_lane"]
+                        stat_row["timeline_total_wr"] = norm_tl["timeline_total_wr"]
+                    by_lane = dict(stat_row.get("timeline_wr_by_lane") or {})
+                    by_lane[api_lane] = {
+                        "total_wr": norm_tl["timeline_total_wr"],
+                        "buckets": norm_tl["timeline_wr"],
+                    }
+                    stat_row["timeline_wr_by_lane"] = by_lane
+                    tl_ok += 1
         logger.info(
             "Timeline win-rate selesai untuk ranks=%s (ok=%d, skip/cooldown=%d, gagal=%d).",
             target_ranks, tl_ok, tl_skipped, tl_failed,
@@ -1339,12 +1266,15 @@ def validate_payload(
 # SUPABASE WRITER (PAKAI SECRET KEY DI SERVER / GITHUB ACTIONS)
 # ---------------------------------------------------------------------------
 
-def fetch_all_rows(query_factory, page_size: int = 1000) -> list[dict[str, Any]]:
+def fetch_all_rows(query_factory, page_size: int = 1000, order_by: Optional[str] = None) -> list[dict[str, Any]]:
     """Ambil seluruh baris dengan pagination .range() agar tidak terpotong batas default 1000 baris."""
     all_rows: list[dict[str, Any]] = []
     offset = 0
     while True:
-        resp = query_factory().range(offset, offset + page_size - 1).execute()
+        query = query_factory()
+        if order_by:
+            query = query.order(order_by)
+        resp = query.range(offset, offset + page_size - 1).execute()
         batch = resp.data or []
         all_rows.extend(batch)
         if len(batch) < page_size:
@@ -1498,15 +1428,15 @@ def build_patch_drift_report(
         if (curr_pr is not None and curr_pr < 0.2) or (curr_conf is not None and curr_conf < 0.25):
             continue
 
-        d_wr = round(to_float(s.get("win_rate")) - to_float(prev.get("win_rate")), 2) if (
-            to_float(s.get("win_rate")) is not None and to_float(prev.get("win_rate")) is not None
-        ) else 0.0
-        d_br = round(to_float(s.get("ban_rate")) - to_float(prev.get("ban_rate")), 2) if (
-            to_float(s.get("ban_rate")) is not None and to_float(prev.get("ban_rate")) is not None
-        ) else 0.0
-        d_pr = round(to_float(s.get("pick_rate")) - to_float(prev.get("pick_rate")), 2) if (
-            to_float(s.get("pick_rate")) is not None and to_float(prev.get("pick_rate")) is not None
-        ) else 0.0
+        curr_wr = to_float(s.get("win_rate"))
+        prev_wr = to_float(prev.get("win_rate"))
+        curr_br = to_float(s.get("ban_rate"))
+        prev_br = to_float(prev.get("ban_rate"))
+        prev_pr = to_float(prev.get("pick_rate"))
+
+        d_wr = round(curr_wr - prev_wr, 2) if (curr_wr is not None and prev_wr is not None) else 0.0
+        d_br = round(curr_br - prev_br, 2) if (curr_br is not None and prev_br is not None) else 0.0
+        d_pr = round(curr_pr - prev_pr, 2) if (curr_pr is not None and prev_pr is not None) else 0.0
 
         if abs(d_wr) >= DRIFT_WR_THRESHOLD or abs(d_br) >= DRIFT_BR_THRESHOLD or abs(d_pr) >= DRIFT_PR_THRESHOLD:
             mag = round(abs(d_wr) * 2.0 + abs(d_br) * 0.8 + abs(d_pr) * 2.0, 2)
@@ -1548,24 +1478,32 @@ def build_patch_drift_report(
             if "exp" in lane.lower() and lane != "EXP Lane":
                 non_canonical_exp_lane += 1
 
-    timeline_coverage: dict[str, dict[str, int]] = {}
-    for tier in ("all", "mythic"):
-        # Hitung dari baris final pasca-merge last_known_good (prev_stats_rows + new_stats)
-        merged_tl: dict[str, bool] = {}
-        for src in ((prev_stats_rows or []), (new_stats or [])):
-            for s in src:
-                if not isinstance(s, dict) or str(s.get("rank_tier") or "").lower() != tier:
-                    continue
-                slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
-                if not slug:
-                    continue
-                has_tl = s.get("timeline_wr") is not None
-                merged_tl[slug] = bool(merged_tl.get(slug, False) or has_tl)
+    timeline_coverage: dict[str, dict[str, int]] = {
+        tier: {"covered": 0, "total": 0} for tier in ("all", "mythic")
+    }
+    active_window = new_patch.get("active_window") if isinstance(new_patch, dict) else None
+    merged_tl_by_tier: dict[str, dict[str, bool]] = {"all": {}, "mythic": {}}
+    for src in ((prev_stats_rows or []), (new_stats or [])):
+        for s in src:
+            if not isinstance(s, dict):
+                continue
+            tier = str(s.get("rank_tier") or "").lower()
+            if tier not in merged_tl_by_tier:
+                continue
+            if active_window and s.get("time_window") and s.get("time_window") != active_window:
+                continue
+            slug = s.get("hero_slug") or id_to_slug.get(s.get("hero_id"))
+            if not slug:
+                continue
+            has_tl = s.get("timeline_wr") is not None
+            merged_tl_by_tier[tier][slug] = bool(merged_tl_by_tier[tier].get(slug, False) or has_tl)
+    for tier, covered_map in merged_tl_by_tier.items():
         timeline_coverage[tier] = {
-            "covered": sum(1 for v in merged_tl.values() if v),
-            "total": len(merged_tl),
+            "covered": sum(1 for v in covered_map.values() if v),
+            "total": len(covered_map),
         }
 
+    unique_untagged = sorted(set(heroes_without_tags))
     return {
         "patch_changed": patch_changed,
         "prev_patch_id": prev_patch_id,
@@ -1576,8 +1514,8 @@ def build_patch_drift_report(
         "meta_shifts": meta_shifts,
         "health": {
             "heroes_total": len(effective_heroes),
-            "heroes_without_tags": sorted(set(heroes_without_tags)),
-            "heroes_without_tags_count": len(set(heroes_without_tags)),
+            "heroes_without_tags": unique_untagged,
+            "heroes_without_tags_count": len(unique_untagged),
             "non_canonical_exp_lane": non_canonical_exp_lane,
             "timeline_coverage": timeline_coverage,
         },
@@ -1666,24 +1604,21 @@ def sync_to_supabase(
     }
     now_iso = now_utc.isoformat()
 
-    # 1. Cek patch aktif sebelumnya & aktifkan patch saat ini (patuh pada uq_patches_single_active)
-    prev_patches_resp = client.table("patches").select("id, is_active").eq("is_active", True).execute()
-    prev_active_ids = [r["id"] for r in (prev_patches_resp.data or [])]
+    # 1. Baca patch aktif & metadata patch target dalam 1 query tanpa menonaktifkan patch lama lebih awal
     patch_id = payload.patch["id"]
-
-    if prev_active_ids and patch_id not in prev_active_ids:
-        report["patch_changed"] = True
-        for old_id in prev_active_ids:
-            client.table("patches").update({"is_active": False}).eq("id", old_id).execute()
-        logger.info("Patch aktif berganti: %s -> %s", prev_active_ids, patch_id)
-
-    existing_target_resp = (
+    all_patches_resp = (
         client.table("patches")
-        .select("release_date, notes")
-        .eq("id", patch_id)
+        .select("id, is_active, release_date, notes")
         .execute()
     )
-    existing_target = (existing_target_resp.data or [{}])[0]
+    all_patches = all_patches_resp.data or []
+    prev_active_ids = [r["id"] for r in all_patches if r.get("is_active")]
+    existing_target_row = next((r for r in all_patches if r.get("id") == patch_id), None)
+    is_patch_switch = bool(prev_active_ids and patch_id not in prev_active_ids)
+    if is_patch_switch:
+        report["patch_changed"] = True
+
+    existing_target = existing_target_row or {}
     resolved_release_date = parse_iso_date(payload.patch["release_date"] or existing_target.get("release_date"))
     active_window, data_status = compute_adaptive_window(resolved_release_date, now_utc.date())
     payload.patch["active_window"] = active_window
@@ -1697,12 +1632,19 @@ def sync_to_supabase(
         "notes": payload.patch["notes"] or existing_target.get("notes"),
         "last_synced_at": now_iso,
     }
-    client.table("patches").upsert(patch_row, on_conflict="id").execute()
+    # Pastikan baris patch target sudah ada untuk FK hero_stats/hero_matchups,
+    # tanpa mencap last_synced_at atau menggeser patch aktif sebelum semua data selesai ditulis.
+    if existing_target_row is None:
+        client.table("patches").upsert(
+            {**patch_row, "is_active": False, "last_synced_at": None},
+            on_conflict="id",
+        ).execute()
 
     # 2. Upsert heroes (jaga damage_type, power_spike, aliases & icon_url kurasi manual)
     existing_heroes_rows = fetch_all_rows(
         lambda: client.table("heroes")
-        .select("id, slug, name, roles, lanes, damage_type, power_spike, aliases, icon_url, external_id")
+        .select("id, slug, name, roles, lanes, damage_type, power_spike, aliases, icon_url, external_id"),
+        order_by="id",
     )
     existing_heroes = {r["slug"]: r for r in existing_heroes_rows}
     ext_owner_hero = {
@@ -1817,6 +1759,13 @@ def sync_to_supabase(
             "synced_at": s["synced_at"],
         })
 
+    # Dedup by conflict key agar batch upsert Postgres tidak pernah gagal akibat duplikat
+    dedup_stats: dict[tuple[str, int, str, str], dict[str, Any]] = {
+        (r["patch_id"], r["hero_id"], r["rank_tier"], r["time_window"]): r
+        for r in stats_rows_to_upsert
+    }
+    stats_rows_to_upsert = list(dedup_stats.values())
+
     for batch in chunked(stats_rows_to_upsert, size=200):
         client.table("hero_stats").upsert(
             batch,
@@ -1907,6 +1856,13 @@ def sync_to_supabase(
             client.table("items").upsert(batch, on_conflict="slug").execute()
         report["items_upserted"] = len(item_rows)
 
+    # 5b. Finalisasi aktivasi patch & last_synced_at SETELAH seluruh tabel data berhasil ditulis
+    if is_patch_switch:
+        for old_id in prev_active_ids:
+            client.table("patches").update({"is_active": False}).eq("id", old_id).execute()
+        logger.info("Patch aktif berganti: %s -> %s", prev_active_ids, patch_id)
+    client.table("patches").upsert(patch_row, on_conflict="id").execute()
+
     # 6. Hitung drift & health audit secara defensif (tidak pernah menggagalkan sync utama)
     try:
         drift_heroes = []
@@ -1947,7 +1903,8 @@ def send_discord_alert(message: str) -> None:
     if not webhook_url:
         return
     try:
-        requests.post(webhook_url, json={"content": message[:1900]}, timeout=10)
+        resp = requests.post(webhook_url, json={"content": message[:1900]}, timeout=10)
+        resp.raise_for_status()
     except requests.RequestException as exc:
         logger.warning("Gagal mengirim notifikasi Discord: %s", exc)
 
@@ -2044,7 +2001,7 @@ def main() -> int:
     supabase_client = None
     existing_hero_count = 0
     cooldown_active = False
-    skip_timeline_keys: set[tuple[str, str]] = set()
+    skip_timeline_keys: set[tuple[str, str, str]] = set()
 
     if not args.dry_run:
         supabase_client = create_supabase_client()
@@ -2066,12 +2023,15 @@ def main() -> int:
             payload = build_mock_payload(now_utc)
         else:
             api_client = UpstreamAPIClient()
-            payload = fetch_live_payload(
-                api_client,
-                now_utc,
-                skip_timeline_keys=skip_timeline_keys,
-                timeline_cooldown_active=cooldown_active,
-            )
+            try:
+                payload = fetch_live_payload(
+                    api_client,
+                    now_utc,
+                    skip_timeline_keys=skip_timeline_keys,
+                    timeline_cooldown_active=cooldown_active,
+                )
+            finally:
+                api_client.close()
     except Exception as exc:
         msg = f"[MLBB Sync GAGAL] Error mengambil data upstream ({args.source}): {exc}"
         logger.error(msg)

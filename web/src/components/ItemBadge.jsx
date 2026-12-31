@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 const ITEM_FRAME = {
   attack: 'border-[#9E3F3F] bg-[#211314] text-[#F4B4B8]',
@@ -10,13 +10,11 @@ const ITEM_FRAME = {
 }
 
 export function ItemBadge({ item }) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    setImgFailed(false)
-    setOpen(false)
-  }, [item?.slug, item?.icon_url])
+  const itemKey = `${item?.slug || ''}:${item?.icon_url || ''}`
+  const [failedKey, setFailedKey] = useState(null)
+  const [openKey, setOpenKey] = useState(null)
+  const imgFailed = failedKey === itemKey
+  const open = openKey === itemKey
 
   const frameStyle = ITEM_FRAME[item?.category] || ITEM_FRAME.defense
   const hasNote = Boolean(item?.note && item.note !== item.name)
@@ -25,7 +23,7 @@ export function ItemBadge({ item }) {
     <span className="inline-flex max-w-full flex-col items-start gap-1">
       <button
         type="button"
-        onClick={() => hasNote && setOpen((v) => !v)}
+        onClick={() => hasNote && setOpenKey((v) => (v === itemKey ? null : itemKey))}
         aria-expanded={hasNote ? open : undefined}
         title={item?.note || item?.name}
         className={`press-tactile inline-flex items-center gap-1.5 rounded border py-1 pl-1 pr-2 text-left text-[11px] font-semibold ${
@@ -41,7 +39,7 @@ export function ItemBadge({ item }) {
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedKey(itemKey)}
             className="h-6 w-6 shrink-0 rounded-sm bg-black/40 object-cover"
           />
         ) : (

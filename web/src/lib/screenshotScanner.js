@@ -140,6 +140,8 @@ export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
   const { headerCanvas, bodyCanvas } = await preprocessPostMatchImage(file)
 
   report('Memuat mesin OCR...', 32)
+  const deadline = Date.now() + OCR_TIMEOUT_MS
+  const remainingMs = () => Math.max(1000, deadline - Date.now())
   let worker = null
   let timedOut = false
   let workerError = null
@@ -161,7 +163,7 @@ export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
 
     const activeWorker = await withTimeout(
       initPromise,
-      OCR_TIMEOUT_MS,
+      remainingMs(),
       'Waktu tunggu mesin OCR habis. Periksa koneksi internet untuk pemakaian pertama.'
     ).catch((err) => {
       timedOut = true
@@ -175,14 +177,14 @@ export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
     report('Membaca hasil match...', 58)
     const headerRes = await withTimeout(
       activeWorker.recognize(headerCanvas),
-      OCR_TIMEOUT_MS,
+      remainingMs(),
       'Waktu baca header match habis. Coba gambar dengan resolusi lebih ringan.'
     )
 
     report('Membaca skor & K/D/A...', 80)
     const bodyRes = await withTimeout(
       activeWorker.recognize(bodyCanvas),
-      OCR_TIMEOUT_MS,
+      remainingMs(),
       'Waktu baca area skor habis. Coba gambar yang lebih jelas.'
     )
 
@@ -208,12 +210,12 @@ export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
       throw err
     }
     if (/fetch|network|offline|failed to load/i.test(msg)) {
-      throw new Error('Mesin OCR gagal mengunduh model bahasa. Periksa koneksi internet untuk pemakaian pertama.')
+      throw new Error('Mesin OCR gagal mengunduh model bahasa. Periksa koneksi internet untuk pemakaian pertama.', { cause: err })
     }
     if (msg.includes('gambar') || msg.includes('15 MB') || msg.includes('Dimensi')) {
       throw err
     }
-    throw new Error('Gagal membaca screenshot. Pastikan gambar tajam dan menampilkan layar hasil match.')
+    throw new Error('Gagal membaca screenshot. Pastikan gambar tajam dan menampilkan layar hasil match.', { cause: err })
   } finally {
     timedOut = true
     if (worker) {

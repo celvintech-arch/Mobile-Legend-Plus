@@ -6,14 +6,10 @@
 
 const MIN_SHIFT_CONFIDENCE = 0.25
 
-function computeShiftScore(stat) {
-  if (!stat) return 0
-  const dBan = stat.trend_delta_ban != null ? Number(stat.trend_delta_ban) : 0
-  const dPick = stat.trend_delta_pick != null ? Number(stat.trend_delta_pick) : 0
-  const safeBan = Number.isFinite(dBan) ? dBan : 0
-  const safePick = Number.isFinite(dPick) ? dPick : 0
-  // Skala pick rate lebih kecil (~0.2-2%) dibanding ban rate (~2-15%)
-  return safeBan + safePick * 4.5
+function parseFiniteDelta(val) {
+  if (val == null) return 0
+  const n = Number(val)
+  return Number.isFinite(n) ? n : 0
 }
 
 export function computeMetaShifts(heroes = [], statsByHeroId = new Map(), { limit = 4 } = {}) {
@@ -29,13 +25,10 @@ export function computeMetaShifts(heroes = [], statsByHeroId = new Map(), { limi
         : pr / (pr + 0.8)
     if (conf < MIN_SHIFT_CONFIDENCE) continue
 
-    const dBan = stat.trend_delta_ban != null && Number.isFinite(Number(stat.trend_delta_ban))
-      ? Number(stat.trend_delta_ban)
-      : 0
-    const dPick = stat.trend_delta_pick != null && Number.isFinite(Number(stat.trend_delta_pick))
-      ? Number(stat.trend_delta_pick)
-      : 0
-    const score = computeShiftScore(stat)
+    const dBan = parseFiniteDelta(stat.trend_delta_ban)
+    const dPick = parseFiniteDelta(stat.trend_delta_pick)
+    // Skala pick rate lebih kecil (~0.2-2%) dibanding ban rate (~2-15%)
+    const score = dBan + dPick * 4.5
     if (Math.abs(score) < 0.8) continue
 
     rows.push({

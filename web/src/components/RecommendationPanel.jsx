@@ -80,95 +80,91 @@ export function RecommendationPanel({
     else if (phaseKey === 'done') setSubTab('plan')
   }, [nextTurnType, isDraftComplete])
 
-  const pickResult = useMemo(
-    () =>
-      getDraftRecommendations({
-        heroes,
-        heroTags,
-        heroStats,
-        heroMatchups,
-        draft,
-        heroPool,
-        rankTier,
-        activeWindow: activePatch?.active_window || null,
-        releaseDate: activePatch?.release_date || null,
-        dataStatus: activePatch?.data_status || 'live',
-        targetLane,
-        targetRole,
-        prioritizeHeroPool: prioritizePool,
-        limit: 12,
-      }),
-    [heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetLane, targetRole, prioritizePool]
-  )
+  const visibleTabs = isDraftComplete ? MATCH_TABS : DRAFT_TABS
+  const effectiveSubTab = visibleTabs.some((t) => t.id === subTab)
+    ? subTab
+    : visibleTabs[0].id
 
-  const banRecommendations = useMemo(
-    () =>
-      getSmartBanRecommendations({
-        heroes,
-        heroMatchups,
-        heroStats,
-        draft,
-        heroPool,
-        rankTier,
-        activeWindow: activePatch?.active_window || null,
-        releaseDate: activePatch?.release_date || null,
-        targetRole,
-        prioritizeHeroPool: prioritizePool,
-        limit: 12,
-      }),
-    [heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool]
-  )
+  const pickResult = useMemo(() => {
+    if (effectiveSubTab !== 'pick') return { recommendations: [], threatFlags: [] }
+    return getDraftRecommendations({
+      heroes,
+      heroTags,
+      heroStats,
+      heroMatchups,
+      draft,
+      heroPool,
+      rankTier,
+      activeWindow: activePatch?.active_window || null,
+      releaseDate: activePatch?.release_date || null,
+      dataStatus: activePatch?.data_status || 'live',
+      targetLane,
+      targetRole,
+      prioritizeHeroPool: prioritizePool,
+      limit: 12,
+    })
+  }, [effectiveSubTab, heroes, heroTags, heroStats, heroMatchups, draft, heroPool, rankTier, activePatch, targetLane, targetRole, prioritizePool])
 
-  const buildAdvice = useMemo(
-    () =>
-      getAdaptiveBuildAdvice({
-        heroes,
-        heroTags,
-        items,
-        enemyPickSlugs: draft.enemyPicks,
-        allyPickSlugs: draft.allyPicks,
-        selectedHeroSlug: effectiveBuildHeroSlug,
-        buildVariant: effectiveBuildHeroSlug === 'bane' ? baneBuildVariant : null,
-      }),
-    [heroes, heroTags, items, draft.enemyPicks, draft.allyPicks, effectiveBuildHeroSlug, baneBuildVariant]
-  )
+  const banRecommendations = useMemo(() => {
+    if (effectiveSubTab !== 'ban') return []
+    return getSmartBanRecommendations({
+      heroes,
+      heroMatchups,
+      heroStats,
+      draft,
+      heroPool,
+      rankTier,
+      activeWindow: activePatch?.active_window || null,
+      releaseDate: activePatch?.release_date || null,
+      targetRole,
+      prioritizeHeroPool: prioritizePool,
+      limit: 12,
+    })
+  }, [effectiveSubTab, heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch, targetRole, prioritizePool])
 
-  const gameplan = useMemo(
-    () =>
-      computeGameplan({
-        allyPickSlugs: draft.allyPicks,
-        enemyPickSlugs: draft.enemyPicks,
-        heroes,
-        heroTags,
-        activePatch,
-      }),
-    [draft.allyPicks, draft.enemyPicks, heroes, heroTags, activePatch]
-  )
+  const buildAdvice = useMemo(() => {
+    if (!isDraftComplete) return { flags: [] }
+    return getAdaptiveBuildAdvice({
+      heroes,
+      heroTags,
+      items,
+      enemyPickSlugs: draft.enemyPicks,
+      allyPickSlugs: draft.allyPicks,
+      selectedHeroSlug: effectiveBuildHeroSlug,
+      buildVariant: effectiveBuildHeroSlug === 'bane' ? baneBuildVariant : null,
+    })
+  }, [isDraftComplete, heroes, heroTags, items, draft.enemyPicks, draft.allyPicks, effectiveBuildHeroSlug, baneBuildVariant])
 
-  const laneDuels = useMemo(
-    () =>
-      buildLaneDuels({
-        heroes,
-        heroTags,
-        heroStats,
-        matchups: heroMatchups,
-        allyPickSlugs: draft.allyPicks,
-        enemyPickSlugs: draft.enemyPicks,
-        rankTier,
-        activeWindow: activePatch?.active_window || null,
-      }),
-    [heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier, activePatch]
-  )
+  const gameplan = useMemo(() => {
+    if (!isDraftComplete) return { ready: false }
+    return computeGameplan({
+      allyPickSlugs: draft.allyPicks,
+      enemyPickSlugs: draft.enemyPicks,
+      heroes,
+      heroTags,
+      activePatch,
+    })
+  }, [isDraftComplete, draft.allyPicks, draft.enemyPicks, heroes, heroTags, activePatch])
+
+  const laneDuels = useMemo(() => {
+    if (effectiveSubTab !== 'duel') return { duels: [] }
+    return buildLaneDuels({
+      heroes,
+      heroTags,
+      heroStats,
+      matchups: heroMatchups,
+      allyPickSlugs: draft.allyPicks,
+      enemyPickSlugs: draft.enemyPicks,
+      rankTier,
+      activeWindow: activePatch?.active_window || null,
+    })
+  }, [effectiveSubTab, heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier, activePatch])
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
   const hasEmptyAllyBan = draft.allyBans.slice(0, banLimit).some((s) => !s)
   const hasUrgentBuildThreat = buildAdvice.flags.some(
     (f) => f.severity === 'high' || f.id === 'anti_heal'
   )
-  const visibleTabs = isDraftComplete ? MATCH_TABS : DRAFT_TABS
-  const effectiveSubTab = visibleTabs.some((t) => t.id === subTab)
-    ? subTab
-    : visibleTabs[0].id
 
   return (
     <section

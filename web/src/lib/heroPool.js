@@ -53,7 +53,7 @@ export function exportHeroPoolJson(pool) {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
 export function parseImportedHeroPool(rawText, validSlugsSet = null) {

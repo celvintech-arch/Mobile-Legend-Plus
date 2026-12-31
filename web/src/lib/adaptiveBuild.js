@@ -9,150 +9,18 @@
  */
 
 import { getCuratedItems, getItemsByTag } from './itemFilters.js'
+import {
+  ARCHETYPE_LABELS,
+  HERO_BUILD_OVERRIDES,
+  MAGIC_OFFENSIVE_SLUGS,
+  OASIS_ELIGIBLE_HERO_SLUGS,
+  PHYSICAL_OFFENSIVE_SLUGS,
+  SQUISHY_SURVIVAL_SLUGS,
+  TANK_ONLY_DEF_SLUGS,
+  ULT_RELIANT_HERO_SLUGS,
+} from './adaptiveBuildData.js'
 
-const ARCHETYPE_LABELS = {
-  tank_roam: 'Tank / Roam',
-  fighter: 'Fighter',
-  marksman: 'Marksman',
-  mage: 'Mage',
-  assassin: 'Assassin',
-  team: 'Semua Role',
-}
-
-/**
- * Override build per hero untuk mekanik unik yang tidak terwakili oleh role standar.
- */
-export const HERO_BUILD_OVERRIDES = {
-  marcel: {
-    archetype: 'tank_roam',
-    damageProfile: 'defense_scaling',
-    avoidItemSlugs: [
-      'sea-halberd',
-      'malefic-roar',
-      'malefic-gun',
-      'demon-hunter-sword',
-      'rose-gold-meteor',
-      'wind-of-nature',
-      'glowing-wand',
-      'divine-glaive',
-      'genius-wand',
-      'blood-wings',
-      'wishing-lantern',
-      'clock-of-destiny',
-    ],
-    preferredItemSlugs: [
-      'thunder-belt',
-      'dominance-ice',
-      'antique-cuirass',
-      'athenas-shield',
-      'blade-armor',
-      'oracle',
-      'immortality',
-      'radiant-armor',
-    ],
-    note: 'Marcel mengonversi defense ke damage/utilitas — fokus item Tank/Defense, hindari item damage fisik biasa.',
-  },
-  edith: {
-    archetype: 'tank_roam',
-    damageProfile: 'defense_scaling',
-    avoidItemSlugs: [
-      'sea-halberd',
-      'malefic-roar',
-      'malefic-gun',
-      'demon-hunter-sword',
-      'rose-gold-meteor',
-      'wind-of-nature',
-      'glowing-wand',
-      'divine-glaive',
-      'genius-wand',
-      'blood-wings',
-      'wishing-lantern',
-      'clock-of-destiny',
-      'winter-crown',
-    ],
-    preferredItemSlugs: [
-      'thunder-belt',
-      'oracle',
-      'dominance-ice',
-      'antique-cuirass',
-      'athenas-shield',
-      'blade-armor',
-      'chastise-pauldron',
-      'radiant-armor',
-      'immortality',
-    ],
-    note: 'Primal Wrath mengubah tiap Extra Phys/Magic Def menjadi 3.5 Magic Power — fokus Thunder Belt, Oracle (shield amp) & defense.',
-  },
-}
-
-const PHYSICAL_OFFENSIVE_SLUGS = new Set([
-  'sea-halberd',
-  'malefic-roar',
-  'malefic-gun',
-  'demon-hunter-sword',
-  'rose-gold-meteor',
-  'wind-of-nature',
-  // Batch 11 Tier-3 physical items
-  'war-axe',
-  'endless-battle',
-  'corrosion-scythe',
-  'golden-staff',
-  'haas-claws',
-  'blade-of-despair',
-  'sky-piercer',
-])
-
-const MAGIC_OFFENSIVE_SLUGS = new Set([
-  'glowing-wand',
-  'divine-glaive',
-  'genius-wand',
-  'blood-wings',
-  'wishing-lantern',
-  'clock-of-destiny',
-  // Batch 11 Tier-3 magic items
-  'ice-queen-wand',
-  'enchanted-talisman',
-  'concentrated-energy',
-  'holy-crystal',
-])
-
-const TANK_ONLY_DEF_SLUGS = new Set([
-  'blade-armor',
-  'chastise-pauldron',
-  'cursed-helmet',
-  'guardian-helmet',
-  'thunder-belt',
-])
-
-const ULT_RELIANT_HERO_SLUGS = new Set([
-  'angela',
-  'estes',
-  'floryn',
-  'diggie',
-  'atlas',
-  'tigreal',
-  'chip',
-  'kaja',
-  'zetian',
-  'vexana',
-  'valentina',
-])
-
-const SQUISHY_SURVIVAL_SLUGS = new Set([
-  'wind-of-nature',
-  'rose-gold-meteor',
-  'winter-crown',
-  'blood-wings',
-])
-
-const OASIS_ELIGIBLE_HERO_SLUGS = new Set([
-  'rafaela',
-  'estes',
-  'floryn',
-  'angela',
-  'mathilda',
-  'minotaur',
-])
+export { HERO_BUILD_OVERRIDES }
 
 function buildEnemyTagSummary(enemies, heroTags) {
   const tagMap = new Map()
@@ -451,8 +319,8 @@ function rankAndMapItems(items, recipient, prioritySlugs = [], limit = 6) {
     }))
 }
 
-function findCatalogEntry(allItems, slug, fallbackName, fallbackCategory, fallbackNote) {
-  const found = allItems.find((it) => it.slug === slug)
+function findCatalogEntry(itemBySlug, slug, fallbackName, fallbackCategory, fallbackNote) {
+  const found = itemBySlug instanceof Map ? itemBySlug.get(slug) : itemBySlug.find((it) => it.slug === slug)
   if (found) {
     return {
       slug: found.slug,
@@ -472,6 +340,7 @@ function findCatalogEntry(allItems, slug, fallbackName, fallbackCategory, fallba
 }
 
 function buildSpellAndEmblemAdvice(summary, recipient, allItems) {
+  const itemBySlug = new Map(allItems.map((it) => [it.slug, it]))
   const isSquishy = recipient.archetype === 'marksman' || recipient.archetype === 'mage' || recipient.archetype === 'assassin'
   const isTankLike = recipient.archetype === 'tank_roam'
   const hasSuppression = summary.suppressionHeroes.length > 0
@@ -479,7 +348,7 @@ function buildSpellAndEmblemAdvice(summary, recipient, allItems) {
   const spellPicks = []
   const addSpell = (slug, name, note) => {
     if (spellPicks.some((s) => s.slug === slug)) return
-    spellPicks.push(findCatalogEntry(allItems, slug, name, 'battle_spell', note))
+    spellPicks.push(findCatalogEntry(itemBySlug, slug, name, 'battle_spell', note))
   }
 
   if (summary.ccCount >= 2 && isSquishy) {
@@ -510,7 +379,7 @@ function buildSpellAndEmblemAdvice(summary, recipient, allItems) {
   const emblemPicks = []
   const addEmblem = (slug, name, note) => {
     if (emblemPicks.some((e) => e.slug === slug)) return
-    emblemPicks.push(findCatalogEntry(allItems, slug, name, 'emblem', note))
+    emblemPicks.push(findCatalogEntry(itemBySlug, slug, name, 'emblem', note))
   }
 
   if (isTankLike) {
@@ -575,7 +444,7 @@ function buildBootsAdvice(summary, recipient, allItems) {
   const isTankOrFighter = recipient.archetype === 'tank_roam' || recipient.archetype === 'fighter'
   const isAssassin = recipient.archetype === 'assassin'
 
-  let pick = null
+  let pick
   if (summary.ccCount >= 2) {
     pick = {
       slug: 'tough-boots',
@@ -676,18 +545,16 @@ export function getAdaptiveBuildAdvice({
   heroTags = [],
   items = [],
   enemyPickSlugs = [],
-  allyPickSlugs = [],
+  allyPickSlugs: _allyPickSlugs = [],
   selectedHeroSlug = null,
   selectedRole = null,
   buildVariant = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const enemies = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
-  const effectiveHeroSlug =
-    selectedHeroSlug || (Array.isArray(allyPickSlugs) ? null : null)
   const recipient = resolveRecipient({
     heroes,
-    selectedHeroSlug: effectiveHeroSlug,
+    selectedHeroSlug,
     selectedRole,
     buildVariant,
   })
@@ -764,9 +631,12 @@ export function getAdaptiveBuildAdvice({
         icon_url: it.icon_url || null,
         note: it.reason_template || 'Lepas & kebal sementara dari crowd control',
       }))
-    const mergedAntiCc = [...antiCcSpells, ...antiCcItems].filter(
-      (it, idx, arr) => arr.findIndex((x) => x.slug === it.slug) === idx
-    )
+    const seenAntiCc = new Set()
+    const mergedAntiCc = [...antiCcSpells, ...antiCcItems].filter((it) => {
+      if (seenAntiCc.has(it.slug)) return false
+      seenAntiCc.add(it.slug)
+      return true
+    })
     const orderedAntiCc = mergedAntiCc
       .sort((a, b) => {
         const ai = ccPriority.indexOf(a.slug)

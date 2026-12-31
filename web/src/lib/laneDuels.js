@@ -131,31 +131,34 @@ function extractLaneBuckets(row, laneKey) {
   return Array.isArray(row.timeline_wr) ? row.timeline_wr : []
 }
 
-function getHeroTimelineRow(heroId, heroStats = [], rankTier = 'all', activeWindow = null) {
+function buildTimelineRowMap(heroStats = [], rankTier = 'all', activeWindow = null) {
   const order = []
   for (const t of [rankTier || 'all', 'mythic', 'all']) {
     if (t && !order.includes(t)) order.push(t)
   }
-  for (const tier of order) {
-    const exact = heroStats.find(
-      (r) =>
-        r.hero_id === heroId &&
-        r.rank_tier === tier &&
-        (!activeWindow || r.time_window === activeWindow) &&
-        hasAnyTimelineData(r)
-    )
-    if (exact) return exact
-    const fallback = heroStats.find(
-      (r) => r.hero_id === heroId && r.rank_tier === tier && hasAnyTimelineData(r)
-    )
-    if (fallback) return fallback
+  const byHero = new Map()
+  const chosenTierIdx = new Map()
+  const exactWindowMatched = new Set()
+
+  for (const row of heroStats) {
+    if (!hasAnyTimelineData(row)) continue
+    const tIdx = order.indexOf(row.rank_tier)
+    if (tIdx === -1) continue
+    const isExact = Boolean(activeWindow && row.time_window === activeWindow)
+    const hid = row.hero_id
+    const prevIdx = chosenTierIdx.has(hid) ? chosenTierIdx.get(hid) : Infinity
+    if (tIdx < prevIdx || (tIdx === prevIdx && isExact && !exactWindowMatched.has(hid))) {
+      byHero.set(hid, row)
+      chosenTierIdx.set(hid, tIdx)
+      if (isExact) exactWindowMatched.add(hid)
+    }
   }
-  return null
+  return byHero
 }
 
-function computeLaneTimelineEdge(allyId, enemyId, heroStats = [], rankTier = 'all', activeWindow = null, laneLabel = null) {
-  const aRow = getHeroTimelineRow(allyId, heroStats, rankTier, activeWindow)
-  const eRow = getHeroTimelineRow(enemyId, heroStats, rankTier, activeWindow)
+function computeLaneTimelineEdge(allyId, enemyId, timelineRowMap, laneLabel = null) {
+  const aRow = timelineRowMap.get(allyId) || null
+  const eRow = timelineRowMap.get(enemyId) || null
   if (!aRow || !eRow) return { avgDiff: null, edgeLabel: null }
 
   const laneKey = laneLabelToApiKey(laneLabel)
@@ -163,11 +166,15 @@ function computeLaneTimelineEdge(allyId, enemyId, heroStats = [], rankTier = 'al
   const eBuckets = extractLaneBuckets(eRow, laneKey)
   if (aBuckets.length === 0 || eBuckets.length === 0) return { avgDiff: null, edgeLabel: null }
 
+  const enemyBucketByKey = new Map()
+  for (const x of eBuckets) {
+    enemyBucketByKey.set(`${Number(x.min)}:${x.max == null ? '' : Number(x.max)}`, x)
+  }
+
   const diffs = []
   for (const p of aBuckets) {
-    const q = eBuckets.find(
-      (x) => Number(x.min) === Number(p.min) && ((p.max == null && x.max == null) || Number(x.max) === Number(p.max))
-    )
+    const key = `${Number(p.min)}:${p.max == null ? '' : Number(p.max)}`
+    const q = enemyBucketByKey.get(key)
     if (p.wr == null || q?.wr == null) continue
     const d = Number(p.wr) - Number(q.wr)
     if (Number.isFinite(d)) diffs.push({ min: Number(p.min), max: p.max, diff: d })
@@ -228,6 +235,7 @@ export function buildLaneDuels({
     all: buildStrictTierStatLookup(heroStats, 'all', activeWindow),
     mythic: buildStrictTierStatLookup(heroStats, 'mythic', activeWindow),
   }
+  const timelineRowMap = buildTimelineRowMap(heroStats, rankTier, activeWindow)
 
   return DUEL_LANES.map(({ id: lane, shortLabel }) => {
     const ally = allyByLane.get(lane) || null
@@ -307,9 +315,7 @@ export function buildLaneDuels({
     const { avgDiff: timelineDiff, edgeLabel: timelineEdge } = computeLaneTimelineEdge(
       ally.id,
       enemy.id,
-      heroStats,
-      rankTier,
-      activeWindow,
+      timelineRowMap,
       lane
     )
     if (timelineDiff != null) {

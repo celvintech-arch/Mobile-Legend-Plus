@@ -1,19 +1,57 @@
+import { useEffect, useRef, useState } from 'react'
 import { Bot, Pause, Play, RotateCcw, SkipForward, Timer, X } from 'lucide-react'
 import { DRAFT_FORMATS } from '../lib/draftSimulator'
 
 export function DraftSimulatorBar({
   simConfig,
   currentStep,
-  secondsLeft,
   isBotThinking,
   onChangeConfig,
   onTogglePause,
   onSkipBot,
+  onTimeout,
   onOpenCurrentStep,
   onRestart,
   onExit,
 }) {
   const format = DRAFT_FORMATS[simConfig.formatId] || DRAFT_FORMATS.ranked
+  const stepKey = currentStep ? `${simConfig.formatId}:${currentStep.stepNumber}` : null
+  const [timerState, setTimerState] = useState(() => ({
+    stepKey,
+    secondsLeft: format.secondsPerTurn,
+  }))
+  const firedStepKeyRef = useRef(null)
+  const onTimeoutRef = useRef(onTimeout)
+  useEffect(() => {
+    onTimeoutRef.current = onTimeout
+  }, [onTimeout])
+
+  const secondsLeft =
+    timerState.stepKey === stepKey ? timerState.secondsLeft : format.secondsPerTurn
+
+  useEffect(() => {
+    if (!currentStep || !stepKey || simConfig.paused) return undefined
+    setTimerState((prev) =>
+      prev.stepKey === stepKey ? prev : { stepKey, secondsLeft: format.secondsPerTurn }
+    )
+    const interval = setInterval(() => {
+      setTimerState((prev) => {
+        const base = prev.stepKey === stepKey ? prev.secondsLeft : format.secondsPerTurn
+        const next = base <= 1 ? 0 : base - 1
+        return { stepKey, secondsLeft: next }
+      })
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [currentStep, stepKey, simConfig.paused, format.secondsPerTurn])
+
+  useEffect(() => {
+    if (!currentStep || !stepKey || simConfig.paused) return
+    if (timerState.stepKey !== stepKey || timerState.secondsLeft > 0) return
+    if (firedStepKeyRef.current === stepKey) return
+    firedStepKeyRef.current = stepKey
+    onTimeoutRef.current?.(currentStep)
+  }, [currentStep, stepKey, simConfig.paused, timerState])
+
   const pct = Math.max(0, Math.min(100, (secondsLeft / format.secondsPerTurn) * 100))
   const isPlayerTurn =
     currentStep &&
@@ -38,10 +76,11 @@ export function DraftSimulatorBar({
             onChange={(e) => onChangeConfig({ formatId: e.target.value })}
             className="min-h-8 rounded border border-[#3A3528] bg-[#111318] px-2 text-[11px] font-semibold text-[#ECEEF2]"
           >
-            <option value="ranked">Ranked 10-Ban</option>
-            <option value="legend">Legend (8 Ban)</option>
-            <option value="epic">Epic (6 Ban)</option>
-            <option value="mpl">MPL / Turnamen</option>
+            {Object.entries(DRAFT_FORMATS).map(([id, fmt]) => (
+              <option key={id} value={id}>
+                {fmt.label}
+              </option>
+            ))}
           </select>
 
           <select

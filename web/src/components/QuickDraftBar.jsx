@@ -99,15 +99,16 @@ export function QuickDraftBar({
   }, [query, isEffectiveBan, nextTurn?.side, heroes, heroMatchups, heroStats, draft, heroPool, rankTier, activePatch])
 
   const blockedSlugsForTurn = useMemo(() => {
-    if (!isEffectiveBan || !nextTurn?.group) return usedSlugs
+    const turnGroup = nextTurn?.group
+    if (!isEffectiveBan || !turnGroup) return usedSlugs
     const set = new Set()
-    for (const group of [nextTurn.group, 'allyPicks', 'enemyPicks']) {
+    for (const group of [turnGroup, 'allyPicks', 'enemyPicks']) {
       for (const slug of draft[group] || []) {
         if (slug) set.add(slug)
       }
     }
     return set
-  }, [isEffectiveBan, nextTurn?.group, draft, usedSlugs])
+  }, [isEffectiveBan, nextTurn, draft, usedSlugs])
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -124,19 +125,18 @@ export function QuickDraftBar({
           (Array.isArray(hero.aliases) && hero.aliases.some((a) => a.toLowerCase().includes(q)))
         )
       })
+      .map((hero) => ({
+        hero,
+        startsScore: q ? (hero.name.toLowerCase().startsWith(q) || hero.slug.startsWith(q) ? 0 : 1) : 0,
+        power: computeTierPower(statsByHeroId?.get(hero.id) || null),
+      }))
       .sort((a, b) => {
-        if (q) {
-          const aStarts = a.name.toLowerCase().startsWith(q) || a.slug.startsWith(q) ? 0 : 1
-          const bStarts = b.name.toLowerCase().startsWith(q) || b.slug.startsWith(q) ? 0 : 1
-          if (aStarts !== bStarts) return aStarts - bStarts
-        }
-        const aPower = computeTierPower(statsByHeroId?.get(a.id) || null)
-        const bPower = computeTierPower(statsByHeroId?.get(b.id) || null)
-        if (bPower !== aPower) return bPower - aPower
-        return a.name.localeCompare(b.name)
+        if (q && a.startsScore !== b.startsScore) return a.startsScore - b.startsScore
+        if (b.power !== a.power) return b.power - a.power
+        return a.hero.name.localeCompare(b.hero.name)
       })
       .slice(0, 8)
-      .map((hero) => ({ hero, tag: null }))
+      .map(({ hero }) => ({ hero, tag: null }))
   }, [query, livePickSlugs, liveBanChips, heroes, statsByHeroId, blockedSlugsForTurn])
 
   function commitPick(slug) {

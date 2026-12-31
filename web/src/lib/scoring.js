@@ -8,6 +8,38 @@
  */
 
 import { assignOptimalLanes, laneLabelToApiKey } from './laneAssignment.js'
+import {
+  buildEffectiveStatsMap,
+  buildMatchupIndex,
+  buildStatsMap,
+  buildTagMap,
+  clamp,
+  classifyMetaSignal,
+  CONFIDENCE_K_PICK_RATE,
+  computePatchAgeDays,
+  computeTierContext,
+  getPickRateOpts,
+  getTagMatchupMultiplier,
+  LOW_PICK_STABILIZE_THRESHOLD,
+  MATCHUP_PR_SHRINK_K,
+  MIN_PATCH_AGE_FOR_15D_DAYS,
+  normalizeMatchupDelta,
+  TAG_MATCHUP_MULTIPLIER,
+} from './statsUtils.js'
+
+export {
+  buildEffectiveStatsMap,
+  buildMatchupIndex,
+  classifyMetaSignal,
+  computePatchAgeDays,
+  computeTierContext,
+  getTagMatchupMultiplier,
+  LOW_PICK_STABILIZE_THRESHOLD,
+  MATCHUP_PR_SHRINK_K,
+  MIN_PATCH_AGE_FOR_15D_DAYS,
+  normalizeMatchupDelta,
+  TAG_MATCHUP_MULTIPLIER,
+}
 
 export const DRAFT_PHASE_WEIGHTS = {
   first_pick: {
@@ -27,106 +59,7 @@ export const DRAFT_PHASE_WEIGHTS = {
   },
 }
 
-const CONFIDENCE_K_PICK_RATE = 0.8
 const LOW_PICK_RATE_THRESHOLD = 0.3
-const MIN_SIGNAL_CONFIDENCE = 0.25
-const MIN_SIGNAL_PICK_RATE = 0.2
-
-function computePercentile(sortedValues, pct) {
-  if (!sortedValues.length) return 0
-  if (sortedValues.length === 1) return sortedValues[0]
-  const pos = (sortedValues.length - 1) * pct
-  const base = Math.floor(pos)
-  const rest = pos - base
-  const next = sortedValues[base + 1]
-  return next !== undefined ? sortedValues[base] + rest * (next - sortedValues[base]) : sortedValues[base]
-}
-
-/**
- * Hitung ringkasan distribusi statistik dalam satu rank tier agar
- * klasifikasi sinyal meta (Trap Pick / Hidden Gem) adaptif antar-tier.
- */
-export function computeTierContext(stats = []) {
-  const valid = []
-  for (const s of stats) {
-    if (!s || s.win_rate == null) continue
-    valid.push({
-      wr: Number(s.win_rate),
-      pr: s.pick_rate != null ? Number(s.pick_rate) : 0,
-      br: s.ban_rate != null ? Number(s.ban_rate) : 0,
-    })
-  }
-  if (valid.length === 0) {
-    return { count: 0, avgWr: 50, wrP25: 48, wrP75: 52, prMedian: 0.65, prP75: 1.0, brP75: 15 }
-  }
-
-  const wrs = valid.map((v) => v.wr).sort((a, b) => a - b)
-  const prs = valid.map((v) => v.pr).sort((a, b) => a - b)
-  const brs = valid.map((v) => v.br).sort((a, b) => a - b)
-  const avgWr = wrs.reduce((acc, v) => acc + v, 0) / wrs.length
-
-  return {
-    count: valid.length,
-    avgWr: Number(avgWr.toFixed(2)),
-    wrP25: Number(computePercentile(wrs, 0.25).toFixed(2)),
-    wrP75: Number(computePercentile(wrs, 0.75).toFixed(2)),
-    prMedian: Number(computePercentile(prs, 0.5).toFixed(2)),
-    prP75: Number(computePercentile(prs, 0.75).toFixed(2)),
-    brP75: Number(computePercentile(brs, 0.75).toFixed(2)),
-  }
-}
-
-/**
- * Klasifikasi sinyal meta relatif terhadap distribusi rank tier aktif:
- * - `trap_pick`: populer (pick rate tinggi / ban tidak ekstrem) namun WR jelas di bawah rata-rata tier.
- * - `hidden_gem`: pick rate rendah/moderat namun WR tinggi & sampel cukup terpercaya.
- * Mengembalikan null bila sampel terlalu kecil atau performa netral.
- */
-export function classifyMetaSignal(stat, tierContext = null) {
-  if (!stat || stat.win_rate == null) return null
-
-  const wr = Number(stat.win_rate)
-  const pr = stat.pick_rate != null ? Number(stat.pick_rate) : 0
-  const br = stat.ban_rate != null ? Number(stat.ban_rate) : 0
-  const conf =
-    stat.sample_confidence != null
-      ? Math.max(0, Math.min(1, Number(stat.sample_confidence)))
-      : pr / (pr + CONFIDENCE_K_PICK_RATE)
-
-  // Guard sampel minimum agar tidak melabeli noise awal/jarang pick
-  if (conf < MIN_SIGNAL_CONFIDENCE || pr < MIN_SIGNAL_PICK_RATE) {
-    return null
-  }
-
-  const ctx =
-    tierContext && tierContext.count > 0
-      ? tierContext
-      : { avgWr: 50, wrP25: 48, wrP75: 52, prMedian: 0.65, prP75: 1.0, brP75: 15 }
-
-  const trapWrThreshold = Math.min(ctx.avgWr - 2.0, ctx.wrP25)
-  const isPopularTrap = pr >= Math.max(ctx.prP75, 0.85) || (pr >= ctx.prMedian * 1.15 && br <= Math.max(ctx.brP75, 18))
-  if (isPopularTrap && wr <= trapWrThreshold && br < 45) {
-    return {
-      id: 'trap_pick',
-      label: 'Trap Pick',
-      shortLabel: 'Trap',
-      reason: `Pick tinggi (${pr.toFixed(2)}%) namun WR ${wr.toFixed(1)}% di bawah rata-rata tier (${ctx.avgWr.toFixed(1)}%).`,
-    }
-  }
-
-  const gemWrThreshold = Math.max(ctx.avgWr + 2.0, ctx.wrP75)
-  const isUnderRadar = pr <= Math.max(ctx.prMedian * 0.95, 0.72) && br <= Math.max(ctx.brP75, 12)
-  if (isUnderRadar && wr >= gemWrThreshold && conf >= 0.25) {
-    return {
-      id: 'hidden_gem',
-      label: 'Hidden Gem',
-      shortLabel: 'Gem',
-      reason: `Pick rendah (${pr.toFixed(2)}%) tetapi WR tinggi (${wr.toFixed(1)}%) dengan sampel memadai.`,
-    }
-  }
-
-  return null
-}
 
 // Aturan pasangan tag counter (kandidat memiliki key -> efektif melawan value)
 const TAG_COUNTER_RULES = [
@@ -145,251 +78,8 @@ const TAG_SYNERGY_RULES = [
   { heroTags: ['frontliner'], allyTags: ['late_scaler', 'poke', 'dps'], bonus: 7, label: 'Badan depan tim' },
 ]
 
-function clamp(value, min = 0, max = 100) {
-  return Math.max(min, Math.min(max, value))
-}
-
 function softScale(delta, maxMag = 46, scale = 34) {
   return maxMag * Math.tanh(delta / scale)
-}
-
-export const MATCHUP_PR_SHRINK_K = 0.30
-export const LOW_PICK_STABILIZE_THRESHOLD = 0.35
-export const MIN_PATCH_AGE_FOR_15D_DAYS = 12
-
-export const TAG_MATCHUP_MULTIPLIER = {
-  manual: 0.10,
-  hybrid: 0.15,
-  stats: 0.25,
-  noneCounter: 0.65,
-  noneSynergy: 0.75,
-}
-
-export function getTagMatchupMultiplier(source, fallback = TAG_MATCHUP_MULTIPLIER.noneCounter) {
-  if (source === 'manual') return TAG_MATCHUP_MULTIPLIER.manual
-  if (source === 'hybrid') return TAG_MATCHUP_MULTIPLIER.hybrid
-  if (source === 'stats') return TAG_MATCHUP_MULTIPLIER.stats
-  return fallback
-}
-
-function computePickRateShrink(source, options) {
-  if (source === 'manual') return 1.0
-  const heroPr = Number(options?.heroPickRate)
-  const targetPr = Number(options?.targetPickRate)
-  if (!Number.isFinite(heroPr) || !Number.isFinite(targetPr) || heroPr <= 0 || targetPr <= 0) {
-    return 1.0
-  }
-  const prEff = Math.sqrt(heroPr * targetPr)
-  const rawShrink = prEff / (prEff + MATCHUP_PR_SHRINK_K)
-  if (source === 'hybrid') return 0.5 + 0.5 * rawShrink
-  return rawShrink
-}
-
-function getPickRateOpts(statsMapsByTier, heroId, targetId, sourceRankTier = 'all') {
-  if (!statsMapsByTier) return null
-  const tierKey = sourceRankTier === 'mythic' && statsMapsByTier.mythic?.size > 0 ? 'mythic' : 'all'
-  const chosenMap = statsMapsByTier[tierKey] || statsMapsByTier.all || statsMapsByTier
-  if (!chosenMap || typeof chosenMap.get !== 'function') return null
-  const heroPr = chosenMap.get(heroId)?.pick_rate
-  const targetPr = chosenMap.get(targetId)?.pick_rate
-  if (heroPr == null || targetPr == null) return null
-  return { heroPickRate: Number(heroPr), targetPickRate: Number(targetPr) }
-}
-
-export function computePatchAgeDays(releaseDate, referenceDate = null) {
-  if (!releaseDate) return null
-  const rel = new Date(`${String(releaseDate).slice(0, 10)}T00:00:00Z`)
-  if (Number.isNaN(rel.getTime())) return null
-  const ref = referenceDate ? new Date(referenceDate) : new Date()
-  if (Number.isNaN(ref.getTime())) return null
-  const diffMs = Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), ref.getUTCDate()) - rel.getTime()
-  return Math.max(0, Math.floor(diffMs / 86400000))
-}
-
-/**
- * Bangun peta statistik efektif per hero untuk rankTier & activeWindow tertentu.
- * Memisahkan window ketat (anti bocor 15d -> 7d) sekaligus menerapkan
- * Low-Pick Stabilization (blend win_rate 7d + 15d) bila umur patch >= 12 hari
- * dan pick_rate 7d < 0.35%.
- */
-export function buildEffectiveStatsMap(
-  heroStats = [],
-  rankTier = 'all',
-  activeWindow = '7d',
-  { releaseDate = null, referenceDate = null } = {}
-) {
-  const baseMap = buildStatsMap(heroStats, rankTier, activeWindow)
-  if (!activeWindow || activeWindow === '15d') return baseMap
-
-  const patchAge = computePatchAgeDays(releaseDate, referenceDate)
-  if (patchAge == null || patchAge < MIN_PATCH_AGE_FOR_15D_DAYS) return baseMap
-
-  const map15d = new Map()
-  for (const row of heroStats) {
-    if (row.rank_tier === rankTier && row.time_window === '15d') {
-      map15d.set(row.hero_id, row)
-    }
-  }
-  if (map15d.size === 0) return baseMap
-
-  const blended = new Map()
-  for (const [heroId, stat7] of baseMap.entries()) {
-    if (stat7.time_window !== activeWindow) {
-      blended.set(heroId, stat7)
-      continue
-    }
-    const stat15 = map15d.get(heroId)
-    const pr7 = stat7.pick_rate != null ? Number(stat7.pick_rate) : null
-    const wr7 = stat7.win_rate != null ? Number(stat7.win_rate) : null
-    const wr15 = stat15?.win_rate != null ? Number(stat15.win_rate) : null
-
-    if (
-      stat15 &&
-      pr7 != null &&
-      Number.isFinite(pr7) &&
-      pr7 < LOW_PICK_STABILIZE_THRESHOLD &&
-      wr7 != null &&
-      wr15 != null &&
-      Number.isFinite(wr7) &&
-      Number.isFinite(wr15)
-    ) {
-      const w7 = clamp(pr7 / LOW_PICK_STABILIZE_THRESHOLD, 0.25, 1.0)
-      const w15 = 1 - w7
-      const wrBlend = Number((w7 * wr7 + w15 * wr15).toFixed(2))
-      const baseConf =
-        stat7.sample_confidence != null
-          ? Number(stat7.sample_confidence)
-          : pr7 / (pr7 + CONFIDENCE_K_PICK_RATE)
-      const confBlend = Number(clamp(baseConf + w15 * 0.15, 0, 1).toFixed(3))
-      blended.set(heroId, {
-        ...stat7,
-        win_rate: wrBlend,
-        sample_confidence: confBlend,
-        isStabilized15d: true,
-        blendWeight15d: Number(w15.toFixed(2)),
-        rawWinRate7d: wr7,
-        rawWinRate15d: wr15,
-      })
-    } else {
-      blended.set(heroId, stat7)
-    }
-  }
-  return blended
-}
-
-/**
- * Normalisasi simetris skala `hero_matchups.delta_score` agar outlier statistik
- * (`stats` bisa mencapai 8..10+) tidak menenggelamkan kurasi `manual` (2.8..4.8).
- * Mendukung Empirical Bayes shrinkage opsional berbasis `pick_rate` pasangan
- * untuk `source === 'stats'` (dan bobot separuh untuk `'hybrid'`).
- * Single source of truth untuk scoring.js & laneDuels.js.
- */
-export function normalizeMatchupDelta(rawDelta, source = 'stats', options = null) {
-  const ds = Number(rawDelta) || 0
-  if (ds === 0) return 0
-  if (source === 'manual') return ds * 1.15
-  const shrink = computePickRateShrink(source, options)
-  if (source === 'hybrid') return 5.0 * Math.tanh(ds / 5.0) * 1.05 * shrink
-  return 4.6 * Math.tanh(ds / 4.6) * shrink
-}
-
-function buildTagMap(heroTags = []) {
-  const map = new Map()
-  for (const row of heroTags) {
-    if (!row || row.hero_id == null || !row.tag) continue
-    const tag = String(row.tag).trim().toLowerCase()
-    const weight = Number.isFinite(Number(row.weight)) ? Number(row.weight) : 1
-    if (!map.has(row.hero_id)) {
-      map.set(row.hero_id, new Map())
-    }
-    const inner = map.get(row.hero_id)
-    inner.set(tag, Math.max(inner.get(tag) || 0, weight))
-  }
-  return map
-}
-
-function buildStatsMap(heroStats = [], rankTier = 'all', activeWindow = null) {
-  const map = new Map()
-  const matchedWindow = new Set()
-  for (const row of heroStats) {
-    if (row.rank_tier !== rankTier) continue
-    if (activeWindow && row.time_window === activeWindow) {
-      map.set(row.hero_id, row)
-      matchedWindow.add(row.hero_id)
-      continue
-    }
-    if (!matchedWindow.has(row.hero_id) && !map.has(row.hero_id)) {
-      map.set(row.hero_id, row)
-    }
-  }
-  return map
-}
-
-function matchupTierRank(rowTier, targetTier) {
-  const mt = String(rowTier || 'all').toLowerCase()
-  const tt = String(targetTier || 'all').toLowerCase()
-  if (mt === tt) return 0.3
-  if (mt === 'mythic') return 0.2
-  if (mt === 'all') return 0.1
-  return 0
-}
-
-export function buildMatchupIndex(heroMatchups = [], { rankTier = 'all' } = {}) {
-  // key: `${heroId}:${targetHeroId}:${relationType}`
-  // manual (rank_tier='all') selalu prioritas tertinggi (4), hybrid (3+tier), stats fallback targetTier->mythic->all (1+tier)
-  const bestByPair = new Map()
-  const allCountersByHero = new Map()
-  const allCountersByTarget = new Map()
-  const allSynergiesByHero = new Map()
-  let synergyCount = 0
-
-  for (const m of heroMatchups) {
-    if (m.hero_id == null || m.target_hero_id == null || m.hero_id === m.target_hero_id) continue
-    const rel = String(m.relation_type || '').toLowerCase()
-    if (rel !== 'counter' && rel !== 'synergy') continue
-
-    const mTier = String(m.rank_tier || 'all').toLowerCase()
-    const key = `${m.hero_id}:${m.target_hero_id}:${rel}`
-    const existing = bestByPair.get(key)
-    const priority =
-      m.source === 'manual'
-        ? 4
-        : m.source === 'hybrid'
-          ? 3 + matchupTierRank(mTier, rankTier)
-          : 1 + matchupTierRank(mTier, rankTier)
-    const existingPriority = existing
-      ? existing.source === 'manual'
-        ? 4
-        : existing.source === 'hybrid'
-          ? 3 + matchupTierRank(existing.rank_tier, rankTier)
-          : 1 + matchupTierRank(existing.rank_tier, rankTier)
-      : 0
-
-    if (!existing || priority > existingPriority) {
-      bestByPair.set(key, { ...m, rank_tier: mTier })
-    }
-  }
-
-  for (const m of bestByPair.values()) {
-    if (m.relation_type === 'counter') {
-      if (!allCountersByHero.has(m.hero_id)) allCountersByHero.set(m.hero_id, [])
-      allCountersByHero.get(m.hero_id).push(m)
-      if (!allCountersByTarget.has(m.target_hero_id)) allCountersByTarget.set(m.target_hero_id, [])
-      allCountersByTarget.get(m.target_hero_id).push(m)
-    } else {
-      synergyCount += 1
-      if (!allSynergiesByHero.has(m.hero_id)) allSynergiesByHero.set(m.hero_id, [])
-      allSynergiesByHero.get(m.hero_id).push(m)
-    }
-  }
-
-  return {
-    bestByPair,
-    allCountersByHero,
-    allCountersByTarget,
-    allSynergiesByHero,
-    synergyCount,
-  }
 }
 
 export function detectDraftPhase(enemyCount) {
@@ -987,9 +677,10 @@ export function getSmartBanRecommendations({
     }
   }
 
+  const allyPickSet = new Set(draft.allyPicks || [])
   const protectedHeroes = [
     ...(draft.allyPicks || []).map((s) => bySlug.get(s)).filter(Boolean),
-    ...heroes.filter((h) => poolSlugs.has(h.slug) && !(draft.allyPicks || []).includes(h.slug)),
+    ...heroes.filter((h) => poolSlugs.has(h.slug) && !allyPickSet.has(h.slug)),
   ]
   const protectedIds = new Map(protectedHeroes.map((h) => [h.id, h]))
 
@@ -1036,19 +727,18 @@ export function getSmartBanRecommendations({
     for (const m of outgoingCounters) {
       const target = protectedIds.get(m.target_hero_id)
       const rawDs = Number(m.delta_score) || 0
+      if (!target || rawDs <= 0) continue
+      const isPicked = allyPickSet.has(target.slug)
+      if (!isPicked && !prioritizeHeroPool) continue
       const effDs = normalizeMatchupDelta(
         rawDs,
         m.source,
         getPickRateOpts(statsMapsByTier, hero.id, m.target_hero_id, m.rank_tier)
       )
-      if (target && rawDs > 0) {
-        const isPicked = (draft.allyPicks || []).includes(target.slug)
-        if (!isPicked && !prioritizeHeroPool) continue
-        const threatWeight = isPicked ? 7.8 : 4.2
-        score += Math.min(effDs * threatWeight, isPicked ? 36 : 22)
-        if (!maxThreat || effDs * threatWeight > maxThreat.weight) {
-          maxThreat = { target, ds: rawDs, isPicked, weight: effDs * threatWeight }
-        }
+      const threatWeight = isPicked ? 7.8 : 4.2
+      score += Math.min(effDs * threatWeight, isPicked ? 36 : 22)
+      if (!maxThreat || effDs * threatWeight > maxThreat.weight) {
+        maxThreat = { target, ds: rawDs, isPicked, weight: effDs * threatWeight }
       }
     }
 
@@ -1081,8 +771,14 @@ export function getSmartBanRecommendations({
  * Hitung profil kekuatan komposisi satu tim (Blue atau Red) untuk Team Power Meter.
  * Mengembalikan skor 0..100 untuk Early, Late, CC, Frontline, serta % Magic/Physical.
  */
-export function computeTeamProfile({ heroSlugs = [], heroes = [], heroTags = [] }) {
-  const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+export function computeTeamProfile({
+  heroSlugs = [],
+  heroes = [],
+  heroTags = [],
+  bySlug: prebuiltBySlug = null,
+  tagMap: prebuiltTagMap = null,
+}) {
+  const bySlug = prebuiltBySlug || new Map(heroes.map((h) => [h.slug, h]))
   const team = (heroSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
 
   if (team.length === 0) {
@@ -1098,7 +794,7 @@ export function computeTeamProfile({ heroSlugs = [], heroes = [], heroTags = [] 
     }
   }
 
-  const tagMap = buildTagMap(heroTags)
+  const tagMap = prebuiltTagMap || buildTagMap(heroTags)
   let early = 0
   let late = 0
   let cc = 0
@@ -1339,7 +1035,6 @@ function evaluateSideScore({
   matchupIndex,
   statMap,
   allStatsMap,
-  activePatch,
 }) {
   if (team.length === 0) {
     return { total: 0, meta: 50, counter: 50, synergy: 50, balance: 50 }
@@ -1445,11 +1140,12 @@ export function computeDraftPrediction({
   activePatch = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
+  const tagMap = buildTagMap(heroTags)
   const allyTeam = (allyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
   const enemyTeam = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
 
-  const allyProfile = computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags })
-  const enemyProfile = computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags })
+  const allyProfile = computeTeamProfile({ heroSlugs: allyPickSlugs, heroes, heroTags, bySlug, tagMap })
+  const enemyProfile = computeTeamProfile({ heroSlugs: enemyPickSlugs, heroes, heroTags, bySlug, tagMap })
 
   if (allyTeam.length === 0 && enemyTeam.length === 0) {
     return {
@@ -1470,7 +1166,6 @@ export function computeDraftPrediction({
     }
   }
 
-  const tagMap = buildTagMap(heroTags)
   const activeWindow = activePatch?.active_window || null
   const statMap = buildEffectiveStatsMap(heroStats, rankTier, activeWindow, {
     releaseDate: activePatch?.release_date || null,
@@ -1489,7 +1184,6 @@ export function computeDraftPrediction({
     matchupIndex,
     statMap,
     allStatsMap: statsMapsByTier,
-    activePatch,
   })
   const redBreakdown = evaluateSideScore({
     team: enemyTeam,
@@ -1499,7 +1193,6 @@ export function computeDraftPrediction({
     matchupIndex,
     statMap,
     allStatsMap: statsMapsByTier,
-    activePatch,
   })
 
   // Penyelarasan ringan dengan rata-rata timeline_wr_by_lane (fallback timeline_wr) bila kedua sisi punya data kurva durasi
@@ -1525,14 +1218,20 @@ export function computeDraftPrediction({
           )
       )
     }
+    const curveByMythic = new Map()
+    const curveByAll = new Map()
+    for (const r of heroStats) {
+      if (!hasCurveData(r)) continue
+      if (r.rank_tier === 'mythic' && !curveByMythic.has(r.hero_id)) curveByMythic.set(r.hero_id, r)
+      else if (r.rank_tier === 'all' && !curveByAll.has(r.hero_id)) curveByAll.set(r.hero_id, r)
+    }
     const avgSideTimeline = (team, laneKeyByHeroId) => {
       const vals = []
       for (const h of team) {
         const row = statMap.get(h.id)
         const s = hasCurveData(row)
           ? row
-          : heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'mythic' && hasCurveData(r)) ||
-            heroStats.find((r) => r.hero_id === h.id && r.rank_tier === 'all' && hasCurveData(r))
+          : curveByMythic.get(h.id) || curveByAll.get(h.id) || null
         if (!s) continue
         const laneKey = laneKeyByHeroId.get(h.id) || s.timeline_lane || null
         const laneEntry =
@@ -1560,8 +1259,8 @@ export function computeDraftPrediction({
   // dL_lane hanya memakai selisih timeline_wr (bebas double-counting dari direct counter matchup)
   const LOGIT_ALPHA = { meta: 1.0, counter: 0.90, synergy: 0.42, lane: 0.45, balance: 0.38 }
   const LOGIT_TEMP = 1.25
-  let logOddsDelta = 0
-  let bluePct = 50
+  let logOddsDelta
+  let bluePct
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
     const dWrLogit = computeSideMetaLogit(allyTeam, statMap) - computeSideMetaLogit(enemyTeam, statMap)
     const dMeta = scoreDiffToLogitDelta(blueBreakdown.meta - redBreakdown.meta) * 0.6 + dWrLogit * 1.4

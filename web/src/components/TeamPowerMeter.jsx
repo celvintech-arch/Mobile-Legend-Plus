@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { AlertTriangle, TrendingUp, X } from 'lucide-react'
 import { computeDraftPrediction } from '../lib/scoring'
 import { computeTeamPowerCurve } from '../lib/powerCurve'
+import { buildCurveGeometry } from '../lib/curveGeometry'
 
 const METRICS = [
   { key: 'early', label: 'Early' },
@@ -69,49 +70,29 @@ export function TeamPowerMeter({
     [heroes, heroStats, allyPickSlugs, enemyPickSlugs, rankTier, activePatch]
   )
 
+  const curveGeometry = useMemo(() => {
+    if (!prediction.ready || !powerCurve.ready) return null
+    const geo = buildCurveGeometry(
+      [
+        powerCurve.points.map((p) => p.allyWr),
+        powerCurve.points.map((p) => p.enemyWr),
+      ],
+      {
+        pointCount: powerCurve.points.length,
+        width: 280,
+        height: 86,
+        padT: 10,
+        minFloor: 48.5,
+        maxCeil: 51.5,
+      }
+    )
+    if (!geo) return null
+    return { ...geo, allyPts: geo.polylines[0], enemyPts: geo.polylines[1] }
+  }, [prediction.ready, powerCurve])
+
   if (!prediction.ready) return null
 
   const { allyProfile: ally, enemyProfile: enemy } = prediction
-
-  const curveGeometry = (() => {
-    if (!powerCurve.ready) return null
-    const W = 280
-    const H = 86
-    const padL = 26
-    const padR = 10
-    const padT = 10
-    const padB = 18
-    const innerW = W - padL - padR
-    const innerH = H - padT - padB
-
-    const values = []
-    for (const p of powerCurve.points) {
-      if (p.allyWr != null) values.push(p.allyWr)
-      if (p.enemyWr != null) values.push(p.enemyWr)
-    }
-    const rawMin = Math.min(...values, 48.5)
-    const rawMax = Math.max(...values, 51.5)
-    const minY = Math.floor(rawMin - 0.8)
-    const maxY = Math.ceil(rawMax + 0.8)
-    const spanY = Math.max(2, maxY - minY)
-
-    const xOf = (idx) => padL + (idx / Math.max(1, powerCurve.points.length - 1)) * innerW
-    const yOf = (val) => padT + (1 - (val - minY) / spanY) * innerH
-
-    const allyPts = powerCurve.points
-      .map((p, idx) => (p.allyWr != null ? `${xOf(idx).toFixed(1)},${yOf(p.allyWr).toFixed(1)}` : null))
-      .filter(Boolean)
-      .join(' ')
-    const enemyPts = powerCurve.points
-      .map((p, idx) => (p.enemyWr != null ? `${xOf(idx).toFixed(1)},${yOf(p.enemyWr).toFixed(1)}` : null))
-      .filter(Boolean)
-      .join(' ')
-
-    const midY = yOf(50)
-    const showMid = midY >= padT && midY <= padT + innerH
-
-    return { W, H, padL, padR, padT, padB, innerW, innerH, minY, maxY, xOf, yOf, allyPts, enemyPts, midY, showMid }
-  })()
 
   const focusedPoint =
     powerCurve.ready && activeCurveIdx != null
@@ -346,9 +327,19 @@ export function TeamPowerMeter({
               return (
                 <g
                   key={p.label}
-                  className="cursor-pointer"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Menit ${p.label}: Tim ${p.allyWr != null ? `${p.allyWr.toFixed(1)}%` : '-'}, Musuh ${p.enemyWr != null ? `${p.enemyWr.toFixed(1)}%` : '-'}`}
+                  className="cursor-pointer focus:outline-none"
                   onMouseEnter={() => setActiveCurveIdx(idx)}
+                  onFocus={() => setActiveCurveIdx(idx)}
                   onClick={() => setActiveCurveIdx(idx === activeCurveIdx ? null : idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setActiveCurveIdx(idx === activeCurveIdx ? null : idx)
+                    }
+                  }}
                 >
                   <rect
                     x={cx - 16}
