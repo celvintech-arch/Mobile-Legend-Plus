@@ -18,6 +18,7 @@ import {
   optimizeSquadAssignments,
   saveSquadMembers,
 } from '../lib/squadPlanner'
+import { copyTextSafe, shareOrCopyLink } from '../lib/shareUtils'
 import { HeroAvatar } from './HeroAvatar'
 import { LaneIcon } from './LaneIcon'
 
@@ -133,14 +134,17 @@ export function SquadPanel({
   )
 
   async function copyText(text, type, label) {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-      await navigator.clipboard.writeText(text)
+    const res =
+      type === 'link'
+        ? await shareOrCopyLink({ title: 'Undangan Squad Mobile Legends Plus', text: 'Gabung room mabar MLBB:', url: text })
+        : { status: (await copyTextSafe(text)) ? 'copied' : 'manual', url: text }
+
+    if (res.status === 'shared' || res.status === 'copied') {
       setCopiedType(type)
       setManualCopyText(null)
-      setFeedback({ type: 'success', text: `${label} disalin ke clipboard.` })
+      setFeedback({ type: 'success', text: res.status === 'shared' ? `${label} dibagikan.` : `${label} disalin ke clipboard.` })
       setTimeout(() => setCopiedType(null), 1800)
-    } catch {
+    } else if (res.status === 'manual') {
       setSectionOpen(true)
       setManualCopyText({ label, text })
       setFeedback({ type: 'error', text: 'Clipboard dibatasi browser — salin manual dari kotak di bawah.' })

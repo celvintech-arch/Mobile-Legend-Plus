@@ -216,6 +216,7 @@ export function DraftPage({
   canUndo = false,
   onLoadSampleDraft,
   onShareDraft,
+  onNotify = null,
   onResetDraft,
   onSaveDraft,
   usedSlugs = new Set(),
@@ -349,8 +350,9 @@ export function DraftPage({
       a.download = filename
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1500)
-    } catch {
-      // Abaikan diam-diam bila browser menolak canvas export
+      onNotify?.('Kartu draft 5v5 diunduh sebagai PNG!')
+    } catch (err) {
+      onNotify?.(err?.message || 'Gagal mengekspor gambar PNG di browser ini.')
     } finally {
       setIsExportingPng(false)
     }

@@ -10,6 +10,7 @@ import {
   saveDraftHistory,
 } from './lib/draftHistory'
 import { buildDraftShareUrl, parseDraftFromSearch } from './lib/draftShare'
+import { canUseNativeShare, copyTextSafe, shareOrCopyLink } from './lib/shareUtils'
 import { decodeSquadInvite } from './lib/squadPlanner'
 import { chooseBotHero, DRAFT_FORMATS, getBanLimitForRank, getNextSimStep, pickSampleDraft5v5 } from './lib/draftSimulator'
 import { HeroDetailModal } from './components/HeroDetailModal'
@@ -597,14 +598,29 @@ export default function App() {
 
   async function handleShareDraft() {
     const url = buildDraftShareUrl({ draft, rankTier })
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-      await navigator.clipboard.writeText(url)
+    const result = await shareOrCopyLink({
+      title: 'Mobile Legends Plus — Draft 5v5',
+      text: 'Cek komposisi & prediksi draft MLBB ini:',
+      url,
+    })
+    if (result.status === 'shared') {
+      setManualShareUrl(null)
+      setToast('Draft dibagikan!')
+    } else if (result.status === 'copied') {
       setManualShareUrl(null)
       setToast('Tautan draft disalin ke clipboard!')
-    } catch {
+    } else if (result.status === 'manual') {
       setManualShareUrl(url)
-      setToast('Salin tautan draft dari kotak di bawah.')
+      setToast(null)
+    }
+  }
+
+  async function handleManualCopyShareUrl() {
+    if (!manualShareUrl) return
+    const ok = await copyTextSafe(manualShareUrl)
+    if (ok) {
+      setManualShareUrl(null)
+      setToast('Tautan draft disalin ke clipboard!')
     }
   }
 
@@ -855,6 +871,7 @@ export default function App() {
                 canUndo={draftUndoStack.length > 0}
                 onLoadSampleDraft={handleLoadSampleDraft}
                 onShareDraft={handleShareDraft}
+                onNotify={(msg) => setToast(msg)}
                 usedSlugs={usedSlugs}
                 onResetDraft={() => commitDraftMutation(createEmptyDraft())}
                 onSaveDraft={handleSaveDraft}
@@ -934,15 +951,15 @@ export default function App() {
         )}
       </main>
 
-      {/* Kotak salin manual bila clipboard dibatasi browser/WebView */}
+      {/* Kotak salin manual bila clipboard & native share dibatasi browser/WebView */}
       {manualShareUrl && (
         <div
           role="dialog"
           aria-label="Salin tautan draft"
-          className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-lg rounded-lg border border-[#E2B455]/70 bg-[#15181E] p-3 shadow-2xl sm:bottom-16"
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-lg rounded-lg border border-[#E2B455]/70 bg-[#15181E] p-3 shadow-2xl sm:bottom-6"
         >
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#F1D28A]">
-            <span>Salin tautan draft manual</span>
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#F1D28A]">
+            <span>Salin tautan draft</span>
             <button
               type="button"
               onClick={() => setManualShareUrl(null)}
@@ -951,14 +968,43 @@ export default function App() {
               Tutup
             </button>
           </div>
-          <input
-            type="text"
-            readOnly
-            value={manualShareUrl}
-            onFocus={(e) => e.target.select()}
-            aria-label="URL tautan draft"
-            className="w-full rounded border border-[#2F3644] bg-[#0E1013] px-2.5 py-2 font-mono text-[11px] text-[#ECEEF2]"
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              readOnly
+              value={manualShareUrl}
+              onFocus={(e) => e.target.select()}
+              aria-label="URL tautan draft"
+              className="min-w-0 flex-1 rounded border border-[#2F3644] bg-[#0E1013] px-2.5 py-2 font-mono text-[11px] text-[#ECEEF2]"
+            />
+            <button
+              type="button"
+              onClick={handleManualCopyShareUrl}
+              className="press-tactile shrink-0 rounded bg-[#E2B455] px-3 py-2 text-[11px] font-bold text-[#0E1013]"
+            >
+              Salin
+            </button>
+            {canUseNativeShare() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.share({
+                      title: 'Mobile Legends Plus — Draft 5v5',
+                      text: 'Cek komposisi & prediksi draft MLBB ini:',
+                      url: manualShareUrl,
+                    })
+                    setManualShareUrl(null)
+                  } catch {
+                    // Abaikan bila dibatalkan
+                  }
+                }}
+                className="press-tactile shrink-0 rounded border border-[#4D93F6] bg-[#4D93F6]/18 px-2.5 py-2 text-[11px] font-semibold text-[#9CC0F8]"
+              >
+                Bagikan
+              </button>
+            )}
+          </div>
         </div>
       )}
 
