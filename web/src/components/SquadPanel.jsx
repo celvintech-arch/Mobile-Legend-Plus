@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Link2,
-  Swords,
-  Trash2,
-  UserPlus,
-  Users,
-} from 'lucide-react'
+import { BookmarkPlus, Check, ChevronDown, ChevronUp, Copy, Link2, Swords, Trash2, UserPlus, Users } from 'lucide-react'
+import { addLineupPreset, loadLineupPresets, removeLineupPreset, saveLineupPresets } from '../lib/lineupPresets'
 import {
   buildSquadInviteUrl,
   decodeSquadInvite,
@@ -46,7 +37,12 @@ export function SquadPanel({
   onConsumeSquadInvite = null,
 }) {
   const [sectionOpen, setSectionOpen] = useState(alwaysOpen)
+  const [presets, setPresets] = useState(() => loadLineupPresets())
+  const [presetName, setPresetName] = useState('')
   const copiedTimerRef = useRef(null)
+  useEffect(() => {
+    saveLineupPresets(presets)
+  }, [presets])
   useEffect(() => () => {
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
   }, [])
@@ -428,6 +424,71 @@ export function SquadPanel({
                 </li>
               ))}
             </ul>
+
+            {/* Preset Kombo Favorit */}
+            <div className="space-y-2 rounded border border-[#262B36] bg-[#12151B] p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F1D28A]">
+                  Preset Kombo Favorit ({presets.length}/12)
+                </span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    placeholder="Nama kombo..."
+                    maxLength={32}
+                    aria-label="Nama preset kombo"
+                    className="h-7 w-32 rounded border border-[#2F3644] bg-[#0E1013] px-2 text-[11px] text-[#ECEEF2] placeholder:text-[#676E7D]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const label = presetName.trim() || `Kombo ${presets.length + 1}`
+                      setPresets((prev) => addLineupPreset(prev, label, plan.allyPickSlugs))
+                      setPresetName('')
+                      setFeedback({ type: 'success', text: `Preset "${label}" tersimpan.` })
+                    }}
+                    disabled={!plan.allyPickSlugs?.some(Boolean)}
+                    className="press-tactile inline-flex h-7 items-center gap-1 rounded bg-[#E2B455] px-2 text-[10px] font-bold text-[#0E1013] disabled:opacity-40"
+                  >
+                    <BookmarkPlus className="h-3 w-3" aria-hidden="true" />
+                    <span>Simpan</span>
+                  </button>
+                </div>
+              </div>
+              {presets.length === 0 ? (
+                <p className="text-[10px] text-[#676E7D]">
+                  Simpan susunan hero squad di atas untuk dimuat ke Draft 5v5 sekali tap.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((p) => (
+                    <div
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded border border-[#2F3644] bg-[#15181E] pl-2 pr-1 py-0.5 text-[10px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onLoadSquadToDraft?.(p.allyPicks)}
+                        className="font-semibold text-[#ECEEF2] hover:text-[#F1D28A]"
+                        title={`Muat kombo ${p.name}`}
+                      >
+                        {p.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPresets((prev) => removeLineupPreset(prev, p.id))}
+                        aria-label={`Hapus preset ${p.name}`}
+                        className="flex h-6 w-6 items-center justify-center rounded text-[#676E7D] hover:text-[#F4A6AF]"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

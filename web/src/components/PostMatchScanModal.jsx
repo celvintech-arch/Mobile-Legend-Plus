@@ -91,6 +91,7 @@ export function PostMatchScanModal({
 
     try {
       const parsed = await scanPostMatchScreenshot(file, {
+        heroes,
         onProgress: (p) => {
           if (activeScanIdRef.current === scanId) setProgress(p)
         },
@@ -105,6 +106,9 @@ export function PostMatchScanModal({
           : ''
       )
       setKdaText(parsed.kda || '')
+      if (parsed.detectedHeroSlug) {
+        setPlayedHeroSlug(parsed.detectedHeroSlug)
+      }
     } catch (err) {
       if (activeScanIdRef.current !== scanId) return
       setError(err?.message || 'Gagal membaca screenshot.')

@@ -68,13 +68,28 @@ export function InfoMetaPage({
   const patch = meta?.patch
   const heroesCount = heroes.length
   const activeWindow = patch?.active_window || null
-  const { statsCount, stats15dCount, manualMatchupCount, counterCount, synergyCount, mythicStatsMatchupCount, curatedItemsCount } = useMemo(() => {
+  const {
+    statsCount,
+    stats15dCount,
+    manualMatchupCount,
+    counterCount,
+    synergyCount,
+    mythicStatsMatchupCount,
+    curatedItemsCount,
+    coverage,
+  } = useMemo(() => {
     const allStats = meta?.heroStats || []
     let sCount = activeWindow ? 0 : allStats.length
     let s15d = 0
+    const tlAll = new Set()
+    const tlMythic = new Set()
     for (const s of allStats) {
       if (activeWindow && s.time_window === activeWindow) sCount += 1
       if (s.time_window === '15d') s15d += 1
+      if (Array.isArray(s.timeline_wr) && s.timeline_wr.length > 0) {
+        if (s.rank_tier === 'all') tlAll.add(s.hero_id)
+        if (s.rank_tier === 'mythic') tlMythic.add(s.hero_id)
+      }
     }
 
     const allMatchups = meta?.heroMatchups || []
@@ -82,14 +97,29 @@ export function InfoMetaPage({
     let counter = 0
     let synergy = 0
     let mythicStats = 0
+    const synAll = new Set()
+    const synMythic = new Set()
     for (const m of allMatchups) {
       const isManual = m.source === 'manual'
       const tier = m.rank_tier || 'all'
       if (isManual) manual += 1
       if (m.relation_type === 'counter' && (isManual || tier === 'all')) counter += 1
-      if (m.relation_type === 'synergy' && (isManual || tier === 'all')) synergy += 1
+      if (m.relation_type === 'synergy') {
+        if (isManual || tier === 'all') synergy += 1
+        if (isManual || tier === 'all') {
+          synAll.add(m.hero_id)
+          synAll.add(m.target_hero_id)
+        }
+        if (isManual || tier === 'mythic') {
+          synMythic.add(m.hero_id)
+          synMythic.add(m.target_hero_id)
+        }
+      }
       if (m.source === 'stats' && m.rank_tier === 'mythic') mythicStats += 1
     }
+
+    const total = Math.max(1, heroes.length)
+    const pct = (n) => Math.round((n / total) * 100)
 
     return {
       statsCount: sCount,
@@ -99,8 +129,14 @@ export function InfoMetaPage({
       synergyCount: synergy,
       mythicStatsMatchupCount: mythicStats,
       curatedItemsCount: getCuratedItems(meta?.items || []).length,
+      coverage: {
+        tlAllPct: pct(tlAll.size),
+        tlMythicPct: pct(tlMythic.size),
+        synAllPct: pct(synAll.size),
+        synMythicPct: pct(synMythic.size),
+      },
     }
-  }, [meta, activeWindow])
+  }, [meta, activeWindow, heroes.length])
   const itemsCount = meta?.items?.length || 0
   const heroTagsCount = meta?.heroTags?.length || 0
 
@@ -165,6 +201,9 @@ export function InfoMetaPage({
                 {statsCount} Stats{stats15dCount > 0 ? <span className="text-[11px] font-normal text-[#A5ACB8]"> (+{stats15dCount} 15d)</span> : null}
                 <span className="block text-[11px] font-normal text-[#A5ACB8]">
                   {counterCount + synergyCount} Matchup ({counterCount} Counter · {synergyCount} Sinergi · {manualMatchupCount} Manual{mythicStatsMatchupCount > 0 ? ` · +${mythicStatsMatchupCount} Mythic` : ''})
+                </span>
+                <span className="mt-0.5 block text-[10px] font-normal text-[#8F96A3]">
+                  Cakupan Kurva: All {coverage.tlAllPct}% · Mythic {coverage.tlMythicPct}% | Sinergi: All {coverage.synAllPct}% · Mythic {coverage.synMythicPct}%
                 </span>
               </dd>
             </div>

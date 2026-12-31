@@ -8,6 +8,11 @@ import { dedupMatchupsByOther, getInitials } from '../src/lib/matchupUtils.js'
 import { parsePostMatchText } from '../src/lib/ocrParser.js'
 import { getNextDraftTurn } from '../src/lib/draftSimulator.js'
 import { applyDraftOutcomePatch } from '../src/lib/draftHistory.js'
+import { computeGameplan } from '../src/lib/gameplan.js'
+import { addLineupPreset, removeLineupPreset } from '../src/lib/lineupPresets.js'
+import { runCalibrationBacktest } from '../src/lib/calibration.js'
+import { detectHeroFromText } from '../src/lib/ocrParser.js'
+import { buildLaneDuels } from '../src/lib/laneDuels.js'
 
 // 1. curveGeometry
 const geo = buildCurveGeometry([[48, 50, 54], [52, 49, 47]], { pointCount: 3 })
@@ -57,4 +62,57 @@ const patched = applyDraftOutcomePatch(
 assert.equal(patched[0].id, 'draft-1')
 assert.equal(patched[0].outcome, 'win')
 
-console.log('PASS testHelpers: curveGeometry, matchupUtils, ocrParser, draftSimulator & draftHistory OK!')
+// 6. gameplan dynamic DB patch notes
+const dynamicGp = computeGameplan({
+  allyPickSlugs: ['khufra'],
+  enemyPickSlugs: ['fanny'],
+  heroes: [
+    { id: 1, slug: 'khufra', name: 'Khufra', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid' },
+    { id: 2, slug: 'fanny', name: 'Fanny', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early' },
+  ],
+  heroTags: [],
+  activePatch: { id: '2.2.99', gameplan_notes: ['Catatan patch terbaru dari DB'] },
+})
+assert.equal(dynamicGp.isNotesStale, false)
+assert.equal(dynamicGp.notesPatchId, '2.2.99')
+assert.equal(dynamicGp.patchNotes[0], 'Catatan patch terbaru dari DB')
+
+// 7. lineupPresets CRUD
+const pList = addLineupPreset([], 'Trio Mid', ['tigreal', 'xavier', 'fanny'])
+assert.equal(pList.length, 1)
+assert.equal(pList[0].allyPicks.length, 5)
+const pListDedup = addLineupPreset(pList, 'trio mid', ['khufra', 'lunox'])
+assert.equal(pListDedup.length, 1)
+assert.equal(pListDedup[0].allyPicks[0], 'khufra')
+assert.equal(removeLineupPreset(pListDedup, pListDedup[0].id).length, 0)
+
+// 8. calibration helper shared math
+const cal = runCalibrationBacktest([
+  { id: '1', outcome: 'win', predictedWinPct: 68 },
+  { id: '2', outcome: 'loss', predictedWinPct: 35 },
+])
+assert.equal(cal.ready, true)
+assert.equal(cal.count, 2)
+
+// 9. detectHeroFromText (longest match & aliases)
+const detHeroes = [
+  { slug: 'yu-zhong', name: 'Yu Zhong', aliases: ['yz'] },
+  { slug: 'fanny', name: 'Fanny', aliases: [] },
+]
+assert.equal(detectHeroFromText('MVP Yu Zhong 8/1/7', detHeroes), 'yu-zhong')
+assert.equal(detectHeroFromText('Victory random text', detHeroes), null)
+
+// 10. laneDuels manual laneOverrides swaps heroes cleanly
+const ovDuels = buildLaneDuels({
+  heroes: [
+    { id: 1, slug: 'julian', name: 'Julian', roles: ['Fighter'], lanes: ['Jungle', 'EXP Lane'], damage_type: 'magic', power_spike: 'mid' },
+    { id: 2, slug: 'khufra', name: 'Khufra', roles: ['Tank'], lanes: ['Roam'], damage_type: 'physical', power_spike: 'mid' },
+  ],
+  allyPickSlugs: ['julian', 'khufra'],
+  enemyPickSlugs: [],
+  laneOverrides: { ally: { 'EXP Lane': 'julian' } },
+})
+const expDuel = ovDuels.find((d) => d.lane === 'EXP Lane')
+assert.equal(expDuel.ally?.slug, 'julian')
+
+console.log('PASS testHelpers: semua 10 skenario helper & fitur baru OK!')

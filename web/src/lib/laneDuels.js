@@ -212,6 +212,30 @@ function spikeValue(spike) {
   return -1
 }
 
+function applyLaneOverrides(autoMap, overrides, bySlug) {
+  if (!overrides || typeof overrides !== 'object') return autoMap
+  const result = new Map(autoMap)
+  for (const [lane, slug] of Object.entries(overrides)) {
+    const hero = slug ? bySlug.get(slug) : null
+    if (!hero) continue
+    // Tukar hero jika slug yang dipilih sudah ada di lane lain
+    let prevLane = null
+    for (const [k, v] of result.entries()) {
+      if (v?.slug === slug) {
+        prevLane = k
+        break
+      }
+    }
+    const displaced = result.get(lane) || null
+    result.set(lane, hero)
+    if (prevLane && prevLane !== lane) {
+      if (displaced) result.set(prevLane, displaced)
+      else result.delete(prevLane)
+    }
+  }
+  return result
+}
+
 /**
  * Bangun 5 kartu duel lane (EXP, Jungle, Mid, Gold, Roam) untuk Tim vs Musuh.
  */
@@ -224,10 +248,11 @@ export function buildLaneDuels({
   enemyPickSlugs = [],
   rankTier = 'all',
   activeWindow = null,
+  laneOverrides = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
-  const allyByLane = assignOptimalLanes(allyPickSlugs, bySlug)
-  const enemyByLane = assignOptimalLanes(enemyPickSlugs, bySlug)
+  const allyByLane = applyLaneOverrides(assignOptimalLanes(allyPickSlugs, bySlug), laneOverrides?.ally, bySlug)
+  const enemyByLane = applyLaneOverrides(assignOptimalLanes(enemyPickSlugs, bySlug), laneOverrides?.enemy, bySlug)
   const tagMap = buildTagMap(heroTags)
   const matchupMap = buildMatchupLookup(matchups, rankTier)
   const statMap = buildStatLookup(heroStats, rankTier, activeWindow)

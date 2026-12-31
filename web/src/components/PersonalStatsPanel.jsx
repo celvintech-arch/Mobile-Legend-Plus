@@ -13,6 +13,7 @@ import {
   Trophy,
   Upload,
 } from 'lucide-react'
+import { runCalibrationBacktest } from '../lib/calibration'
 import { STANDARD_LANES } from '../lib/dataCache'
 import { computePersonalAnalytics } from '../lib/draftAnalytics'
 import { exportDraftHistoryJson, importDraftHistoryJson } from '../lib/draftHistory'
@@ -79,6 +80,11 @@ export function PersonalStatsPanel({
   const analytics = useMemo(
     () => computePersonalAnalytics(draftHistory, { heroPool, heroesBySlug }),
     [draftHistory, heroPool, heroesBySlug]
+  )
+
+  const calibration = useMemo(
+    () => runCalibrationBacktest(draftHistory),
+    [draftHistory]
   )
 
   function handleExportHistory() {
@@ -265,11 +271,20 @@ export function PersonalStatsPanel({
                   </p>
                   {analytics.calibrationMetricsReady ? (
                     <p
-                      title="Semakin kecil semakin akurat (baseline tebak 50%: Brier 0.250 • Log-Loss 0.693)"
+                      title={calibration.recommendation}
                       className="mt-1 text-[9px] text-[#A5ACB8] tabular-nums"
                     >
                       Brier <strong className="text-[#ECEEF2]">{analytics.brierScore.toFixed(3)}</strong> · LL{' '}
                       <strong className="text-[#ECEEF2]">{analytics.logLoss.toFixed(3)}</strong>
+                      {calibration.ready && calibration.count >= 20 && calibration.bestByLogLoss ? (
+                        <span className="block text-[#9CC0F8]">
+                          Saran T={calibration.bestByLogLoss.temp} (kini {calibration.baseline.temp})
+                        </span>
+                      ) : (
+                        <span className="block text-[#8F96A3]">
+                          Kalibrasi T: {calibration.count}/20 match
+                        </span>
+                      )}
                     </p>
                   ) : analytics.evaluatedAllPredictions > 0 ? (
                     <p className="mt-1 text-[9px] text-[#8F96A3] tabular-nums">

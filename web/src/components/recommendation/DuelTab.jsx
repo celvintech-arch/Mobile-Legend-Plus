@@ -8,9 +8,29 @@ const DUEL_STATUS_STYLE = {
   pending: 'border-[#262B36] bg-[#12151B] text-[#8F96A3]',
 }
 
-export function DuelTab({ laneDuels, onSelectHeroDetail }) {
+export function DuelTab({
+  laneDuels,
+  onSelectHeroDetail,
+  allyChoices = [],
+  enemyChoices = [],
+  hasOverrides = false,
+  onOverrideLane = null,
+  onResetOverrides = null,
+}) {
   return (
     <div className="anim-tab divide-y divide-[#232732]">
+      {hasOverrides && onResetOverrides && (
+        <div className="flex items-center justify-between bg-[#12151B] px-3 py-1.5 text-[10px] text-[#F1D28A]">
+          <span>Posisi lane disesuaikan manual</span>
+          <button
+            type="button"
+            onClick={onResetOverrides}
+            className="rounded border border-[#E2B455]/50 px-2 py-0.5 font-semibold hover:bg-[#E2B455] hover:text-[#0E1013]"
+          >
+            Reset Auto
+          </button>
+        </div>
+      )}
       {laneDuels.map((d) => (
         <div key={d.lane} className="space-y-1.5 px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -83,6 +103,40 @@ export function DuelTab({ laneDuels, onSelectHeroDetail }) {
             </div>
           </div>
           <p className="text-[11px] leading-snug text-[#9A9FA9]">{d.tactic}</p>
+          {onOverrideLane && (allyChoices.length > 1 || enemyChoices.length > 1) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
+              {allyChoices.length > 1 && (
+                <select
+                  aria-label={`Tukar hero Tim di ${d.lane}`}
+                  value={d.ally?.slug || ''}
+                  onChange={(e) => onOverrideLane('ally', d.lane, e.target.value)}
+                  className="rounded border border-[#2A3950] bg-[#0E1013] px-1.5 py-0.5 text-[#9CC0F8]"
+                >
+                  <option value="">Tim: -</option>
+                  {allyChoices.map((h) => (
+                    <option key={h.slug} value={h.slug}>
+                      Tim: {h.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {enemyChoices.length > 1 && (
+                <select
+                  aria-label={`Tukar hero Musuh di ${d.lane}`}
+                  value={d.enemy?.slug || ''}
+                  onChange={(e) => onOverrideLane('enemy', d.lane, e.target.value)}
+                  className="rounded border border-[#4D2A30] bg-[#0E1013] px-1.5 py-0.5 text-[#F4A6AF]"
+                >
+                  <option value="">Musuh: -</option>
+                  {enemyChoices.map((h) => (
+                    <option key={h.slug} value={h.slug}>
+                      Musuh: {h.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
         </div>
       ))}
     </div>

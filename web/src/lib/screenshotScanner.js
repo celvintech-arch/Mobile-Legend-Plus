@@ -5,7 +5,7 @@
  * hanya saat user menekan Scan, agar initial bundle tetap ramping.
  */
 
-import { parsePostMatchText } from './ocrParser.js'
+import { detectHeroFromText, parsePostMatchText } from './ocrParser.js'
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024 // 15 MB
 const MAX_WIDTH_PX = 1280
@@ -133,7 +133,7 @@ export async function preprocessPostMatchImage(file) {
  * Jalankan OCR post-match menggunakan tesseract.js v7 (lazy-loaded).
  * Worker SELALU dihentikan di blok `finally` agar aman di memori HP.
  */
-export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
+export async function scanPostMatchScreenshot(file, { onProgress, heroes = [] } = {}) {
   const report = (stage, progress) => onProgress?.({ stage, progress })
 
   report('Menyiapkan gambar...', 12)
@@ -201,6 +201,7 @@ export async function scanPostMatchScreenshot(file, { onProgress } = {}) {
       bodyText,
       lineConfidences: confs,
     })
+    parsed.detectedHeroSlug = detectHeroFromText(`${headerText}\n${bodyText}`, heroes)
 
     report('Selesai', 100)
     return parsed

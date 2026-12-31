@@ -44,6 +44,18 @@ function listNames(list, limit = 2) {
     .join(' / ')
 }
 
+/**
+ * Hitung rencana permainan Early/Mid/Late berdasarkan komposisi tim vs musuh.
+ * Bila `activePatch.gameplan_notes` (array string dari Supabase) tersedia,
+ * catatan tersebut dipakai dan `isNotesStale` otomatis menjadi `false`.
+ *
+ * @param {object} params
+ * @param {(string|null)[]} [params.allyPickSlugs]
+ * @param {(string|null)[]} [params.enemyPickSlugs]
+ * @param {object[]} [params.heroes]
+ * @param {object[]} [params.heroTags]
+ * @param {object|null} [params.activePatch]
+ */
 export function computeGameplan({
   allyPickSlugs = [],
   enemyPickSlugs = [],
@@ -52,7 +64,12 @@ export function computeGameplan({
   activePatch = null,
 }) {
   const activePatchId = activePatch?.id || GAMEPLAN_PATCH_ID
-  const isNotesStale = Boolean(activePatch?.id && activePatch.id !== GAMEPLAN_PATCH_ID)
+  const dbNotes = Array.isArray(activePatch?.gameplan_notes)
+    ? activePatch.gameplan_notes.filter((n) => typeof n === 'string' && n.trim().length > 0)
+    : []
+  const resolvedNotes = dbNotes.length > 0 ? dbNotes : PATCH_2238_NOTES
+  const notesPatchId = dbNotes.length > 0 ? activePatchId : GAMEPLAN_PATCH_ID
+  const isNotesStale = Boolean(dbNotes.length === 0 && activePatch?.id && activePatch.id !== GAMEPLAN_PATCH_ID)
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const allies = (allyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
   const enemies = (enemyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
@@ -61,14 +78,14 @@ export function computeGameplan({
     return {
       ready: false,
       patchId: activePatchId,
-      notesPatchId: GAMEPLAN_PATCH_ID,
+      notesPatchId,
       isNotesStale,
       tempo: null,
       phases: [],
       targets: [],
       dosAndDonts: [],
       retributionRef: RETRIBUTION_REFERENCE,
-      patchNotes: PATCH_2238_NOTES,
+      patchNotes: resolvedNotes,
     }
   }
 
@@ -336,13 +353,13 @@ export function computeGameplan({
   return {
     ready: true,
     patchId: activePatchId,
-    notesPatchId: GAMEPLAN_PATCH_ID,
+    notesPatchId,
     isNotesStale,
     tempo,
     phases,
     targets,
     dosAndDonts: dosAndDonts.slice(0, 4),
     retributionRef: RETRIBUTION_REFERENCE,
-    patchNotes: PATCH_2238_NOTES,
+    patchNotes: resolvedNotes,
   }
 }

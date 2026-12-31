@@ -226,3 +226,40 @@ export function parsePostMatchText(
     rawPreview: lines.slice(0, 8).join(' | ').slice(0, 260),
   }
 }
+
+/**
+ * Deteksi kandidat hero yang dimainkan dari teks hasil OCR (cocokkan nama & alias terpanjang).
+ *
+ * @param {string} rawText
+ * @param {{ slug: string, name: string, aliases?: string[] }[]} heroes
+ * @returns {string|null}
+ */
+export function detectHeroFromText(rawText = '', heroes = []) {
+  const normalized = String(rawText || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!normalized || !Array.isArray(heroes) || heroes.length === 0) return null
+
+  const padded = ` ${normalized} `
+  let bestSlug = null
+  let bestLen = 0
+  for (const h of heroes) {
+    if (!h?.slug) continue
+    const candidates = [h.name, ...(Array.isArray(h.aliases) ? h.aliases : [])]
+    for (const rawName of candidates) {
+      const clean = String(rawName || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (clean.length < 3 || clean.length <= bestLen) continue
+      if (padded.includes(` ${clean} `)) {
+        bestSlug = h.slug
+        bestLen = clean.length
+      }
+    }
+  }
+  return bestSlug
+}

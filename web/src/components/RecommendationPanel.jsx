@@ -47,11 +47,28 @@ export function RecommendationPanel({
   const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
   const [baneBuildVariant, setBaneBuildVariant] = useState('magic')
   const [showScoreHelp, setShowScoreHelp] = useState(false)
+  const [laneOverrides, setLaneOverrides] = useState({ ally: {}, enemy: {} })
 
-  const allyHeroes = useMemo(() => {
-    const bySlug = new Map(heroes.map((h) => [h.slug, h]))
-    return (draft.allyPicks || []).map((s) => (s ? bySlug.get(s) : null)).filter(Boolean)
-  }, [heroes, draft.allyPicks])
+  const heroBySlugMap = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes])
+  const allyHeroes = useMemo(
+    () => (draft.allyPicks || []).map((s) => (s ? heroBySlugMap.get(s) : null)).filter(Boolean),
+    [heroBySlugMap, draft.allyPicks]
+  )
+  const enemyHeroes = useMemo(
+    () => (draft.enemyPicks || []).map((s) => (s ? heroBySlugMap.get(s) : null)).filter(Boolean),
+    [heroBySlugMap, draft.enemyPicks]
+  )
+  const hasLaneOverrides =
+    Object.keys(laneOverrides.ally).length > 0 || Object.keys(laneOverrides.enemy).length > 0
+
+  function handleOverrideLane(side, lane, slug) {
+    setLaneOverrides((prev) => {
+      const nextSide = { ...prev[side] }
+      if (!slug) delete nextSide[lane]
+      else nextSide[lane] = slug
+      return { ...prev, [side]: nextSide }
+    })
+  }
 
   const effectiveBuildHeroSlug = useMemo(() => {
     const preferred = selectedBuildHeroSlug ?? localBuildHeroSlug
@@ -159,8 +176,9 @@ export function RecommendationPanel({
       enemyPickSlugs: draft.enemyPicks,
       rankTier,
       activeWindow: activePatch?.active_window || null,
+      laneOverrides: hasLaneOverrides ? laneOverrides : null,
     })
-  }, [effectiveSubTab, heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier, activePatch])
+  }, [effectiveSubTab, heroes, heroTags, heroStats, heroMatchups, draft.allyPicks, draft.enemyPicks, rankTier, activePatch, laneOverrides, hasLaneOverrides])
 
   const hasEmptyAllyPick = draft.allyPicks.some((s) => !s)
   const hasEmptyAllyBan = draft.allyBans.slice(0, banLimit).some((s) => !s)
@@ -271,7 +289,15 @@ export function RecommendationPanel({
       )}
 
       {effectiveSubTab === 'duel' && (
-        <DuelTab laneDuels={laneDuels} onSelectHeroDetail={onSelectHeroDetail} />
+        <DuelTab
+          laneDuels={laneDuels}
+          onSelectHeroDetail={onSelectHeroDetail}
+          allyChoices={allyHeroes}
+          enemyChoices={enemyHeroes}
+          hasOverrides={hasLaneOverrides}
+          onOverrideLane={handleOverrideLane}
+          onResetOverrides={() => setLaneOverrides({ ally: {}, enemy: {} })}
+        />
       )}
 
       {effectiveSubTab === 'plan' && (
