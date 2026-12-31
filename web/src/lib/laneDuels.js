@@ -26,7 +26,7 @@ const LANE_TAG_COUNTERS = [
 ]
 
 const PATCH_LANE_TIPS = {
-  'EXP Lane': 'EXP Lane lebih kaya (2.2.38) — jaga wave & tempo rotasi ke Turtle.',
+  'EXP Lane': 'EXP Lane lebih kaya — jaga wave & tempo rotasi ke Turtle.',
   Jungle: 'Early invade berisiko (+20% dmg defensif lawan) — disiplin clear & Retri.',
   'Mid Lane': 'Clear cepat untuk bantu buka map sungai & tekan Golden Turret.',
   'Gold Lane': 'Fokus farm aman sampai 2 item inti; manfaatkan Golden Turret yang meluruh.',
@@ -331,10 +331,10 @@ export function buildLaneDuels({
       statusLabel = 'Waspada'
     }
 
-    // 1 kalimat taktik cepat Bahasa Indonesia (+ nuansa Patch 2.2.38)
+    // 1 kalimat taktik cepat Bahasa Indonesia
     if (status === 'advantage') {
       if (lane === 'EXP Lane') {
-        tactic = `Tekan wave untuk unggul EXP (lebih besar di 2.2.38) lalu rotasi cepat ke Turtle.`
+        tactic = `Tekan wave untuk unggul EXP lalu rotasi cepat ke Turtle.`
       } else if (lane === 'Jungle') {
         tactic = `Kontrol tempo & sungai duluan; tetap hindari over-invade (+20% dmg defensif lawan).`
       } else if (bestTagLabel) {
