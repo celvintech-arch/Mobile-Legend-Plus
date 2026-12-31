@@ -39,6 +39,8 @@ export function RecommendationPanel({
   selectedBuildHeroSlug = null,
   onSelectBuildHero = null,
   buildFocusTick = 0,
+  laneOverrides: externalLaneOverrides = null,
+  onLaneOverridesChange = null,
 }) {
   const [tabState, setTabState] = useState({ phaseKey: 'ban', buildTick: 0, tab: 'ban' })
   const [targetRole, setTargetRole] = useState('ALL')
@@ -47,7 +49,9 @@ export function RecommendationPanel({
   const [localBuildHeroSlug, setLocalBuildHeroSlug] = useState(null)
   const [baneBuildVariant, setBaneBuildVariant] = useState('magic')
   const [showScoreHelp, setShowScoreHelp] = useState(false)
-  const [laneOverrides, setLaneOverrides] = useState({ ally: {}, enemy: {} })
+  const [localLaneOverrides, setLocalLaneOverrides] = useState({ ally: {}, enemy: {} })
+  const laneOverrides = externalLaneOverrides ?? localLaneOverrides
+  const setLaneOverrides = onLaneOverridesChange ?? setLocalLaneOverrides
 
   const heroBySlugMap = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes])
   const allyHeroes = useMemo(

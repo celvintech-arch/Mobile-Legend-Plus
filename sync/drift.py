@@ -210,6 +210,10 @@ def build_patch_drift_report(
         "prev_patch_id": prev_patch_id,
         "new_patch_id": new_patch_id,
         "data_status": data_status,
+        "has_gameplan_notes": bool(
+            isinstance(new_patch_obj.get("gameplan_notes"), list)
+            and any(isinstance(n, str) and n.strip() for n in new_patch_obj["gameplan_notes"])
+        ),
         "new_heroes_added": sorted(set(new_heroes_added)),
         "hero_metadata_changes": hero_metadata_changes,
         "meta_shifts": meta_shifts,
@@ -233,6 +237,10 @@ def format_drift_summary_md(report: dict[str, Any] | None) -> str:
         lines.append(
             f"> **PATCH BARU TERDETEKSI:** `{r.get('prev_patch_id')}` -> `{r.get('new_patch_id')}`"
         )
+        if not r.get("has_gameplan_notes"):
+            lines.append(
+                f"> *Pengingat:* `patches.gameplan_notes` untuk `{r.get('new_patch_id')}` masih kosong — isi di Supabase agar panduan makro tetap up-to-date."
+            )
         lines.append("")
 
     added = r.get("new_heroes_added") or []

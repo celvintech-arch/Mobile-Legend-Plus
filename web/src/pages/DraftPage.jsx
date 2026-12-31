@@ -60,6 +60,7 @@ export function DraftPage({
   const [selectedBuildHeroSlug, setSelectedBuildHeroSlug] = useState(null)
   const [buildFocusTick, setBuildFocusTick] = useState(0)
   const [isExportingPng, setIsExportingPng] = useState(false)
+  const [laneOverrides, setLaneOverrides] = useState({ ally: {}, enemy: {} })
   const [miniMode, setMiniMode] = useState(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage?.getItem('mlplus_mini_mode_v1') === '1'
@@ -123,8 +124,9 @@ export function DraftPage({
       heroMatchups,
       rankTier,
       activePatch,
+      laneOverrides,
     })
-  }, [isDraftComplete, draft.allyPicks, draft.enemyPicks, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch])
+  }, [isDraftComplete, draft.allyPicks, draft.enemyPicks, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch, laneOverrides])
 
   const nextStep = useMemo(() => {
     if (simConfig?.enabled && simStep) {
@@ -179,6 +181,7 @@ export function DraftPage({
         enemyPickSlugs: draft.enemyPicks,
         rankTier,
         activeWindow: activePatch?.active_window || null,
+        laneOverrides,
       })
       const { blob, filename } = await renderDraftCardPng({
         draft,
@@ -513,6 +516,8 @@ export function DraftPage({
               selectedBuildHeroSlug={selectedBuildHeroSlug}
               onSelectBuildHero={setSelectedBuildHeroSlug}
               buildFocusTick={buildFocusTick}
+              laneOverrides={laneOverrides}
+              onLaneOverridesChange={setLaneOverrides}
             />
 
             <TeamPowerMeter
@@ -524,6 +529,7 @@ export function DraftPage({
               heroMatchups={heroMatchups}
               rankTier={rankTier}
               activePatch={activePatch}
+              laneOverrides={laneOverrides}
               prediction={draftPrediction}
             />
           </div>
@@ -728,6 +734,8 @@ export function DraftPage({
             banLimit={banLimit}
             nextTurnType={nextStep?.type || null}
             isDraftComplete={isDraftComplete}
+            laneOverrides={laneOverrides}
+            onLaneOverridesChange={setLaneOverrides}
           />
 
           <TeamPowerMeter
@@ -739,6 +747,7 @@ export function DraftPage({
             heroMatchups={heroMatchups}
             rankTier={rankTier}
             activePatch={activePatch}
+            laneOverrides={laneOverrides}
           />
         </div>
 

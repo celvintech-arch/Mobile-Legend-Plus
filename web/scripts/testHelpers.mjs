@@ -13,6 +13,8 @@ import { addLineupPreset, removeLineupPreset } from '../src/lib/lineupPresets.js
 import { runCalibrationBacktest } from '../src/lib/calibration.js'
 import { detectHeroFromText } from '../src/lib/ocrParser.js'
 import { buildLaneDuels } from '../src/lib/laneDuels.js'
+import { computeTeamPowerCurve } from '../src/lib/powerCurve.js'
+import { computeDraftPrediction } from '../src/lib/scoring.js'
 
 // 1. curveGeometry
 const geo = buildCurveGeometry([[48, 50, 54], [52, 49, 47]], { pointCount: 3 })
@@ -115,4 +117,56 @@ const ovDuels = buildLaneDuels({
 const expDuel = ovDuels.find((d) => d.lane === 'EXP Lane')
 assert.equal(expDuel.ally?.slug, 'julian')
 
-console.log('PASS testHelpers: semua 10 skenario helper & fitur baru OK!')
+// 11. computeTeamPowerCurve & computeDraftPrediction accept laneOverrides cleanly
+const flexHeroes = [
+  { id: 1, slug: 'julian', name: 'Julian', roles: ['Fighter'], lanes: ['Jungle', 'EXP Lane'], damage_type: 'magic', power_spike: 'mid' },
+  { id: 2, slug: 'fanny', name: 'Fanny', roles: ['Assassin'], lanes: ['Jungle'], damage_type: 'physical', power_spike: 'early' },
+]
+const flexStats = [
+  {
+    hero_id: 1,
+    rank_tier: 'all',
+    time_window: '7d',
+    win_rate: 51,
+    pick_rate: 1.5,
+    ban_rate: 10,
+    timeline_wr: [{ min: 10, max: 12, wr: 54 }, { min: 18, max: 20, wr: 49 }],
+    timeline_wr_by_lane: {
+      jungle: { total_wr: 52, buckets: [{ min: 10, max: 12, wr: 55 }, { min: 18, max: 20, wr: 50 }] },
+      exp: { total_wr: 48, buckets: [{ min: 10, max: 12, wr: 48 }, { min: 18, max: 20, wr: 46 }] },
+    },
+  },
+  {
+    hero_id: 2,
+    rank_tier: 'all',
+    time_window: '7d',
+    win_rate: 50,
+    pick_rate: 1.2,
+    ban_rate: 25,
+    timeline_wr: [{ min: 10, max: 12, wr: 52 }, { min: 18, max: 20, wr: 48 }],
+  },
+]
+const curveJg = computeTeamPowerCurve({
+  heroes: flexHeroes,
+  heroStats: flexStats,
+  allyPickSlugs: ['julian'],
+  enemyPickSlugs: ['fanny'],
+})
+const curveExp = computeTeamPowerCurve({
+  heroes: flexHeroes,
+  heroStats: flexStats,
+  allyPickSlugs: ['julian'],
+  enemyPickSlugs: ['fanny'],
+  laneOverrides: { ally: { 'EXP Lane': 'julian' } },
+})
+assert.ok(curveJg.points[0].allyWr > curveExp.points[0].allyWr, 'Override Julian ke EXP harus mengubah kurva tim')
+const predExp = computeDraftPrediction({
+  allyPickSlugs: ['julian'],
+  enemyPickSlugs: ['fanny'],
+  heroes: flexHeroes,
+  heroStats: flexStats,
+  laneOverrides: { ally: { 'EXP Lane': 'julian' } },
+})
+assert.equal(predExp.ready, true)
+
+console.log('PASS testHelpers: semua 11 skenario helper & integrasi fitur baru OK!')

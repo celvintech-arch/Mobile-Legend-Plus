@@ -11,6 +11,7 @@ import {
 
 import {
   DUEL_LANES,
+  applyLaneOverrides,
   assignOptimalLanes,
   laneLabelToApiKey,
 } from './laneAssignment.js'
@@ -210,30 +211,6 @@ function spikeValue(spike) {
   if (s === 'early') return 1
   if (s === 'mid') return 0
   return -1
-}
-
-function applyLaneOverrides(autoMap, overrides, bySlug) {
-  if (!overrides || typeof overrides !== 'object') return autoMap
-  const result = new Map(autoMap)
-  for (const [lane, slug] of Object.entries(overrides)) {
-    const hero = slug ? bySlug.get(slug) : null
-    if (!hero) continue
-    // Tukar hero jika slug yang dipilih sudah ada di lane lain
-    let prevLane = null
-    for (const [k, v] of result.entries()) {
-      if (v?.slug === slug) {
-        prevLane = k
-        break
-      }
-    }
-    const displaced = result.get(lane) || null
-    result.set(lane, hero)
-    if (prevLane && prevLane !== lane) {
-      if (displaced) result.set(prevLane, displaced)
-      else result.delete(prevLane)
-    }
-  }
-  return result
 }
 
 /**

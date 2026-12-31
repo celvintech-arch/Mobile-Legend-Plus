@@ -7,7 +7,7 @@
  * Seluruh komponen dinormalisasi ke rentang 0..100 sebelum dikalikan bobot.
  */
 
-import { assignOptimalLanes, laneLabelToApiKey } from './laneAssignment.js'
+import { applyLaneOverrides, assignOptimalLanes, laneLabelToApiKey } from './laneAssignment.js'
 import {
   buildEffectiveStatsMap,
   buildMatchupIndex,
@@ -1138,6 +1138,7 @@ export function computeDraftPrediction({
   heroMatchups = [],
   rankTier = 'all',
   activePatch = null,
+  laneOverrides = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const tagMap = buildTagMap(heroTags)
@@ -1198,8 +1199,8 @@ export function computeDraftPrediction({
   // Penyelarasan ringan dengan rata-rata timeline_wr_by_lane (fallback timeline_wr) bila kedua sisi punya data kurva durasi
   let timelineDiffAvg = null
   if (allyTeam.length > 0 && enemyTeam.length > 0) {
-    const buildLaneKeyMap = (pickSlugs) => {
-      const assigned = assignOptimalLanes(pickSlugs, bySlug)
+    const buildLaneKeyMap = (pickSlugs, sideOverrides) => {
+      const assigned = applyLaneOverrides(assignOptimalLanes(pickSlugs, bySlug), sideOverrides, bySlug)
       const map = new Map()
       for (const [laneLabel, h] of assigned.entries()) {
         const key = laneLabelToApiKey(laneLabel)
@@ -1247,8 +1248,8 @@ export function computeDraftPrediction({
       }
       return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null
     }
-    const aTl = avgSideTimeline(allyTeam, buildLaneKeyMap(allyPickSlugs))
-    const eTl = avgSideTimeline(enemyTeam, buildLaneKeyMap(enemyPickSlugs))
+    const aTl = avgSideTimeline(allyTeam, buildLaneKeyMap(allyPickSlugs, laneOverrides?.ally))
+    const eTl = avgSideTimeline(enemyTeam, buildLaneKeyMap(enemyPickSlugs, laneOverrides?.enemy))
     if (aTl != null && eTl != null) {
       timelineDiffAvg = Number((aTl - eTl).toFixed(2))
     }

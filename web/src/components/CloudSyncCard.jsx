@@ -8,6 +8,7 @@ import {
   sendMagicLink,
   signOutCloud,
 } from '../lib/cloudSync'
+import { loadLineupPresets, saveLineupPresets } from '../lib/lineupPresets'
 import { loadSquadMembers, saveSquadMembers } from '../lib/squadPlanner'
 import { PREFS_SESSION_KEY, SQUAD_ME_NAME_KEY } from '../lib/storageKeys'
 
@@ -78,10 +79,11 @@ export function CloudSyncCard({
         heroPool,
         draftHistory,
         squadMembers: loadSquadMembers(),
+        lineupPresets: loadLineupPresets(),
         prefs,
         displayName,
       })
-      setStatus({ type: 'success', text: 'Hero Pool, Riwayat & Squad tersimpan ke cloud.' })
+      setStatus({ type: 'success', text: 'Hero Pool, Riwayat, Squad & Preset tersimpan ke cloud.' })
     } catch (err) {
       setStatus({ type: 'error', text: err.message })
     } finally {
@@ -101,6 +103,7 @@ export function CloudSyncCard({
       if (remote.hero_pool && typeof remote.hero_pool === 'object') onReplacePool?.(remote.hero_pool)
       if (Array.isArray(remote.draft_history)) onReplaceHistory?.(remote.draft_history)
       if (Array.isArray(remote.squad_members)) saveSquadMembers(remote.squad_members)
+      if (Array.isArray(remote.lineup_presets)) saveLineupPresets(remote.lineup_presets)
       if (remote.display_name) {
         try {
           window.localStorage?.setItem(SQUAD_ME_NAME_KEY, String(remote.display_name).slice(0, 24))

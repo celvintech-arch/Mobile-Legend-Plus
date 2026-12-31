@@ -35,6 +35,7 @@ export function TeamPowerMeter({
   heroMatchups = [],
   rankTier = 'all',
   activePatch = null,
+  laneOverrides = null,
   prediction: externalPrediction = null,
 }) {
   const [selectedGap, setSelectedGap] = useState(null)
@@ -52,8 +53,9 @@ export function TeamPowerMeter({
         heroMatchups,
         rankTier,
         activePatch,
+        laneOverrides,
       }),
-    [externalPrediction, allyPickSlugs, enemyPickSlugs, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch]
+    [externalPrediction, allyPickSlugs, enemyPickSlugs, heroes, heroTags, heroStats, heroMatchups, rankTier, activePatch, laneOverrides]
   )
   const prediction = computedPrediction
 
@@ -66,8 +68,9 @@ export function TeamPowerMeter({
         enemyPickSlugs,
         rankTier,
         activeWindow: activePatch?.active_window || null,
+        laneOverrides,
       }),
-    [heroes, heroStats, allyPickSlugs, enemyPickSlugs, rankTier, activePatch]
+    [heroes, heroStats, allyPickSlugs, enemyPickSlugs, rankTier, activePatch, laneOverrides]
   )
 
   const curveGeometry = useMemo(() => {

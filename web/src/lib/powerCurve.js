@@ -7,7 +7,7 @@
  * kurva power spike sebenarnya.
  */
 
-import { assignOptimalLanes } from './laneAssignment.js'
+import { applyLaneOverrides, assignOptimalLanes } from './laneAssignment.js'
 
 export const TIMELINE_BUCKETS = [
   { min: 10, max: 12, label: '10–12m', shortLabel: '10m' },
@@ -280,6 +280,7 @@ export function computeTeamPowerCurve({
   enemyPickSlugs = [],
   rankTier = 'all',
   activeWindow = null,
+  laneOverrides = null,
 }) {
   const bySlug = new Map(heroes.map((h) => [h.slug, h]))
   const allies = (allyPickSlugs || []).map((s) => bySlug.get(s)).filter(Boolean)
@@ -328,8 +329,8 @@ export function computeTeamPowerCurve({
     }
   }
 
-  const allyAssigned = assignOptimalLanes(allyPickSlugs, bySlug)
-  const enemyAssigned = assignOptimalLanes(enemyPickSlugs, bySlug)
+  const allyAssigned = applyLaneOverrides(assignOptimalLanes(allyPickSlugs, bySlug), laneOverrides?.ally, bySlug)
+  const enemyAssigned = applyLaneOverrides(assignOptimalLanes(enemyPickSlugs, bySlug), laneOverrides?.enemy, bySlug)
   const allyLaneKeys = new Map()
   for (const [laneLabel, h] of allyAssigned.entries()) {
     if (h?.id != null && LANE_KEY_MAP[laneLabel]) allyLaneKeys.set(h.id, LANE_KEY_MAP[laneLabel])

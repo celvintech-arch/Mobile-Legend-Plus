@@ -97,3 +97,32 @@ export function assignOptimalLanes(pickSlugs = [], heroesBySlug = new Map()) {
   }
   return assigned
 }
+
+/**
+ * Terapkan override lane manual (swap otomatis bila hero sudah menempati lane lain).
+ * Dipakai bersama oleh `laneDuels.js`, `powerCurve.js`, dan `scoring.js`.
+ */
+export function applyLaneOverrides(autoMap, overrides, bySlug) {
+  if (!overrides || typeof overrides !== 'object') return autoMap
+  const lookup =
+    bySlug instanceof Map ? bySlug : new Map(Object.entries(bySlug || {}))
+  const result = new Map(autoMap)
+  for (const [lane, slug] of Object.entries(overrides)) {
+    const hero = slug ? lookup.get(slug) : null
+    if (!hero) continue
+    let prevLane = null
+    for (const [k, v] of result.entries()) {
+      if (v?.slug === slug) {
+        prevLane = k
+        break
+      }
+    }
+    const displaced = result.get(lane) || null
+    result.set(lane, hero)
+    if (prevLane && prevLane !== lane) {
+      if (displaced) result.set(prevLane, displaced)
+      else result.delete(prevLane)
+    }
+  }
+  return result
+}

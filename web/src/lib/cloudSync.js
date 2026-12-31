@@ -61,7 +61,14 @@ export async function signOutCloud() {
   if (error) throw new Error(error.message)
 }
 
-export async function pushCloudProfile({ heroPool, draftHistory, squadMembers = [], prefs = {}, displayName = 'Saya' }) {
+export async function pushCloudProfile({
+  heroPool,
+  draftHistory,
+  squadMembers = [],
+  lineupPresets = [],
+  prefs = {},
+  displayName = 'Saya',
+}) {
   const client = getCloudAuthClient()
   if (!client) throw new Error('Supabase belum dikonfigurasi.')
   const session = await getCloudSession()
@@ -76,6 +83,7 @@ export async function pushCloudProfile({ heroPool, draftHistory, squadMembers = 
         hero_pool: heroPool || {},
         draft_history: Array.isArray(draftHistory) ? draftHistory.slice(0, 50) : [],
         squad_members: Array.isArray(squadMembers) ? squadMembers.slice(0, 4) : [],
+        lineup_presets: Array.isArray(lineupPresets) ? lineupPresets.slice(0, 12) : [],
         prefs: prefs || {},
       },
       { onConflict: 'user_id' }
@@ -100,7 +108,7 @@ export async function pullCloudProfile() {
 
   const { data, error } = await client
     .from('user_profiles')
-    .select('display_name, hero_pool, draft_history, squad_members, prefs, updated_at')
+    .select('display_name, hero_pool, draft_history, squad_members, lineup_presets, prefs, updated_at')
     .eq('user_id', session.user.id)
     .maybeSingle()
 
