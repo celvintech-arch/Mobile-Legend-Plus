@@ -120,8 +120,8 @@ LANE_TO_TIMELINE_PARAM = {
 }
 
 # Batas sopan: arena.rone.dev membatasi 50 request / 10 detik per IP.
-# Default 4 request/detik (~40 req / 10 detik max, ditambah jeda antar retry).
-MAX_REQUESTS_PER_SECOND = _env_float("RATE_LIMIT_RPS", 4.0)
+# Default 2 request/detik (~20 req / 10 detik max) agar aman dari 429 di IP runner bersama.
+MAX_REQUESTS_PER_SECOND = _env_float("RATE_LIMIT_RPS", 2.0)
 HTTP_TIMEOUT_SECONDS = _env_int("HTTP_TIMEOUT_SECONDS", 20)
 HTTP_MAX_RETRIES = _env_int("HTTP_MAX_RETRIES", 3)
 
@@ -410,12 +410,19 @@ class UpstreamAPIClient:
                 try:
                     resp = self.session.get(url, params=params, timeout=HTTP_TIMEOUT_SECONDS)
                     if resp.status_code == 429 or 500 <= resp.status_code < 600:
-                        wait_s = min(2 ** attempt, 10)
+                        retry_after_raw = (resp.headers.get("Retry-After") or "").strip()
+                        if retry_after_raw.isdigit():
+                            wait_s = max(2, min(int(retry_after_raw), 60))
+                        elif resp.status_code == 429:
+                            wait_s = min(5 * (2 ** attempt), 45)
+                        else:
+                            wait_s = min(2 ** attempt, 10)
                         logger.warning(
                             "HTTP %s dari %s (percobaan %d/%d), tunggu %ds...",
                             resp.status_code, url, attempt, HTTP_MAX_RETRIES, wait_s,
                         )
-                        time.sleep(wait_s)
+                        if attempt < HTTP_MAX_RETRIES:
+                            time.sleep(wait_s)
                         last_error = RuntimeError(f"HTTP {resp.status_code} from {url}")
                         continue
                     resp.raise_for_status()
