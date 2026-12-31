@@ -1753,7 +1753,7 @@ def sync_to_supabase(
     #    (ambil semua window pada patch_id agar tetap cocok jika active_window berubah dari release_date DB)
     prev_stats_rows = fetch_all_rows(
         lambda: client.table("hero_stats")
-        .select("hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, timeline_wr, timeline_lane, timeline_total_wr, timeline_wr_by_lane, synced_at")
+        .select("hero_id, rank_tier, time_window, win_rate, pick_rate, ban_rate, trend_delta_ban, trend_delta_pick, timeline_wr, timeline_lane, timeline_total_wr, timeline_wr_by_lane, synced_at")
         .eq("patch_id", patch_id)
     )
     prev_stats_map = {
@@ -1778,6 +1778,19 @@ def sync_to_supabase(
             tl_by_lane = {**prev_by_lane, **new_by_lane}
         else:
             tl_by_lane = new_by_lane if new_by_lane is not None else prev_by_lane
+        # Pertahankan trend_delta lama bila jeda sync < 12 jam (compute_trend_delta mengembalikan None)
+        computed_delta_ban = compute_trend_delta(
+            s["ban_rate"],
+            to_float(prev.get("ban_rate")) if prev else None,
+            prev.get("synced_at") if prev else None,
+            now_utc,
+        )
+        computed_delta_pick = compute_trend_delta(
+            s["pick_rate"],
+            to_float(prev.get("pick_rate")) if prev else None,
+            prev.get("synced_at") if prev else None,
+            now_utc,
+        )
         stats_rows_to_upsert.append({
             "patch_id": s["patch_id"],
             "hero_id": hid,
@@ -1786,18 +1799,8 @@ def sync_to_supabase(
             "win_rate": s["win_rate"],
             "pick_rate": s["pick_rate"],
             "ban_rate": s["ban_rate"],
-            "trend_delta_ban": compute_trend_delta(
-                s["ban_rate"],
-                to_float(prev.get("ban_rate")) if prev else None,
-                prev.get("synced_at") if prev else None,
-                now_utc,
-            ),
-            "trend_delta_pick": compute_trend_delta(
-                s["pick_rate"],
-                to_float(prev.get("pick_rate")) if prev else None,
-                prev.get("synced_at") if prev else None,
-                now_utc,
-            ),
+            "trend_delta_ban": computed_delta_ban if computed_delta_ban is not None else (prev or {}).get("trend_delta_ban"),
+            "trend_delta_pick": computed_delta_pick if computed_delta_pick is not None else (prev or {}).get("trend_delta_pick"),
             "sample_confidence": s["sample_confidence"],
             "timeline_wr": tl_wr,
             "timeline_lane": tl_lane,

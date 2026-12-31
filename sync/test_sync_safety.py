@@ -408,6 +408,45 @@ def main() -> int:
     assert merged_by_lane["jungle"] == fresh_jg, "Lane jungle baru harus ter-update"
     assert merged_by_lane["exp"] == old_exp, "Lane exp lama harus tetap last_known_good"
     print("PASS [K] Multi-lane timeline_wr_by_lane merge & last_known_good preservation OK")
+
+    # --- TEST L: preserve trend_delta_ban & trend_delta_pick when gap < 12h ---
+    recent_prev_ts = (morning - dt.timedelta(hours=2)).isoformat()
+    db_tr = {
+        "patches": [{"id": "2.2.38", "is_active": True, "last_synced_at": recent_prev_ts}],
+        "heroes": [
+            {"id": 40, "slug": "ling", "name": "Ling", "external_id": 84, "lanes": ["Jungle"], "roles": ["Assassin"], "damage_type": "physical", "power_spike": "late", "aliases": [], "icon_url": None, "is_active": True},
+        ],
+        "hero_tags": [{"hero_id": 40}],
+        "hero_stats": [
+            {
+                "patch_id": "2.2.38", "hero_id": 40, "rank_tier": "all", "time_window": "7d",
+                "win_rate": 50.0, "pick_rate": 1.5, "ban_rate": 32.0,
+                "trend_delta_ban": 4.5, "trend_delta_pick": 0.25,
+                "synced_at": recent_prev_ts,
+            },
+        ],
+        "hero_matchups": [],
+        "items": [],
+        "upserts": [],
+    }
+    payload_tr = sync_data.SyncPayload(
+        patch={"id": "2.2.38", "release_date": "2026-12-16", "active_window": "7d", "is_active": True, "data_status": "live", "notes": ""},
+        heroes=db_tr["heroes"],
+        hero_stats=[
+            {
+                "patch_id": "2.2.38", "hero_external_id": 84, "hero_slug": "ling", "rank_tier": "all", "time_window": "7d",
+                "win_rate": 50.2, "pick_rate": 1.52, "ban_rate": 32.2, "sample_confidence": 0.65,
+                "data_source": "rone_arena", "synced_at": morning.isoformat(),
+            },
+        ],
+        hero_matchups=[],
+        items=[],
+    )
+    sync_data.sync_to_supabase(FakeClient(db_tr), payload_tr, morning)
+    row_tr = db_tr["hero_stats"][0]
+    assert row_tr["trend_delta_ban"] == 4.5, f"Harus pertahankan trend_delta_ban=4.5 saat jeda <12j, dapat {row_tr['trend_delta_ban']}"
+    assert row_tr["trend_delta_pick"] == 0.25, f"Harus pertahankan trend_delta_pick=0.25 saat jeda <12j, dapat {row_tr['trend_delta_pick']}"
+    print("PASS [L] Preserve trend_delta_ban/pick when re-sync gap < 12h OK")
     return 0
 
 
